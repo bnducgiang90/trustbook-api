@@ -1,0 +1,206 @@
+package org.klkt.klktaccouting.portal;
+
+enum PortalView {
+    DASHBOARD("""
+            select (select count(*) from public.tblchungtu_hdr where mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1) as documents,
+             (select count(*) from public.tbldmtaikhoan where mst=s.mst) as accounts,
+             (select count(*) from public.tbldmkhachhang where mst=s.mst) as customers,
+             (select count(*) from public.tbldmnhacungcap where mst=s.mst) as suppliers,
+             (select count(distinct hdr_id) from public.tblgiaodich_taikhoan where mst=s.mst and ngay_ct>=s.start_date and ngay_ct<s.end_date+1) as linked_documents,
+             (select sum(du_co)::text from public.tbldmnhacungcap where mst=s.mst) as supplier_credit,
+             (select sum(gia_tri_dau_ky)::text from public.tbldmvattu_hanghoa where mst=s.mst and nam::text=extract(year from s.start_date)::int::text) as stock_opening
+             from scope s
+            """, "documents"),
+    UNITS("""
+            select tax_code code, k_name name, address, phone, email from public.k_orgs, scope s where tax_code=s.mst
+            """, "code"),
+    PARTNERS("""
+            with customers as (
+              select p.*,count(*) over(partition by mst_kh_ncc) copies from public.tbldmkhachhang p,scope s where p.mst=s.mst
+            ), suppliers as (
+              select p.*,count(*) over(partition by mst_kh_ncc) copies from public.tbldmnhacungcap p,scope s where p.mst=s.mst
+            )
+            select case when c.id is null then 'Nhà cung cấp' when v.id is null then 'Khách hàng' else 'Khách hàng / Nhà cung cấp' end kind,
+              coalesce(c.mst_kh_ncc,v.mst_kh_ncc) code,coalesce(c.ten_congty,v.ten_congty) name,
+              v.ten_congty supplier_name,coalesce(c.dia_chi,v.dia_chi) address,coalesce(c.dien_thoai,v.dien_thoai) phone,
+              c.du_no::text customer_debit,c.du_co::text customer_credit,v.du_no::text supplier_debit,v.du_co::text supplier_credit
+            from customers c full join suppliers v on c.mst_kh_ncc=v.mst_kh_ncc and nullif(trim(c.mst_kh_ncc),'') is not null
+              and c.copies=1 and v.copies=1
+            """, "code"),
+    ASSETS("""
+            select 'Tài sản cố định' kind, ma_taisan code, ten_taisan name, sohieutk account, ma_kho warehouse, nguyengia::text cost, haomon_luyke::text accumulated, giatri_conlai::text residual
+             from public.tbldmtaisan a, scope s where a.mst=s.mst
+             union all
+             select 'Chi phí trả trước', ma_taisan, ten_taisan, sohieutk, ma_kho, nguyengia::text, haomon_luyke::text, giatri_conlai::text
+             from public.tbldmchiphi_tratruoc a, scope s where a.mst=s.mst
+            """, "code"),
+    WAREHOUSES("""
+            select ma_kho code, ten_kho name, sohieutk account from public.tbldmkhohang w, scope s where w.mst=s.mst
+            """, "code"),
+    ITEMS("""
+            select ma_vattu code, ten_vattu name, ma_kho warehouse, ma_nhom category, dvt unit, sohieutk account, nam as year, luong_dau_ky::text quantity, gia_tri_dau_ky::text amount
+             from public.tbldmvattu_hanghoa i, scope s where i.mst=s.mst
+            """, "code"),
+    STOCK("""
+            select ngay_ct::date::text date, hdr_id::text document_id, ma_vattu code, ten_vattu name, tk_no_ma_kho warehouse_debit, tk_co_ma_kho warehouse_credit, dvt unit, soluong::text quantity, thanh_tien::text amount
+             from public.tblgiaodich_vattu v, scope s where v.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1
+            """, "date desc, code"),
+    DOCUMENTS("""
+            select h.ngay_ct::date::text date, h.kyhieu_ct code, h.stt_gs::text book_number, h.loai_chungtu kind, h.noi_dung description, h.ten_donvi partner, h.id::text document_id
+             from public.tblchungtu_hdr h, scope s where h.mst=s.mst and
+               ((s.ref='' and h.ngay_ct >= s.start_date and h.ngay_ct < s.end_date + 1) or h.id::text=s.ref)
+            """, "date desc,book_number,document_id"),
+    ENTRIES("""
+            select d.ngay_ct::date::text date, d.hdr_id::text document_id, h.kyhieu_ct code, h.stt_gs::text book_number, d.dong_ct line,
+              d.tk_no debit_account, d.tk_co credit_account, d.doituong_no debit_object,
+              d.doituong_co credit_object, d.so_tien::text amount, d.ma_ngoaite currency
+             from public.tblchungtu_dtl_hachtoan d
+             left join public.tblchungtu_hdr h on h.mst=d.mst and h.id=d.hdr_id
+             cross join scope s where d.mst=s.mst and
+               ((s.ref='' and d.ngay_ct >= s.start_date and d.ngay_ct < s.end_date + 1) or d.hdr_id::text=s.ref)
+            """, "date desc,code,book_number,line"),
+    INVOICES("""
+            select 'Mua vào' kind, ngay_hoadon::date::text date, so_hoadon code, kyhieu_hoadon series, nguoi_muaban partner, mst_nguoi_muaban tax_code, tien_hang::text net, thue::text tax, tongtien::text gross, hdr_id::text document_id
+             from public.tblchungtu_dtl_hoadon i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
+             union all
+             select 'Bán ra', ngay_hoadon::date::text, so_hoadon, kyhieu_hoadon, nguoi_muaban, mst_nguoi_muaban, tien_hang::text, thue::text, tongtien::text, hdr_id::text
+             from public.tblchungtu_dtl_hoadon_banra i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
+            """, "date desc,code"),
+    LEDGER("""
+            select ngay_ct::date::text date, stt_gs::text book_number, sohieutk account, sohieutk_doiung opposite, doituong object, noi_dung description, so_tien_no::text debit, so_tien_co::text credit, hdr_id::text document_id
+             from public.tblgiaodich_taikhoan t, scope s where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1 and (s.ref='' or sohieutk=s.ref)
+            """, "date,book_number"),
+    BALANCE("""
+            select sohieutk account, sum(so_tien_no)::text debit, sum(so_tien_co)::text credit,
+             (coalesce(sum(so_tien_no),0)-coalesce(sum(so_tien_co),0))::text difference
+             from public.tblgiaodich_taikhoan t, scope s where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1 group by sohieutk
+            """, "account"),
+    VAT("""
+            select kind, count(*) invoices, sum(net)::text net, sum(tax)::text tax, sum(gross)::text gross from (
+             select 'Mua vào' kind, tien_hang net, thue tax, tongtien gross from public.tblchungtu_dtl_hoadon i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
+             union all
+             select 'Bán ra', tien_hang, thue, tongtien from public.tblchungtu_dtl_hoadon_banra i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
+             ) invoices group by kind
+            """, "kind"),
+    RATES("""
+            select ngay_ct::date::text date, ma_ngoaite currency, tygia::text rate, sohieutk account, noi_dung description, hdr_id::text document_id
+             from public.tblgiaodich_ngoaite t, scope s where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1
+            """, "date desc,currency"),
+    RECONCILIATION("""
+            select coalesce(g.account,d.account) account, coalesce(g.debit,0)::text debit, coalesce(d.debit,0)::text entry_debit, coalesce(g.credit,0)::text credit, coalesce(d.credit,0)::text entry_credit,
+             case when coalesce(g.debit,0)=coalesce(d.debit,0) and coalesce(g.credit,0)=coalesce(d.credit,0) then 'Khớp' else 'Chênh lệch' end status
+             from (select sohieutk account, sum(so_tien_no) debit, sum(so_tien_co) credit from public.tblgiaodich_taikhoan t, scope s where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1 group by sohieutk) g
+             full join (select account,sum(debit) debit,sum(credit) credit from public.tblchungtu_dtl_hachtoan d cross join scope s cross join lateral (values(d.tk_no,d.so_tien,0),(d.tk_co,0,d.so_tien)) l(account,debit,credit) where d.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1 and nullif(account,'') is not null group by account) d on d.account=g.account
+            """, "account"),
+    PERFORMANCE("""
+            select to_char(date_trunc('month',ngay_ct),'YYYY-MM') as month,
+              sum(case when left(sohieutk,3)='511' then coalesce(so_tien_co,0)-coalesce(so_tien_no,0) else 0 end)::text revenue,
+              sum(case when left(sohieutk,3)='632' then coalesce(so_tien_no,0)-coalesce(so_tien_co,0) else 0 end)::text cost
+            from public.tblgiaodich_taikhoan t,scope s where t.mst=s.mst and ngay_ct>=s.start_date and ngay_ct<s.end_date+1
+              and left(sohieutk,3) in ('511','632') and coalesce(left(sohieutk_doiung,3),'')<>'911'
+            group by date_trunc('month',ngay_ct)
+            ""","month"),
+    INCOME("""
+            select left(sohieutk,3) account, sum(coalesce(so_tien_no,0))::text debit, sum(coalesce(so_tien_co,0))::text credit
+            from public.tblgiaodich_taikhoan t,scope s
+            where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1
+              and left(sohieutk,3) in ('511','515','521','632','635','641','642','711','811','821')
+              and coalesce(left(sohieutk_doiung,3),'')<>'911'
+            group by left(sohieutk,3)
+            """, "account"),
+    CASHFLOW("""
+            select left(sohieutk_doiung,3) opposite, sum(coalesce(so_tien_no,0))::text debit, sum(coalesce(so_tien_co,0))::text credit
+            from public.tblgiaodich_taikhoan t,scope s where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1
+              and left(sohieutk,3) in ('111','112') and coalesce(left(sohieutk_doiung,3),'') not in ('111','112')
+            group by left(sohieutk_doiung,3)
+            """, "opposite"),
+    TRIAL("""
+            with anchor as (
+              select case when count(distinct ngay_nhap_so_du::date)=1 then min(ngay_nhap_so_du)::date end as opening_date
+              from public.tblthongtindoanhnghiep o,scope s where o.mst=s.mst
+            ), flows as (
+              select sohieutk account,
+                sum(coalesce(so_tien_no,0)-coalesce(so_tien_co,0)) filter (where ngay_ct>=a.opening_date and ngay_ct<s.start_date) prior,
+                sum(so_tien_no) filter (where ngay_ct>=s.start_date) debit,
+                sum(so_tien_co) filter (where ngay_ct>=s.start_date) credit
+              from public.tblgiaodich_taikhoan t cross join scope s cross join anchor a
+              where t.mst=s.mst and ngay_ct<s.end_date + 1 group by sohieutk
+            ), catalogue as (
+              select sohieutk account,sohieutk_cha parent,ten_tk name,du_no_dau_ky,du_co_dau_ky
+              from public.tbldmtaikhoan t,scope s where t.mst=s.mst
+            ), totals as (
+              select coalesce(c.account,f.account) account,c.parent,c.name,
+                case when a.opening_date<=s.start_date and c.account is not null and (c.du_no_dau_ky is not null or c.du_co_dau_ky is not null)
+                  then coalesce(c.du_no_dau_ky,0)-coalesce(c.du_co_dau_ky,0)+coalesce(f.prior,0) end opening,
+                coalesce(f.debit,0) debit,coalesce(f.credit,0) credit
+              from catalogue c full join flows f using(account) cross join scope s cross join anchor a
+            )
+            select account,parent,name,opening::text,debit::text,credit::text,(opening+debit-credit)::text closing from totals,scope s
+              where s.ref='' or account=s.ref
+            ""","account"),
+    DEBTS("""
+            select sohieutk account,doituong object,sum(so_tien_no)::text debit,sum(so_tien_co)::text credit,
+              (coalesce(sum(so_tien_no),0)-coalesce(sum(so_tien_co),0))::text difference
+            from public.tblgiaodich_taikhoan t,scope s where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1
+              and left(sohieutk,3) in ('131','331') group by sohieutk,doituong
+            ""","account,object"),
+    INBOX("""
+            select case when i.seller=s.mst then 'Bán ra' else 'Mua vào' end kind, invoice_date::text date,number code,series,partner,
+              seller,buyer,form,currency,net::text,tax::text,gross::text,imported_at::date::text imported
+            from portal_v2.invoice_inbox i,scope s where i.mst=s.mst and invoice_date >= s.start_date and invoice_date < s.end_date + 1
+            ""","date desc,series,code"),
+    UNLISTED(INBOX.query + """
+             and not exists (
+               select 1 from public.tblchungtu_dtl_hoadon p
+                where i.seller<>s.mst and p.mst=s.mst and p.mst_nguoi_muaban=i.seller
+                  and p.mau_hoadon=i.form and p.kyhieu_hoadon=i.series and p.so_hoadon=i.number
+               union all
+               select 1 from public.tblchungtu_dtl_hoadon_banra p
+                where i.seller=s.mst and p.mst=s.mst and coalesce(p.mst_nguoi_muaban,'')=i.buyer
+                  and p.mau_hoadon=i.form and p.kyhieu_hoadon=i.series and p.so_hoadon=i.number
+             )
+            """, "date desc,series,code"),
+    INVENTORY("""
+            with movement as (
+              select ma_vattu code,tk_no_ma_kho warehouse,ten_vattu name,soluong qty,thanh_tien amount,ngay_ct dt,1 dir
+              from public.tblchungtu_dtl_nhapvattu t,scope s where t.mst=s.mst and ngay_ct>=date_trunc('year',s.start_date) and ngay_ct<s.end_date+1
+              union all select ma_vattu,tk_co_ma_kho,ten_vattu,soluong,thanh_tien,ngay_ct,-1
+              from public.tblchungtu_dtl_xuatvattu t,scope s where t.mst=s.mst and ngay_ct>=date_trunc('year',s.start_date) and ngay_ct<s.end_date+1
+            ), flows as (
+              select code,warehouse,max(name) name,
+                sum(dir*qty) filter(where dt<s.start_date) prior,
+                sum(qty) filter(where dt>=s.start_date and dir=1) incoming,
+                sum(qty) filter(where dt>=s.start_date and dir=-1) outgoing
+              from movement cross join scope s group by code,warehouse
+            ), opening as (
+              select ma_vattu code,ma_kho warehouse,max(ten_vattu) name,sum(luong_dau_ky) qty
+              from public.tbldmvattu_hanghoa t,scope s where t.mst=s.mst and nam::text=extract(year from s.start_date)::int::text group by ma_vattu,ma_kho
+            ) select coalesce(o.code,f.code) code,coalesce(o.name,f.name) name,coalesce(o.warehouse,f.warehouse) warehouse,
+              (o.qty+coalesce(f.prior,0))::text opening_qty,coalesce(f.incoming,0)::text incoming,coalesce(f.outgoing,0)::text outgoing,
+              (o.qty+coalesce(f.prior,0)+coalesce(f.incoming,0)-coalesce(f.outgoing,0))::text closing_qty
+              from opening o full join flows f on o.code=f.code and o.warehouse=f.warehouse
+            ""","code,warehouse"),
+    ASSETMOVES("""
+            select ngay_ct::date::text date,'Tăng tài sản' kind,ma_taisan code,ten_taisan name,soluong::text quantity,thanh_tien::text amount,hdr_id::text document_id
+            from public.tblchungtu_dtl_tangtaisan t,scope s where t.mst=s.mst and ngay_ct>=s.start_date and ngay_ct<s.end_date+1
+            union all
+            select ngay_ct::date::text,'Giảm tài sản',ma_taisan,ten_taisan,soluong::text,thanh_tien::text,hdr_id::text
+            from public.tblchungtu_dtl_giamtaisan t,scope s where t.mst=s.mst and ngay_ct>=s.start_date and ngay_ct<s.end_date+1
+            ""","date desc,code"),
+    ALLOCATIONS("""
+            select ngay_ct::date::text date,ma_taisan code,ten_taisan name,sohieutk account,taikhoan_phanbo opposite,
+              nguyengia::text cost,haomon_luyke::text accumulated,giatri_conlai::text residual,muctrich::text amount,hdr_id::text document_id
+            from public.tblchungtu_dtl_khaohao t,scope s where t.mst=s.mst and ngay_ct>=s.start_date and ngay_ct<s.end_date+1
+            ""","date desc,code"),
+    BANKS("""
+            select ten_nh name, so_tk_nh code from public.tbldm_taikhoan_nganhang_donvi_sudung b, scope s where b.mst=s.mst
+            """, "code");
+
+    final String query;
+    final String order;
+
+    PortalView(String query, String order) {
+        this.query = query;
+        this.order = order;
+    }
+}

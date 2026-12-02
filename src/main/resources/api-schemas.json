@@ -1,0 +1,300 @@
+[
+  {
+    "api_router": "/api/dm/search",
+    "method": "POST",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "required": ["table_code"],
+      "properties": {
+        "table_code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "size": {
+          "type": "number"
+        },
+        "page": {
+          "type": "number"
+        }
+      }
+    },
+    "example": {
+      "table_code": "tbldmtaikhoan",
+      "size": 25,
+      "page": 1
+    },
+    "output_200": {},
+    "output_not_200": {
+      "error_code": "999",
+      "err_msg": "Error occurred"
+    }
+  },
+  {
+    "api_router": "/api/auth/register",
+    "method": "POST",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "required": ["username", "password", "email", "org_id", "org_u_id"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "org_id": {
+          "type": "number",
+          "minimum": 1
+        },
+        "org_u_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        }
+      }
+    },
+    "example": {
+      "username": "demo@example.test",
+      "email": "demo@example.test",
+      "password": "sample-password-only",
+      "fullname": "Demo User",
+      "phone": "000000000",
+      "address": "Demo",
+      "citizen_id": "000000000",
+      "org_id": 1,
+      "org_u_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "demo"
+    },
+    "output_200": {},
+    "output_not_200": {
+      "error_code": "999",
+      "err_msg": "Error occurred"
+    }
+  },
+  {
+    "api_router": "/api/auth/login",
+    "method": "POST",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "example": {
+      "username": "demo@example.test",
+      "password": "sample-password-only"
+    },
+    "output_200": {},
+    "output_not_200": {
+      "error_code": "999",
+      "err_msg": "Error occurred"
+    }
+  },
+  {
+    "api_router": "/api/auth/years",
+    "method": "POST",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "required": ["tax_code"],
+      "properties": {
+        "tax_code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        }
+      }
+    },
+    "example": {
+      "tax_code": "9900000001"
+    },
+    "output_200": {},
+    "output_not_200": {
+      "error_code": "999",
+      "err_msg": "Error occurred"
+    }
+  },
+  {
+    "api_router": "/api/auth/refresh-token",
+    "method": "POST",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "required": ["refreshToken"],
+      "properties": {
+        "refreshToken": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "example": {
+      "refreshToken": "<refresh-token>"
+    },
+    "output_200": {},
+    "output_not_200": {
+      "error_code": "999",
+      "err_msg": "Error occurred"
+    }
+  },
+  {
+    "api_router": "/api/core/get-list-data",
+    "method": "POST",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "required": ["table_code"],
+      "properties": {
+        "table_code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "size": {
+          "type": "number"
+        },
+        "page": {
+          "type": "number"
+        }
+      }
+    },
+    "example": {
+      "table_code": "tbldmkhachhang",
+      "size": 25,
+      "page": 1
+    },
+    "output_200": {},
+    "output_not_200": {
+      "error_code": "999",
+      "err_msg": "Error occurred"
+    }
+  },
+  {
+    "api_router": "/api/cate/update/{tableName}/{id}",
+    "method": "PUT",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "required": ["o_org_id", "id", "nested_data"],
+      "properties": {
+        "o_org_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "u_uuid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "nested_data": {
+          "type": "object",
+          "required": ["name", "details", "items"],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "details": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": ["active", "inactive"]
+                }
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item_id": {
+                    "type": "integer"
+                  },
+                  "item_name": {
+                    "type": "string"
+                  },
+                  "attributes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["item_id", "item_name"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "example": {
+      "id": 1,
+      "o_org_id": "00000000-0000-4000-8000-000000000001",
+      "u_uuid": "00000000-0000-4000-8000-000000000002",
+      "nested_data": {
+        "name": "Category A",
+        "details": {
+          "description": "This is category A",
+          "status": "active"
+        },
+        "items": [
+          {
+            "item_id": 101,
+            "item_name": "Product 1",
+            "attributes": ["color:red", "size:large"]
+          },
+          {
+            "item_id": 102,
+            "item_name": "Product 2",
+            "attributes": ["material:wood"]
+          }
+        ]
+      }
+    },
+    "output_200": {
+      "u_uuid": "3b4b69cd-4894-4a59-b659-80ec4610d644",
+      "u_username": "maiphuonghoang",
+      "r_name": "Admin",
+      "p_id": 1,
+      "p_uuid": "7f34c57c-b222-4c29-a3cd-e54c704828b6",
+      "p_mode": "all(api-menu)"
+    },
+    "output_not_200": {
+      "error_code": "999",
+      "err_msg": "Error occurred",
+      "p_uuid": "7f34c57c-b222-4c29-a3cd-e54c704828b6"
+    }
+  }
+]

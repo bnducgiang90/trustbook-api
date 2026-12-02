@@ -1,0 +1,67 @@
+package org.klkt.klktaccouting;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.klkt.klktaccouting.repository.AuthRepository;
+import org.klkt.klktaccouting.security.JwtUtils;
+import org.klkt.klktaccouting.service.AuthService;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+class LoginContextTests {
+    private final JwtUtils jwt = new JwtUtils();
+    private AuthService service;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        jwt.setJwtSecret(Base64.getEncoder().encodeToString(new byte[32]));
+        jwt.setJwtExpirationMs(60000);
+        jwt.setRefreshTokenExpirationMs(120000);
+        var manager = mock(AuthenticationManager.class);
+        var principal = new User("tester", "fixture", List.of());
+        when(manager.authenticate(any())).thenReturn(
+                new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+        var repo = mock(AuthRepository.class);
+        when(repo.getUserByUsername(Map.of("username", "tester"))).thenAnswer(call -> new HashMap<>(
+                Map.of("username", "tester", "hash_password", "fixture", "u_id", "u1",
+                        "org_u_id", "org1", "email", "test@example.invalid", "tax_code", "MST01")));
+        service = new AuthService(mock(PasswordEncoder.class), jwt, manager, repo);
+    }
+
+    @AfterEach
+    void clearContext() { SecurityContextHolder.clearContext(); }
+
+    @Test
+    void keepsSessionYearThroughRenewal() throws Exception {
+        var session = service.login(Map.of("username", "tester", "password", "fixture",
+                "financialYear", 2025, "mst", "MST01"));
+        var renewed = service.refreshToken(new HashMap<>(Map.of("refreshToken", session.get("refreshToken"))));
+        for (var result : List.of(session, renewed)) {
+            var claims = jwt.extractUserDetails((String) result.get("accessToken"));
+            assertEquals(2025, claims.get("financialYear"));
+            assertEquals("MST01", claims.get("tax_code"));
+        }
+    }
+
+    @Test
+    void rejectsMismatchAndSupportsClientsWithoutSelection() throws Exception {
+        assertThrows(AccessDeniedException.class, () -> service.login(Map.of(
+                "username", "tester", "password", "fixture", "mst", "MST02")));
+        var session = service.login(Map.of("username", "tester", "password", "fixture"));
+        assertEquals("MST01", jwt.extractUserDetails((String) session.get("accessToken")).get("tax_code"));
+    }
+}

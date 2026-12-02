@@ -1,0 +1,48 @@
+server:
+  port: ${SERVER_PORT:8081}
+spring:
+  config:
+    import: optional:file:./application-local.properties
+  application:
+    name: klktaccouting-v2
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    title: My API
+    description: API cho ứng dụng của tôi
+    contact:
+      name: Your Name
+      email: your.email@example.com
+      url: https://example.com
+  swagger-ui:
+    path: /swagger-ui.html
+  server:
+    servlet:
+      context-path: /api
+
+database:
+  connections:
+    - name: businessdb
+      type: postgres
+      url: ${KLKT_V2_DB_URL:jdbc:postgresql://localhost:5433/qn_acc}
+      username: ${KLKT_V2_DB_USER}
+      password: ${KLKT_V2_DB_PASSWORD}
+      initializePool: true
+
+      maximumPoolSize: 10
+      minimumIdle: 2
+      idleTimeout: 45000
+      maxLifetime: 2000000
+      connectionTimeout: 35000
+      autoCommit: true
+      poolName: businessdb-v2-pool
+      readOnly: false
+      driverClassName: org.postgresql.Driver
+app:
+  jwt:
+    secret: ${KLKT_V2_JWT_SECRET}
+    expiration:
+      ms: 360000000
+    refresh-token:
+      expiration:
+        ms: 720000000
