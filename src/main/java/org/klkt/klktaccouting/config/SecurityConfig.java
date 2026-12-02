@@ -6,6 +6,7 @@ import org.klkt.klktaccouting.security.JwtAuthEntryPoint;
 import org.klkt.klktaccouting.security.JwtAuthFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -57,13 +58,16 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        String[] webAssets = JwtAuthFilter.WEB_ASSETS.toArray(String[]::new);
         http.cors(cors -> cors.configurationSource(corsConfigurationSource())) // dùng style mới
                 .csrf(csrf -> csrf.disable())
                 .csrf(csrf -> csrf.disable())
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers(
+                        auth.requestMatchers(HttpMethod.GET, webAssets).permitAll()
+                                .requestMatchers(HttpMethod.HEAD, webAssets).permitAll()
+                                .requestMatchers(
                                         "/api/auth/login", "/api/auth/years", "/api/auth/logout", "/api/auth/refresh-token", "/api/integrations/invoices",
                                         "/swagger-ui/**",
                                         "/swagger-ui**",

@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: trustbook-cloud-uat
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./deploy/render/Dockerfile
+    healthCheckPath: /index.html
+    envVars:
+      - key: UAT_DB_HOST
+        sync: false
+      - key: UAT_DB_PORT
+        sync: false
+      - key: UAT_DB_CA_PEM
+        sync: false
+      - key: KLKT_V2_DB_PASSWORD
+        sync: false
+      - key: KLKT_V2_JWT_SECRET
+        generateValue: true
+      - key: SPRINGDOC_API_DOCS_ENABLED
+        value: "false"
+      - key: SPRINGDOC_SWAGGER_UI_ENABLED
+        value: "false"

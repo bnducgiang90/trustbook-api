@@ -29,6 +29,17 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtUtils jwtUtils;
     private final UserDetailsService userDetailsService;
 
+    public static final List<String> WEB_ASSETS = List.of("/", "/index.html", "/favicon.ico", "/static/**");
+    private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String method = request.getMethod();
+        if (!method.equals("GET") && !method.equals("HEAD")) return false;
+        String path = request.getServletPath();
+        return WEB_ASSETS.stream().anyMatch(pattern -> PATH_MATCHER.match(pattern, path));
+    }
+
 
     // Danh sách các endpoint công khai (không cần token)
     private static final List<String> PUBLIC_ENDPOINTS = List.of(
@@ -41,7 +52,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     // Kiểm tra xem URI có thuộc danh sách công khai không
     private boolean isPublicEndpoint(String requestURI) {
         return PUBLIC_ENDPOINTS.stream()
-                .anyMatch(pattern -> new AntPathMatcher().match(pattern, requestURI));
+                .anyMatch(pattern -> PATH_MATCHER.match(pattern, requestURI));
     }
 
     @Override
