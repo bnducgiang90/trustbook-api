@@ -11,7 +11,9 @@ services:
         sync: false
       - key: UAT_DB_PORT
         sync: false
-      - key: UAT_DB_CA_PEM
+      - key: UAT_DB_NAME
+        sync: false
+      - key: KLKT_V2_DB_USER
         sync: false
       - key: KLKT_V2_DB_PASSWORD
         sync: false

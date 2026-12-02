@@ -11,10 +11,10 @@ Trong Render Dashboard, tạo Blueprint từ repo backend và nhập các giá t
 | Biến | Giá trị |
 |---|---|
 | `UAT_DB_HOST`, `UAT_DB_PORT` | Host và port trong phần Connection information của Aiven |
-| `UAT_DB_CA_PEM` | Toàn bộ nội dung file CA certificate của dự án Aiven, giữ nguyên các dòng PEM |
-| `KLKT_V2_DB_PASSWORD` | Mật khẩu của role `trustbook_uat_app` |
+| `UAT_DB_NAME` | Tên database test vừa restore, ví dụ `trustbook_uat` |
+| `KLKT_V2_DB_USER`, `KLKT_V2_DB_PASSWORD` | Tên và mật khẩu role ứng dụng được cấp quyền trên database test |
 
-Blueprint tạo khóa JWT và chọn gói Free. Ứng dụng kiểm tra chứng chỉ và tên máy chủ Aiven khi kết nối. Database giữ bản nháp và chứng từ qua các lần Render khởi động lại.
+Blueprint tạo khóa JWT và chọn gói Free. Mặc định JDBC dùng `sslmode=require` để mã hóa kết nối. Chế độ này không xác minh danh tính máy chủ. Nếu cần xác minh cả chứng chỉ và tên máy chủ, thêm biến tùy chọn `UAT_DB_CA_PEM` với nội dung PEM do Aiven cung cấp. Ứng dụng sẽ dùng `sslmode=verify-full`.
 
 ## Kiểm tra sau triển khai
 
