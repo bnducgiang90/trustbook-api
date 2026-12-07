@@ -14,11 +14,20 @@ public class CommerceController {
     private final CommerceService service;
     private final String settlementKey;
     private final Provisioning provisioning;
-    public CommerceController(CommerceService service,Provisioning provisioning,@Value("${TRUSTBOOK_SETTLEMENT_KEY:}") String settlementKey) {
+    private final int exportDays;
+    public CommerceController(CommerceService service,Provisioning provisioning,@Value("${TRUSTBOOK_SETTLEMENT_KEY:}") String settlementKey,
+                              @Value("${TRUSTBOOK_EXPORT_DAYS:30}") int exportDays) {
         this.service=service;
         this.provisioning=provisioning;
         this.settlementKey=settlementKey;
+        this.exportDays=exportDays;
     }
+    @GetMapping("/pending")
+    public Object pending(@RequestAttribute("user") Map<String,Object> user){return service.pendingOrders(uid(user));}
+    @GetMapping("/unit-status")
+    public Object unitStatus(@RequestAttribute("user") Map<String,Object> user,@RequestParam String mst){return service.unitStatus(uid(user),mst,exportDays);}
+    @GetMapping("/terms/{version}")
+    public Object terms(@PathVariable String version){return service.terms(version);}
     private String uid(Map<String,Object> user) {
         if(user.get("uid")==null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         return user.get("uid").toString();

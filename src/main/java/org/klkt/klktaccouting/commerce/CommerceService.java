@@ -139,9 +139,9 @@ public class CommerceService {
             select o.*,i.state as invoice_state,i.reference as invoice_reference,i.lookup_url,i.issued_at from commerce.orders o
             left join commerce.invoice_request i on i.order_id=o.id where o.workspace=? order by o.accepted_at desc
             """,wid),"payments",db.queryForList("""
-            select r.reference,r.source,r.amount,r.allocated,r.source_at,r.order_id,r.state,r.reason from commerce.receipt r
-            join commerce.orders o on o.id=r.order_id where o.workspace=? order by r.received_at desc
-            """,wid),"units",units,"requests",db.queryForList("select id,mst,name,address,opened,mode,status from commerce.unit_request where workspace=? and applicant=? order by name",wid,uid),
+            select r.reference,r.source,r.amount,r.allocated,r.memo,r.source_at,r.received_at,r.order_id,r.state,r.reason,o.transfer_code
+            from commerce.receipt r join commerce.orders o on o.id=r.order_id where o.workspace=? order by r.received_at desc
+            """,wid),"usage",usage(wid),"units",units,"requests",db.queryForList("select id,mst,name,address,opened,mode,status from commerce.unit_request where workspace=? and applicant=? order by name",wid,uid),
             "amendments",db.queryForList("""
                 select a.case_id,a.order_id,a.reference,a.lookup_url,a.issued_at from commerce.invoice_amendment a
                 join commerce.orders o on o.id=a.order_id where o.workspace=? order by a.issued_at
@@ -243,6 +243,8 @@ public class CommerceService {
             db.update("update commerce.orders set state='paid',paid_at=clock_timestamp() where id=?",id);
             db.update("insert into commerce.invoice_request(order_id) values(?)",id);
             notice(wid,id,"paid","Đã xác nhận đủ tiền");
+            // G10: hold the "paid" mail 5 minutes so it can merge into "ready" when activation follows quickly.
+            db.update("update commerce.notice_mail set next_attempt=now()+interval '5 minutes' where workspace=? and event_key=?",wid,"paid-"+id);
         }
         return "allocated";
     }
@@ -278,6 +280,66 @@ public class CommerceService {
     }
     private String review(String source,String ref,UUID order,String reason) {
         db.update("update commerce.receipt set order_id=?,reason=? where source=? and reference=?",order,reason,source,ref);
+        // G10: a receipt matched to an order but held for reconciliation is told to the buyer, once per receipt.
+        if(order!=null){
+            db.update("""
+                insert into commerce.notice(workspace,event_key,title,order_id)
+                select workspace,'reconcile-'||?||'-'||?,'Giao dịch cần đối soát',id from commerce.orders where id=?
+                on conflict do nothing
+                """,source,ref,order);
+        }
         return "review";
+    }
+    // G03: seats count members plus open invitations, the same rule CommerceInvites enforces.
+    Map<String,Object> usage(UUID wid){
+        var row=db.queryForMap("""
+            select w.unit_limit,w.seat_limit,
+              (select count(*) from commerce.unit u where u.workspace=w.id) as units,
+              (select count(*) from commerce.membership m where m.workspace=w.id)
+                + (select count(*) from commerce.invitation i where i.workspace=w.id and i.accepted_at is null and i.expires>now()) as seats
+            from commerce.workspace w where w.id=?
+            """,wid);
+        var out=new HashMap<String,Object>();
+        out.put("units",row.get("units"));out.put("unitLimit",row.get("unit_limit"));
+        out.put("seats",row.get("seats"));out.put("seatLimit",row.get("seat_limit"));
+        return out;
+    }
+    // G06: open orders the user can still pay, across every workspace they buy for.
+    public List<Map<String,Object>> pendingOrders(String uid){
+        return db.queryForList("""
+            select o.id,o.workspace,w.name as workspace_name,o.plan,o.months,o.total,o.allocated,o.expires,o.transfer_code
+            from commerce.orders o join commerce.workspace w on w.id=o.workspace
+            join commerce.membership m on m.workspace=o.workspace and m.user_id=? and m.role in ('owner','billing')
+            where o.state='pending' and o.expires>now() order by o.expires
+            """,uid);
+    }
+    // G09: subscription state of the accounting unit the user has open, for the in-app banner.
+    public Map<String,Object> unitStatus(String uid,String mst,int exportDays){
+        var rows=db.queryForList("""
+            select w.id as workspace,w.plan,w.ends,m.role
+            from commerce.unit u join commerce.workspace w on w.id=u.workspace
+            join portal_v2.unit_access a on a.mst=u.mst and a.user_id=?
+            left join commerce.membership m on m.workspace=w.id and m.user_id=?
+            where u.mst=?
+            """,uid,uid,field(mst,20));
+        var out=new HashMap<String,Object>();
+        out.put("managed",!rows.isEmpty());
+        if(rows.isEmpty())return out;
+        var row=rows.get(0);
+        out.put("workspace",row.get("workspace"));out.put("plan",row.get("plan"));out.put("ends",row.get("ends"));
+        out.put("canBill",Set.of("owner","billing").contains(Objects.toString(row.get("role"),"")));
+        out.put("exportDays",exportDays);
+        return out;
+    }
+    // G07: contract text by version, from the live offer or from any order that accepted it.
+    public Map<String,Object> terms(String version){
+        var rows=db.queryForList("""
+            select terms_version,terms from (
+              select terms_version,terms,0 as rank from commerce.offer where terms_version=?
+              union all select terms_version,terms,1 from commerce.orders where terms_version=?
+            ) t order by rank limit 1
+            """,field(version,60),field(version,60));
+        if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return rows.get(0);
     }
 }

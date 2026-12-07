@@ -33,6 +33,13 @@ public class Provisioning {
             from due where days in (15,7,1,-7,?,?) or (days=0 and ends<=now())
             on conflict do nothing
             """,-Math.max(0,exportDays-7),-exportDays);
+        // G10: tell the buyer once when activation takes longer than 15 minutes after full payment.
+        db.update("""
+            insert into commerce.notice(workspace,event_key,title,order_id)
+            select workspace,'activation-delay-'||id,'Đã nhận tiền, dịch vụ đang khởi tạo lâu hơn dự kiến',id from commerce.orders
+            where state='paid' and period_start is null and paid_at<now()-interval '15 minutes'
+            on conflict do nothing
+            """);
         for(UUID id:db.queryForList("select id from commerce.orders where state='paid' and period_start is null order by paid_at limit 100",UUID.class)){
             tryActivate(id);
         }

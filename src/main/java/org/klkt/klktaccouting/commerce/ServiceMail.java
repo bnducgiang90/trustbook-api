@@ -24,6 +24,11 @@ public class ServiceMail {
     @Transactional
     @Scheduled(fixedDelayString="${trustbook.mail-poll-ms:5000}")
     public void deliver(){
+        // G10: when the service became ready, the held "paid" mail is folded into the "ready" mail instead of sent twice.
+        db.update("""
+            update commerce.notice_mail q set sent_at=now() where q.sent_at is null and q.event_key like 'paid-%'
+              and exists(select from commerce.notice r where r.workspace=q.workspace and r.event_key='ready-'||substr(q.event_key,6))
+            """);
         var rows=db.queryForList("""
             select q.workspace,q.event_key,q.uid,n.title,n.order_id,u.email,o.transfer_code,
               exists(select from commerce.orders p where p.workspace=q.workspace and p.state='pending') as has_pending
@@ -39,7 +44,8 @@ public class ServiceMail {
             message.setTo((String)row.get("email"));message.setFrom(from);message.setSubject("TrustBook · "+row.get("title"));
             String link=origin+"/#/portal/service?workspace="+row.get("workspace");
             if(row.get("order_id")!=null)link+="&order="+row.get("order_id");
-            message.setText(row.get("title")+"\n"+(row.get("transfer_code")==null?"":row.get("transfer_code")+"\n")
+            String merged=String.valueOf(row.get("event_key")).startsWith("ready-")?"Đã xác nhận đủ tiền cho đơn này.\n":"";
+            message.setText(row.get("title")+"\n"+merged+(row.get("transfer_code")==null?"":row.get("transfer_code")+"\n")
                 +(Boolean.TRUE.equals(row.get("has_pending"))?"Đang có đơn chờ. Kiểm tra đối soát trước khi chuyển thêm tiền.\n":"")+link);
             boolean sent;
             try {mail.send(message);sent=true;}catch(MailException error){sent=false;}

@@ -142,5 +142,11 @@ public class CommercialOperations {
         if(!"issued".equals(in.state()) || in.issuedAt()==null)throw CommerceService.bad("Trạng thái hoặc ngày phát hành không hợp lệ.");
         String ref=CommerceService.field(in.reference(),150),url=lookup(in.lookupUrl());
         db.update("update commerce.invoice_request set state='issued',reference=?,issued_at=?,lookup_url=? where order_id=?",ref,Timestamp.from(in.issuedAt()),url,id);
+        // G10: invoice issued event.
+        db.update("""
+            insert into commerce.notice(workspace,event_key,title,order_id)
+            select workspace,'invoice-'||id,'Hóa đơn dịch vụ đã phát hành',id from commerce.orders where id=?
+            on conflict do nothing
+            """,id);
     }
 }

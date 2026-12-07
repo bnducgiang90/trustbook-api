@@ -71,7 +71,7 @@ public class SecurityConfig {
                                         "/api/commerce/invoice-feed", "/api/commerce/invoice-feed/*", "/api/commerce/consultation",
                                         "/api/commerce/book-reviews/*",
                                         "/api/commerce/registration", "/api/commerce/registration/code", "/api/commerce/registration/confirm",
-                                        "/api/commerce/catalog", "/api/commerce/settlements", "/api/auth/login", "/api/auth/years", "/api/auth/logout", "/api/auth/refresh-token", "/api/integrations/invoices",
+                                        "/api/commerce/catalog", "/api/commerce/terms/*", "/api/commerce/settlements", "/api/auth/login", "/api/auth/years", "/api/auth/logout", "/api/auth/refresh-token", "/api/integrations/invoices",
                                         "/swagger-ui/**",
                                         "/swagger-ui**",
                                         "/api/swagger-ui**",

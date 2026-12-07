@@ -27,7 +27,7 @@ public class Registration {
         db=new JdbcTemplate(source); this.mail=mail.getIfAvailable(); this.from=from; this.encoder=encoder;
     }
     public record Start(String email) {}
-    public record Confirm(String email,String code,String name,String password) {}
+    public record Confirm(String email,String code,String name,String password,Boolean marketing) {}
     static String email(String input) {
         String value=CommerceService.field(input,80).toLowerCase(Locale.ROOT);
         if(!value.matches("[a-z0-9_.+%-]+@[a-z0-9.-]+\\.[a-z]{2,}")) throw CommerceService.bad("Email không hợp lệ.");
@@ -65,7 +65,9 @@ public class Registration {
         String hash=encoder.encode(password);
         var known=db.queryForList("select user_id from commerce.identity where email=? for update",address);
         if(!known.isEmpty()){
-            db.update("update public.k_users set hash_password=? where u_id=?",hash,known.get(0).get("user_id"));return;
+            db.update("update public.k_users set hash_password=? where u_id=?",hash,known.get(0).get("user_id"));
+            marketing(address,input.marketing());
+            return;
         }
         if(!db.queryForList("select 1 from public.k_users where lower(email)=? or lower(username)=?",address,address).isEmpty())
             throw CommerceService.conflict("Email đã thuộc tài khoản kế toán. Dùng tài khoản hiện có.");
@@ -78,6 +80,12 @@ public class Registration {
             insert into public.k_users(username,email,hash_password,password,fullname,org_id,org_u_id)
             values(?,?,?,'',?,?,?) returning u_id
             """,String.class,address,address,hash,name,org.get("id"),org.get("u_id"));
-        db.update("insert into commerce.identity values(?,?)",address,uid);
+        db.update("insert into commerce.identity(email,user_id) values(?,?)",address,uid);
+        marketing(address,input.marketing());
+    }
+    // Only an explicit opt-in changes the flag; a password reset never withdraws an earlier choice silently.
+    private void marketing(String address,Boolean optIn){
+        if(Boolean.TRUE.equals(optIn))
+            db.update("update commerce.identity set marketing=true,marketing_at=coalesce(marketing_at,now()) where email=?",address);
     }
 }
