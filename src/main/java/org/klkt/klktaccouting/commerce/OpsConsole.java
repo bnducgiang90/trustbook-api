@@ -29,9 +29,9 @@ public class OpsConsole {
     public OpsConsole(DataSource source,OpsAccess ops,CommerceService commerce,BookEnrollment books,ObjectMapper json,
                       @Value("${TRUSTBOOK_SLA_RECONCILE_MIN:240}") int reconcile,@Value("${TRUSTBOOK_SLA_ACTIVATION_MIN:15}") int activation,
                       @Value("${TRUSTBOOK_SLA_INVOICE_MIN:1440}") int invoice,@Value("${TRUSTBOOK_SLA_REQUEST_MIN:480}") int request,
-                      @Value("${TRUSTBOOK_SLA_BOOK_MIN:1440}") int book){
+                      @Value("${TRUSTBOOK_SLA_BOOK_MIN:1440}") int book,@Value("${TRUSTBOOK_SLA_PAYMENT_MIN:120}") int payment){
         db=new JdbcTemplate(source);this.ops=ops;this.commerce=commerce;this.books=books;this.json=json;
-        targets=Map.of("receipts",reconcile,"activations",activation,"invoices",invoice,"requests",request,"books",book);
+        targets=Map.of("payments",payment,"receipts",reconcile,"activations",activation,"invoices",invoice,"requests",request,"books",book);
     }
 
     private String write(Object value){
@@ -68,6 +68,12 @@ public class OpsConsole {
     public Object overview(@RequestAttribute("user") Map<String,Object> user){
         operator(user);
         var queues=new LinkedHashMap<String,String>();
+        // R4.1: transfer reports without a recorded entry, and entries waiting for the second person.
+        queues.put("payments","""
+            select c.created_at as at from commerce.payment_claim c where c.state='open'
+              and not exists(select 1 from commerce.payment_entry e where e.claim_id=c.id and e.state='proposed')
+            union all select created_at from commerce.payment_entry where state='proposed'
+            """);
         queues.put("receipts","select received_at as at from commerce.receipt where state='review'");
         queues.put("activations","select paid_at as at from commerce.orders where state='paid' and period_start is null and (effective_at is null or effective_at<=now())");
         queues.put("invoices","select created_at as at from commerce.invoice_request where state in ('pending','error')");

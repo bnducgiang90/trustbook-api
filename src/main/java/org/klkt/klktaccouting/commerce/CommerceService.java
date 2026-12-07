@@ -1,5 +1,6 @@
 package org.klkt.klktaccouting.commerce;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -20,7 +21,12 @@ public class CommerceService {
     static final Pattern CODE = Pattern.compile("(?<![\\p{L}\\p{N}])TB[0-9]{6}(?![\\p{L}\\p{N}])", Pattern.CASE_INSENSITIVE);
     static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
-    public CommerceService(DataSource source) { db = new JdbcTemplate(source); }
+    private final int orderHours;
+
+    public CommerceService(DataSource source, @Value("${trustbook.order-hours:72}") int orderHours) {
+        db = new JdbcTemplate(source);
+        this.orderHours = orderHours;
+    }
 
     static ResponseStatusException bad(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
     static ResponseStatusException conflict(String message) { return new ResponseStatusException(HttpStatus.CONFLICT, message); }
@@ -50,7 +56,7 @@ public class CommerceService {
         db.update("insert into commerce.membership values(?,?,'owner')",id,uid);
         return id;
     }
-    private Map<String,Object> space(UUID id,String uid,boolean write) {
+    Map<String,Object> space(UUID id,String uid,boolean write) {
         var rows=db.queryForList("""
             select w.*,m.role from commerce.workspace w join commerce.membership m on w.id=m.workspace
             where w.id=? and m.user_id=?
@@ -62,7 +68,13 @@ public class CommerceService {
         return rows.get(0);
     }
     public record Checkout(UUID requestId,String plan,int months,String version,String termsVersion,boolean consent,
-                           String buyer,String taxCode,String address,String email,long total) {}
+                           String buyer,String taxCode,String address,String email,long total,String buyerKind,String phone) {}
+    static final Set<String> BUYER_KINDS=Set.of("company","household","person");
+    /** R2.2: buyer kind is required; companies and households need an MST to receive a VAT invoice. */
+    static void buyerRules(String kind,String taxCode){
+        if(kind==null || !BUYER_KINDS.contains(kind)) throw bad("Chọn loại bên mua: doanh nghiệp, hộ kinh doanh hoặc cá nhân.");
+        if(!"person".equals(kind) && (taxCode==null || taxCode.isBlank())) throw bad("Doanh nghiệp và hộ kinh doanh cần MST để xuất hóa đơn.");
+    }
     public record Quote(long discount,long tax,long total) {}
     static Quote quote(long monthly,int months,int taxBps) {
         int pct=switch(months){case 1 -> 0;case 6 -> 5;case 12 -> 10;default -> throw bad("Chu kỳ không hợp lệ.");};
@@ -81,7 +93,8 @@ public class CommerceService {
                 || number(prior,"total")!=in.total() || !Objects.equals(prior.get("buyer_name"),field(in.buyer(),150))
                 || !Objects.equals(prior.get("buyer_tax"),Objects.toString(in.taxCode(),"").strip())
                 || !Objects.equals(prior.get("address"),field(in.address(),300)) || !Objects.equals(prior.get("email"),field(in.email(),200))
-                || !Objects.equals(prior.get("offer_version"),in.version()) || !Objects.equals(prior.get("terms_version"),in.termsVersion()))
+                || !Objects.equals(prior.get("offer_version"),in.version()) || !Objects.equals(prior.get("terms_version"),in.termsVersion())
+                || !Objects.equals(prior.get("buyer_kind"),in.buyerKind()) || !Objects.equals(prior.get("phone"),Registration.phone(in.phone(),true)))
                 throw conflict("Mã yêu cầu đã được dùng cho đơn khác.");
             return prior;
         }
@@ -89,6 +102,8 @@ public class CommerceService {
         if (w.get("plan")!=null && !w.get("plan").equals(in.plan())) throw conflict("Đổi gói cần báo giá riêng.");
         String buyer=field(in.buyer(),150),address=field(in.address(),300),email=field(in.email(),200);
         String taxCode=Objects.toString(in.taxCode(),"").strip();
+        buyerRules(in.buyerKind(),taxCode);
+        String phone=Registration.phone(in.phone(),true);
         if (!email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+") || !taxCode.isEmpty() && !taxCode.matches("\\d{10}(-?\\d{3})?"))
             throw bad("Kiểm tra MST và email hóa đơn.");
         // G01: only the version effective right now accepts orders; a stale version answers "price list changed".
@@ -101,18 +116,25 @@ public class CommerceService {
         var q=quote(number(o,"monthly"),in.months(),(int)number(o,"tax_bps"));
         if (q.total()!=in.total()) throw conflict("Vui lòng xác nhận lại tổng tiền.");
         expire(wid);
-        if (!db.queryForList("select id from commerce.orders where workspace=? and (state='pending' or (state='paid' and period_start is null))",wid).isEmpty())
+        if (!db.queryForList("select id from commerce.orders where workspace=? and (state in ('pending','confirming') or (state='paid' and period_start is null))",wid).isEmpty())
             throw conflict("Không gian đã có đơn chờ thanh toán.");
         for(int attempt=0;attempt<20;attempt++){
             String code="TB"+String.format(Locale.ROOT,"%06d",RANDOM.nextInt(1000000));
             var placed=db.queryForList("""
                 insert into commerce.orders(id,workspace,created_by,buyer_name,buyer_tax,address,email,plan,months,
-                offer_version,terms_version,terms,monthly,discount,tax_label,tax,total,units,seats,bank_name,bank_account,beneficiary,transfer_code,kind)
-                values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(transfer_code) do nothing returning *
+                offer_version,terms_version,terms,monthly,discount,tax_label,tax,total,units,seats,bank_name,bank_account,beneficiary,transfer_code,kind,
+                buyer_kind,phone)
+                values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(transfer_code) do nothing returning *
                 """,in.requestId(),wid,uid,buyer,taxCode,address,email,in.plan(),in.months(),in.version(),in.termsVersion(),
                 o.get("terms"),o.get("monthly"),q.discount(),o.get("tax_label"),q.tax(),q.total(),o.get("units"),o.get("seats"),
-                o.get("bank_name"),o.get("bank_account"),o.get("beneficiary"),code,w.get("plan")==null?"new":"renew");
+                o.get("bank_name"),o.get("bank_account"),o.get("beneficiary"),code,w.get("plan")==null?"new":"renew",in.buyerKind(),phone);
             if (!placed.isEmpty()) {
+                stamp(in.requestId());
+                db.update("""
+                    insert into commerce.billing_profile(workspace,buyer_kind,buyer_name,buyer_tax,address,email,phone) values(?,?,?,?,?,?,?)
+                    on conflict(workspace) do update set buyer_kind=excluded.buyer_kind,buyer_name=excluded.buyer_name,buyer_tax=excluded.buyer_tax,
+                      address=excluded.address,email=excluded.email,phone=excluded.phone,updated_at=now()
+                    """,wid,in.buyerKind(),buyer,taxCode,address,email,phone);
                 db.update("""
                     update commerce.orders n set replaces=(select p.id from commerce.orders p where p.workspace=n.workspace
                       and p.state in ('cancelled','expired') and p.accepted_at<n.accepted_at and not exists(
@@ -120,13 +142,30 @@ public class CommerceService {
                       order by p.accepted_at desc limit 1) where n.id=?
                     """,in.requestId());
                 notice(wid,in.requestId(),"order","Đơn hàng đã tạo");
-                return placed.get(0);
+                return db.queryForMap("select * from commerce.orders where id=?",in.requestId());
             }
         }
         throw conflict("Chưa cấp được mã chuyển khoản. Vui lòng thử lại.");
     }
+    /**
+     * R2.3, R2.6: the payment window starts now and the order copies the active receiving account.
+     * Without an approved account the bank details of the price list stay on the order.
+     */
+    void stamp(UUID order){
+        db.update("update commerce.orders set expires=now()+(? * interval '1 hour') where id=?",orderHours,order);
+        db.update("""
+            update commerce.orders o set bank_account_id=b.id,bank_bin=b.bin,bank_name=b.bank_name,bank_account=b.account_no,beneficiary=b.holder
+            from commerce.bank_account b where b.state='active' and o.id=?
+            """,order);
+    }
+    int orderHours(){return orderHours;}
+    /** Orders still waiting past their deadline expire; the buyer gets E07. Orders with a transfer report never expire (Q1). */
     private void expire(UUID wid) {
-        db.update("update commerce.orders set state='expired' where workspace=? and state='pending' and expires<=now()",wid);
+        db.update("""
+            with gone as (update commerce.orders set state='expired' where workspace=? and state='pending' and expires<=now() returning id,workspace)
+            insert into commerce.notice(workspace,event_key,title,order_id) select workspace,'expired-'||id,'Đơn đã hết hạn thanh toán',id from gone
+            on conflict do nothing
+            """,wid);
     }
     @Transactional
     public Map<String,Object> billing(UUID wid,String uid) {
@@ -140,7 +179,7 @@ public class CommerceService {
             """,wid,uid);
         if("member".equals(member.get(0).get("role")))return Map.of("units",units,"payments",List.of(),"orders",List.of());
         expire(wid);
-        return Map.of("orders",db.queryForList("""
+        var out=new HashMap<String,Object>(Map.of("orders",db.queryForList("""
             select o.*,i.state as invoice_state,i.reference as invoice_reference,i.lookup_url,i.issued_at from commerce.orders o
             left join commerce.invoice_request i on i.order_id=o.id where o.workspace=? order by o.accepted_at desc
             """,wid),"payments",db.queryForList("""
@@ -156,7 +195,32 @@ public class CommerceService {
             "notices",db.queryForList("""
                 select n.title,n.created_at,n.order_id from commerce.notice n join commerce.workspace w on w.id=n.workspace
                 where w.id=? and (n.expected_end is null or n.expected_end=w.ends) order by n.created_at desc limit 40
+                """,wid)));
+        out.put("profile",profile(wid));
+        out.put("readUntil",db.queryForList("select read_until from commerce.notice_read where workspace=? and user_id=?",wid,uid)
+            .stream().findFirst().map(r->r.get("read_until")).orElse(null));
+        out.put("claims",db.queryForList("""
+                select c.id,c.order_id,c.amount,c.paid_at,c.bank,c.file_id,c.state,c.reject_code,c.reject_message,c.created_at
+                from commerce.payment_claim c join commerce.orders o on o.id=c.order_id where o.workspace=? order by c.created_at desc
                 """,wid));
+        out.put("mails",db.queryForList("""
+                select m.order_id,m.template,m.recipient,m.state,m.sent_at,m.created_at from commerce.mail_outbox m
+                where m.workspace=? and m.order_id is not null and m.state in ('sent','queued') order by m.id
+                """,wid));
+        return out;
+    }
+    @Transactional
+    public Map<String,Object> markRead(UUID wid,String uid){
+        space(wid,uid,false);
+        db.update("""
+            insert into commerce.notice_read(workspace,user_id,read_until) values(?,?,now())
+            on conflict(workspace,user_id) do update set read_until=excluded.read_until
+            """,wid,uid);
+        return Map.of("unread",0);
+    }
+    Map<String,Object> profile(UUID wid){
+        var rows=db.queryForList("select buyer_kind,buyer_name,buyer_tax,address,email,phone from commerce.billing_profile where workspace=?",wid);
+        return rows.isEmpty()?null:rows.get(0);
     }
     @Transactional
     public void cancel(UUID wid,String uid,UUID order) {
@@ -241,7 +305,7 @@ public class CommerceService {
         expire(wid);
         var o=db.queryForMap("select * from commerce.orders where id=? for update",id);
         long left=number(o,"total")-number(o,"allocated");
-        if(!"pending".equals(o.get("state")) || in.amount()>left)
+        if(!Set.of("pending","confirming").contains(String.valueOf(o.get("state"))) || in.amount()>left)
             return review(source,ref,id,"Đơn đã đóng hoặc số tiền vượt số còn phải thu");
         settle(wid,id,source,ref,in.amount(),left);
         return "allocated";
@@ -259,14 +323,35 @@ public class CommerceService {
         expire(wid);
         var o=db.queryForMap("select * from commerce.orders where id=? for update",id);
         long left=number(o,"total")-number(o,"allocated");
-        if(!"pending".equals(o.get("state")))throw conflict("Đơn không còn chờ thanh toán. Chọn hoàn tiền cho giao dịch này.");
+        if(!Set.of("pending","confirming").contains(String.valueOf(o.get("state"))))throw conflict("Đơn không còn chờ thanh toán. Chọn hoàn tiền cho giao dịch này.");
         if(amount>left)throw conflict("Số tiền lớn hơn số còn phải thu của đơn.");
         settle(wid,id,source,ref,amount,left);
     }
-    private void settle(UUID wid,UUID id,String source,String ref,long amount,long left){
-        db.update("update commerce.receipt set order_id=?,allocated=amount,state='allocated' where source=? and reference=?",id,source,ref);
-        db.update("update commerce.orders set allocated=allocated+? where id=?",amount,id);
-        if(left==amount) {
+    /**
+     * R4.8: an approved manual entry applies its receipt to an order waiting for payment or confirmation.
+     * Returns true when the order became paid.
+     */
+    @Transactional
+    public boolean applyManual(String source,String ref,UUID id,long applied){
+        var rows=db.queryForList("select amount,state from commerce.receipt where source=? and reference=? for update",source,ref);
+        if(rows.isEmpty() || !"review".equals(rows.get(0).get("state")))throw conflict("Giao dịch không còn ở trạng thái chờ ghi.");
+        if(applied<=0 || applied>number(rows.get(0),"amount"))throw bad("Số tiền ghi vào đơn không hợp lệ.");
+        var linked=db.queryForList("select workspace from commerce.orders where id=?",id);
+        if(linked.isEmpty())throw bad("Không tìm thấy đơn.");
+        UUID wid=(UUID)linked.get(0).get("workspace");
+        db.queryForMap("select id from commerce.workspace where id=? for update",wid);
+        var o=db.queryForMap("select * from commerce.orders where id=? for update",id);
+        long left=number(o,"total")-number(o,"allocated");
+        if(!Set.of("pending","confirming").contains(String.valueOf(o.get("state"))))throw conflict("Đơn không còn chờ thanh toán.");
+        if(applied>left)throw conflict("Số tiền lớn hơn số còn phải thu của đơn.");
+        settle(wid,id,source,ref,applied,left);
+        return applied==left;
+    }
+    /** Applies part or all of a receipt to an order. The order is paid when the applied amount covers what is left. */
+    private void settle(UUID wid,UUID id,String source,String ref,long applied,long left){
+        db.update("update commerce.receipt set order_id=?,allocated=?,state='allocated' where source=? and reference=?",id,applied,source,ref);
+        db.update("update commerce.orders set allocated=allocated+? where id=?",applied,id);
+        if(left==applied) {
             db.update("update commerce.orders set state='paid',paid_at=clock_timestamp() where id=?",id);
             db.update("insert into commerce.invoice_request(order_id) values(?)",id);
             // G10: the queue holds the "paid" mail 5 minutes so it can merge into "ready" when activation follows quickly.
@@ -371,10 +456,10 @@ public class CommerceService {
     // G06: open orders the user can still pay, across every workspace they buy for.
     public List<Map<String,Object>> pendingOrders(String uid){
         return db.queryForList("""
-            select o.id,o.workspace,w.name as workspace_name,o.plan,o.months,o.total,o.allocated,o.expires,o.transfer_code
+            select o.id,o.workspace,w.name as workspace_name,o.plan,o.months,o.total,o.allocated,o.expires,o.transfer_code,o.state
             from commerce.orders o join commerce.workspace w on w.id=o.workspace
             join commerce.membership m on m.workspace=o.workspace and m.user_id=? and m.role in ('owner','billing')
-            where o.state='pending' and o.expires>now() order by o.expires
+            where (o.state='pending' and o.expires>now()) or o.state='confirming' order by o.expires
             """,uid);
     }
     // G09: subscription state of the accounting unit the user has open, for the in-app banner.

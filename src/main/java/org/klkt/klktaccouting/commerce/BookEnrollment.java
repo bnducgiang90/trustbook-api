@@ -81,6 +81,9 @@ public class BookEnrollment {
             returning id,status
             """,id,wid,uid,mst,name,input.mode(),input.opened(),email,partial(input.address(),300));
         if(result.isEmpty())throw CommerceService.conflict("Đơn vị đã được thiết lập.");
+        // E12: the owner is told the request arrived. A request sent again after a decline gets its own key.
+        db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",
+            wid,"book-request-"+result.get(0).get("id")+"-"+System.currentTimeMillis(),"Đã nhận yêu cầu mở sổ cho "+name);
         if(input.draftVersion()!=null){
             if(draftVersion(wid,uid)!=input.draftVersion())throw CommerceService.conflict("Nháp đã thay đổi. Tải lại trước khi gửi.");
             db.update("delete from commerce.setup_draft where workspace=? and applicant=?",wid,uid);
@@ -190,5 +193,9 @@ public class BookEnrollment {
             db.update("insert into portal_v2.unit_profile(mst,mode) values(?,?)",mst,r.get("mode"));
         }
         db.update("update commerce.unit_request set status=?,reviewed_at=now(),evidence=? where id=?",input.approve()?"approved":"declined",evidence,id);
+        // E13: the owner learns the result.
+        db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",r.get("workspace"),
+            (input.approve()?"book-approved-":"book-declined-")+id+"-"+System.currentTimeMillis(),
+            (input.approve()?"Sổ kế toán đã sẵn sàng: ":"Yêu cầu mở sổ chưa được duyệt: ")+r.get("name"));
     }
 }

@@ -28,7 +28,10 @@ public class Quotes {
     private final JdbcTemplate db;
     private final OpsAccess ops;
     private final ObjectMapper json;
-    public Quotes(DataSource source,OpsAccess ops,ObjectMapper json){db=new JdbcTemplate(source);this.ops=ops;this.json=json;}
+    private final CommerceService commerce;
+    public Quotes(DataSource source,OpsAccess ops,ObjectMapper json,CommerceService commerce){
+        db=new JdbcTemplate(source);this.ops=ops;this.json=json;this.commerce=commerce;
+    }
 
     public record Line(String label,Long amount,Integer taxBps){}
     public record Draft(UUID workspace,UUID requestId,String kind,String toPlan,Integer months,Integer units,Integer seats,
@@ -161,14 +164,14 @@ public class Quotes {
                 throw CommerceService.bad("Chọn tối đa "+limit+" đơn vị tiếp tục hoạt động. Các đơn vị còn lại chuyển sang chỉ đọc và vẫn xuất được dữ liệu.");
         }
         db.update("update commerce.orders set state='expired' where workspace=? and state='pending' and expires<=now()",wid);
-        if(!db.queryForList("select 1 from commerce.orders where workspace=? and (state='pending' or (state='paid' and period_start is null))",wid).isEmpty())
+        if(!db.queryForList("select 1 from commerce.orders where workspace=? and (state in ('pending','confirming') or (state='paid' and period_start is null))",wid).isEmpty())
             throw CommerceService.conflict("Không gian đã có đơn chờ thanh toán hoặc chờ hiệu lực.");
         var offers=db.queryForList("""
             select * from commerce.offer where enabled and plan=? and effective_from<=now() and (effective_to is null or effective_to>now())
             """,q.get("to_plan"));
         if(offers.isEmpty())throw CommerceService.conflict("Gói đích chưa có bảng giá đang hiệu lực.");
         var o=offers.get(0);
-        var buyer=db.queryForList("select buyer_name,buyer_tax,address,email from commerce.orders where workspace=? order by accepted_at desc limit 1",wid);
+        var buyer=db.queryForList("select buyer_name,buyer_tax,address,email,buyer_kind,phone from commerce.orders where workspace=? order by accepted_at desc limit 1",wid);
         if(buyer.isEmpty())throw CommerceService.conflict("Chưa có thông tin bên mua từ đơn trước.");
         var b=buyer.get(0);
         UUID order=UUID.randomUUID();
@@ -183,6 +186,8 @@ public class Quotes {
                 o.get("version"),o.get("terms_version"),o.get("terms"),o.get("monthly"),o.get("tax_label"),q.get("tax"),q.get("total"),
                 q.get("units"),q.get("seats"),o.get("bank_name"),o.get("bank_account"),o.get("beneficiary"),code,q.get("kind"),q.get("effective_at"),id);
             if(placed==1){
+                db.update("update commerce.orders set buyer_kind=?,phone=? where id=?",b.get("buyer_kind"),b.get("phone"),order);
+                commerce.stamp(order);
                 db.update("update commerce.quote set state='accepted',order_id=?,keep_units=?::jsonb,history=history||?::jsonb where id=?",
                     order,keep==null?null:write(keep),event(uid,"accepted","Khách chấp thuận"),id);
                 db.update("insert into commerce.notice(workspace,event_key,title,order_id) values(?,?,'Đơn hàng đã tạo',?) on conflict do nothing",

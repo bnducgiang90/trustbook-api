@@ -1,5 +1,6 @@
 package org.klkt.klktaccouting.commerce;
 
+import org.klkt.klktaccouting.commerce.mail.MailOutbox;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,7 +13,8 @@ import java.util.*;
 @RequestMapping("/api/commerce")
 public class CommerceInvites {
     private final JdbcTemplate db;
-    public CommerceInvites(DataSource source){db=new JdbcTemplate(source);}
+    private final MailOutbox outbox;
+    public CommerceInvites(DataSource source,MailOutbox outbox){db=new JdbcTemplate(source);this.outbox=outbox;}
     public record Invite(String email,String role,String mst) {}
     @Transactional
     @PostMapping("/workspaces/{wid}/invitations")
@@ -49,7 +51,9 @@ public class CommerceInvites {
         if(used>=CommerceService.number(limit.get(0),"seat_limit"))throw CommerceService.conflict("Đã đạt hạn mức người dùng.");
         UUID id=UUID.randomUUID();
         db.update("insert into commerce.invitation(id,workspace,email,role,mst,issuer) values(?,?,?,?,?,?)",id,wid,email,in.role(),mst,issuer);
-        return Map.of("id",id);
+        // E16: the invited person gets the link by mail as well.
+        boolean mailed=outbox.enqueue("invite-"+id,"E16",email,Map.of("invitation",id.toString()),4,wid,null);
+        return Map.of("id",id,"mailed",mailed);
     }
     @Transactional
     @PostMapping("/invitations/{id}/accept")

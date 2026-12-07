@@ -274,6 +274,7 @@ public class MailModels {
                 String id = suffix(eventKey, "book-request-");
                 if (id.isEmpty()) id = suffix(eventKey, "book-approved-");
                 if (id.isEmpty()) id = suffix(eventKey, "book-declined-");
+                if (id.length() > 36) id = id.substring(0, 36);
                 var unit = row("select workspace,mst,name,opened,status,evidence from commerce.unit_request where id=?::uuid", id);
                 if (unit == null) return null;
                 model.put("unit", unit.get("name"));

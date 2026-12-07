@@ -33,6 +33,20 @@ public class Provisioning {
             from due where days in (15,7,1,-7,?,?) or (days=0 and ends<=now())
             on conflict do nothing
             """,-Math.max(0,exportDays-7),-exportDays);
+        // R2.3: orders past their deadline expire (E07); orders with a transfer report never do.
+        db.update("""
+            with gone as (update commerce.orders set state='expired' where state='pending' and expires<=now() returning id,workspace)
+            insert into commerce.notice(workspace,event_key,title,order_id) select workspace,'expired-'||id,'Đơn đã hết hạn thanh toán',id from gone
+            on conflict do nothing
+            """);
+        // E06: one reminder when less than 12 hours are left, nothing was received and no transfer was reported.
+        db.update("""
+            insert into commerce.notice(workspace,event_key,title,order_id)
+            select workspace,'reminder-'||id,'Đơn sắp hết hạn thanh toán',id from commerce.orders o
+            where state='pending' and allocated=0 and expires>now() and expires<=now()+interval '12 hours'
+              and not exists(select 1 from commerce.payment_claim c where c.order_id=o.id)
+            on conflict do nothing
+            """);
         // G10: tell the buyer once when activation takes longer than 15 minutes after full payment.
         db.update("""
             insert into commerce.notice(workspace,event_key,title,order_id)

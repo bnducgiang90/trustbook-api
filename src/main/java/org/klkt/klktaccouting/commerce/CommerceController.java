@@ -45,6 +45,11 @@ public class CommerceController {
     public Object billing(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID wid){
         return service.billing(wid,uid(user));
     }
+    // R8.3: notices up to now count as read for this user.
+    @PostMapping("/workspaces/{wid}/notices/read")
+    public Object read(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID wid){
+        return service.markRead(wid,uid(user));
+    }
     @PostMapping("/workspaces/{wid}/orders")
     public Object place(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID wid,@RequestBody CommerceService.Checkout input){
         return service.place(wid,uid(user),input);
