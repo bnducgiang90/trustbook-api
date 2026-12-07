@@ -32,8 +32,9 @@ public class CommerceService {
 
     public List<Map<String,Object>> catalog() {
         return db.queryForList("""
-            select plan,version,monthly,tax_label,tax_bps,units,seats,terms_version,terms
-            from commerce.offer where enabled order by monthly,plan
+            select plan,version,monthly,tax_label,tax_bps,units,seats,terms_version,terms,effective_from,effective_to
+            from commerce.offer where enabled and effective_from<=now() and (effective_to is null or effective_to>now())
+            order by monthly,plan
             """);
     }
     public List<Map<String,Object>> spaces(String uid) {
@@ -90,7 +91,11 @@ public class CommerceService {
         String taxCode=Objects.toString(in.taxCode(),"").strip();
         if (!email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+") || !taxCode.isEmpty() && !taxCode.matches("\\d{10}(-?\\d{3})?"))
             throw bad("Kiểm tra MST và email hóa đơn.");
-        var offers=db.queryForList("select * from commerce.offer where enabled and plan=? and version=? and terms_version=? for share",in.plan(),in.version(),in.termsVersion());
+        // G01: only the version effective right now accepts orders; a stale version answers "price list changed".
+        var offers=db.queryForList("""
+            select * from commerce.offer where enabled and plan=? and version=? and terms_version=?
+              and effective_from<=now() and (effective_to is null or effective_to>now()) for share
+            """,in.plan(),in.version(),in.termsVersion());
         if (offers.isEmpty()) throw conflict("Bảng giá hoặc hợp đồng đã thay đổi.");
         var o=offers.get(0);
         var q=quote(number(o,"monthly"),in.months(),(int)number(o,"tax_bps"));
@@ -102,11 +107,11 @@ public class CommerceService {
             String code="TB"+String.format(Locale.ROOT,"%06d",RANDOM.nextInt(1000000));
             var placed=db.queryForList("""
                 insert into commerce.orders(id,workspace,created_by,buyer_name,buyer_tax,address,email,plan,months,
-                offer_version,terms_version,terms,monthly,discount,tax_label,tax,total,units,seats,bank_name,bank_account,beneficiary,transfer_code)
-                values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(transfer_code) do nothing returning *
+                offer_version,terms_version,terms,monthly,discount,tax_label,tax,total,units,seats,bank_name,bank_account,beneficiary,transfer_code,kind)
+                values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(transfer_code) do nothing returning *
                 """,in.requestId(),wid,uid,buyer,taxCode,address,email,in.plan(),in.months(),in.version(),in.termsVersion(),
                 o.get("terms"),o.get("monthly"),q.discount(),o.get("tax_label"),q.tax(),q.total(),o.get("units"),o.get("seats"),
-                o.get("bank_name"),o.get("bank_account"),o.get("beneficiary"),code);
+                o.get("bank_name"),o.get("bank_account"),o.get("beneficiary"),code,w.get("plan")==null?"new":"renew");
             if (!placed.isEmpty()) {
                 db.update("""
                     update commerce.orders n set replaces=(select p.id from commerce.orders p where p.workspace=n.workspace
@@ -128,7 +133,7 @@ public class CommerceService {
         var member=db.queryForList("select role from commerce.membership where workspace=? and user_id=?",wid,uid);
         if(member.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var units=db.queryForList("""
-            select u.mst,u.name,u.opened,u.mode,u.structure,u.parent_mst,
+            select u.mst,u.name,u.opened,u.mode,u.structure,u.parent_mst,u.read_only,
                 (select count(*) from purchase.receipt d where d.mst=u.mst and d.status='POSTED') as posted
             from commerce.unit u join portal_v2.unit_access a on a.mst=u.mst
             where u.workspace=? and a.user_id=? order by u.name
@@ -147,6 +152,7 @@ public class CommerceService {
                 join commerce.orders o on o.id=a.order_id where o.workspace=? order by a.issued_at
                 """,wid),
             "cases",db.queryForList("select id,order_id,description,state,handler,created_at,history::text as timeline from commerce.service_request where workspace=? order by created_at desc",wid),
+            "quotes",quotes(wid),
             "notices",db.queryForList("""
                 select n.title,n.created_at,n.order_id from commerce.notice n join commerce.workspace w on w.id=n.workspace
                 where w.id=? and (n.expected_end is null or n.expected_end=w.ends) order by n.created_at desc limit 40
@@ -256,6 +262,7 @@ public class CommerceService {
             UUID wid=(UUID)w.get("id");
             checkRecovery(wid);
             Instant now=db.queryForObject("select clock_timestamp()",Timestamp.class).toInstant();
+            if(Set.of("change","addon").contains(String.valueOf(o.get("kind")))){activateChange(wid,w,o,now);return;}
             var previous=(Timestamp)w.get("ends");
             boolean early=previous!=null && previous.toInstant().isAfter(now);
             ZonedDateTime start=(early?previous.toInstant():now).atZone(ZONE);
@@ -266,6 +273,36 @@ public class CommerceService {
             db.update("update commerce.orders set period_start=?,period_end=? where id=?",
                 Timestamp.from(start.toInstant()),Timestamp.from(end.toInstant()),id);
             notice(wid,id,"ready",previous==null?"Dịch vụ sẵn sàng":"Gia hạn thành công");
+    }
+    // G02: a quoted plan change or add-on takes effect at its effective date, never earlier.
+    // months=0 keeps the current end date; months>0 starts a new period at the later of the effective date and the current end.
+    // Units outside the kept list become read-only; nothing is deleted to fit a smaller plan.
+    private void activateChange(UUID wid,Map<String,Object> w,Map<String,Object> o,Instant now){
+        Instant effective=o.get("effective_at")==null?now:((Timestamp)o.get("effective_at")).toInstant();
+        if(effective.isAfter(now))return;
+        var previous=(Timestamp)w.get("ends");
+        Instant start=effective;
+        Instant end;
+        int months=(int)number(o,"months");
+        if(months==0){
+            if(previous==null)throw conflict("Không gian chưa có kỳ dịch vụ để đổi gói.");
+            end=previous.toInstant();
+        }else{
+            if(previous!=null && previous.toInstant().isAfter(start))start=previous.toInstant();
+            int anchor=w.get("anchor")==null?start.atZone(ZONE).getDayOfMonth():(int)number(w,"anchor");
+            end=periodEnd(start.atZone(ZONE),anchor,months).toInstant();
+        }
+        db.update("update commerce.workspace set plan=?,ends=?,unit_limit=?,seat_limit=? where id=?",
+            o.get("plan"),Timestamp.from(end),o.get("units"),o.get("seats"),wid);
+        var keep=o.get("quote_id")==null?List.<Map<String,Object>>of():
+            db.queryForList("select keep_units::text as keep from commerce.quote where id=? and keep_units is not null",o.get("quote_id"));
+        if(keep.isEmpty())db.update("update commerce.unit set read_only=false where workspace=?",wid);
+        else db.update("""
+            update commerce.unit u set read_only=not exists(select 1 from jsonb_array_elements_text(?::jsonb) k where k=u.mst)
+            where u.workspace=?
+            """,keep.get(0).get("keep"),wid);
+        db.update("update commerce.orders set period_start=?,period_end=? where id=?",Timestamp.from(start),Timestamp.from(end),o.get("id"));
+        notice(wid,(UUID)o.get("id"),"ready","Đổi gói có hiệu lực");
     }
     private void checkRecovery(UUID wid){
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select from commerce.service_request where workspace=? and kind='retention' and state<>'resolved')",Boolean.class,wid)))
@@ -289,6 +326,14 @@ public class CommerceService {
                 """,source,ref,order);
         }
         return "review";
+    }
+    // G02: quotes the buyer can see. Drafts and withdrawn quotes stay with operations.
+    List<Map<String,Object>> quotes(UUID wid){
+        db.update("update commerce.quote set state='expired' where workspace=? and state='sent' and valid_until<=now()",wid);
+        return db.queryForList("""
+            select id,kind,from_plan,to_plan,months,units,seats,effective_at,lines::text as lines,tax,total,valid_until,state,order_id
+            from commerce.quote where workspace=? and state in ('sent','accepted','expired') order by created_at desc
+            """,wid);
     }
     // G03: seats count members plus open invitations, the same rule CommerceInvites enforces.
     Map<String,Object> usage(UUID wid){

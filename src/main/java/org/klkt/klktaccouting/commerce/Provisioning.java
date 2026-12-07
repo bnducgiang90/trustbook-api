@@ -38,6 +38,7 @@ public class Provisioning {
             insert into commerce.notice(workspace,event_key,title,order_id)
             select workspace,'activation-delay-'||id,'Đã nhận tiền, dịch vụ đang khởi tạo lâu hơn dự kiến',id from commerce.orders
             where state='paid' and period_start is null and paid_at<now()-interval '15 minutes'
+              and (effective_at is null or effective_at<now()-interval '15 minutes')
             on conflict do nothing
             """);
         for(UUID id:db.queryForList("select id from commerce.orders where state='paid' and period_start is null order by paid_at limit 100",UUID.class)){

@@ -23,11 +23,14 @@ public class SubscriptionAccess implements HandlerInterceptor {
     }
     public void check(String mst,boolean write){
         var state=db.queryForList("""
-            select w.ends<=now() as expired,w.ends+(? * interval '1 day')<=now() as archived
+            select w.ends<=now() as expired,w.ends+(? * interval '1 day')<=now() as archived,u.read_only
             from commerce.unit u join commerce.workspace w on w.id=u.workspace where u.mst=?
             """,exportDays,mst);
         if(!state.isEmpty() && Boolean.TRUE.equals(state.get(0).get(write?"expired":"archived")))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,write?"Gói đã hết hạn.":"Đã hết thời gian truy cập sổ.");
+        // G02: a unit left outside the kept list after a downgrade can be read and exported, not written.
+        if(write && !state.isEmpty() && Boolean.TRUE.equals(state.get(0).get("read_only")))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Đơn vị đang ở chế độ chỉ đọc vì vượt hạn mức của gói hiện tại.");
     }
     @Override public boolean preHandle(HttpServletRequest req,HttpServletResponse res,Object handler){
         if(!(req.getAttribute("user") instanceof Map<?,?> user))return true;
