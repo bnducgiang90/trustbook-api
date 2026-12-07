@@ -1,0 +1,14 @@
+Đơn [(${order.code})] đã được tạo. Vui lòng chuyển khoản trước [(${order.expires})].
+
+Gói: [(${order.plan})], [(${order.cycle})]
+Số tiền: [(${order.left})]
+Ngân hàng: [(${order.bank})]
+Số tài khoản: [(${order.account})]
+Chủ tài khoản: [(${order.holder})]
+Nội dung chuyển khoản: [(${order.code})]
+Hạn thanh toán: [(${order.expires})]
+
+Ghi đúng nội dung [(${order.code})] để chúng tôi xác nhận nhanh. Chuyển xong, bạn bấm "Tôi đã chuyển khoản" trên trang đơn hàng:
+[(${link})]
+
+Chúng tôi xác nhận thanh toán [(${company.sla})]. Giờ làm việc [(${company.hours})].

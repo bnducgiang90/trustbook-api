@@ -1,0 +1,5 @@
+Có [(${vars.n})] khoản thanh toán đang chờ xử lý.
+[# th:each="item : ${items}"]
+[(${item.code})], [(${item.kind})]: [(${item.amount})], chờ [(${item.waiting})][/]
+
+Mở tab Thanh toán: [(${link})]

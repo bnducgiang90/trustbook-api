@@ -1,0 +1,10 @@
+[# th:if="${approved}"]Sổ kế toán của [(${unit})] (MST [(${mst})]) đã sẵn sàng.
+
+Để vào sổ, bạn bấm "Áp dụng" ở mục Đơn vị kế toán, hoặc đăng nhập kế toán bằng MST của đơn vị.
+
+Vào sổ kế toán: [(${link})][/][# th:unless="${approved}"]Yêu cầu mở sổ cho [(${unit})] (MST [(${mst})]) chưa được duyệt.
+[# th:if="${reason != ''}"]
+Lý do: [(${reason})][/]
+
+Bạn bổ sung thông tin theo lý do trên rồi gửi lại yêu cầu ở mục Đơn vị kế toán:
+[(${link})][/]

@@ -1,0 +1,223 @@
+package org.klkt.klktaccouting.commerce.mail;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
+import org.klkt.klktaccouting.commerce.VietQr;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailException;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Sends the mail queue (spec R5.3, R6.4). Codes (priority 1 and 2) are polled every 2 seconds, the rest every 15.
+ * Temporary failures retry after 1, 5, 15 and 60 minutes for up to 24 hours; a rejected address stops at once
+ * and is remembered in mail_bounce. Replaces ServiceMail.
+ */
+@Component("mailQueueSender")
+@ConditionalOnProperty(name = "trustbook.service-mail", havingValue = "true")
+public class MailSender {
+    private static final Logger LOG = LoggerFactory.getLogger(MailSender.class);
+    private static final Set<String> WITH_QR = Set.of("E05", "E06", "E09");
+    private final JdbcTemplate db;
+    private final JavaMailSender mail;
+    private final MailTemplates templates;
+    private final MailModels models;
+    private final ObjectMapper json;
+    private final TransactionTemplate tx;
+    private final String from, fromName, replyTo;
+    private final int dailyLimit;
+    private final byte[] logo;
+    private volatile Instant lastCleanup = Instant.EPOCH;
+
+    public MailSender(DataSource source, JavaMailSender mail, MailTemplates templates, MailModels models, ObjectMapper json,
+                      PlatformTransactionManager transactions,
+                      @Value("${TRUSTBOOK_MAIL_FROM}") String from,
+                      @Value("${trustbook.mail.from-name:TrustBook Cloud}") String fromName,
+                      @Value("${trustbook.mail.reply-to:}") String replyTo,
+                      @Value("${trustbook.mail.daily-limit:500}") int dailyLimit) {
+        db = new JdbcTemplate(source);
+        this.mail = mail;
+        this.templates = templates;
+        this.models = models;
+        this.json = json;
+        tx = new TransactionTemplate(transactions);
+        this.from = from;
+        this.fromName = fromName;
+        this.replyTo = replyTo;
+        this.dailyLimit = Math.max(1, dailyLimit);
+        try (var in = getClass().getResourceAsStream("/mail/logo.png")) {
+            logo = in == null ? null : in.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${trustbook.mail-code-poll-ms:2000}")
+    public void urgent() {
+        deliver(1, 2);
+    }
+
+    @Scheduled(fixedDelayString = "${trustbook.mail-poll-ms:15000}")
+    public void rest() {
+        deliver(3, 32767);
+        if (lastCleanup.isBefore(Instant.now().minusSeconds(3600))) {
+            lastCleanup = Instant.now();
+            db.update("delete from commerce.rate_event where at<now()-interval '2 days'");
+        }
+    }
+
+    /** R6.4: from 95% of the daily limit only priority 3 and above is sent; from 80% operations is told once a day. */
+    int allowedPriority() {
+        long sent = db.queryForObject("select count(*) from commerce.mail_outbox where state='sent' and sent_at>now()-interval '24 hours'", Long.class);
+        if (sent * 100 >= dailyLimit * 80L) {
+            db.update("""
+                insert into commerce.ops_log(actor,action,ref,detail)
+                select 'system','mail.quota',to_char(now() at time zone 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),jsonb_build_object('sent',?::bigint,'limit',?::int)
+                where not exists(select 1 from commerce.ops_log where action='mail.quota' and ref=to_char(now() at time zone 'Asia/Ho_Chi_Minh','YYYY-MM-DD'))
+                """, sent, dailyLimit);
+        }
+        return sent * 100 >= dailyLimit * 95L ? 3 : 32767;
+    }
+
+    void deliver(int minPriority, int maxPriority) {
+        try {
+            int cap = Math.min(maxPriority, allowedPriority());
+            if (cap < minPriority) return;
+            // One transaction per mail: a sent mail is marked sent at once, whatever happens to the next one.
+            for (int i = 0; i < 20; i++) {
+                Boolean more = tx.execute(status -> {
+                    var rows = db.queryForList("""
+                        select id,event_key,template,recipient,data::text as data,attempts,created_at from commerce.mail_outbox
+                        where state='queued' and next_attempt<=now() and priority between ? and ?
+                        order by priority,next_attempt,id limit 1 for update skip locked
+                        """, minPriority, cap);
+                    if (rows.isEmpty()) return false;
+                    deliverOne(rows.get(0));
+                    return true;
+                });
+                if (!Boolean.TRUE.equals(more)) break;
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Mail queue run failed ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    private void deliverOne(Map<String, Object> row) {
+        long id = ((Number) row.get("id")).longValue();
+        String template = (String) row.get("template"), recipient = (String) row.get("recipient");
+        if (!db.queryForList("select 1 from commerce.mail_bounce where email=?", recipient).isEmpty()) {
+            db.update("update commerce.mail_outbox set state='skipped',last_error='bounced earlier' where id=?", id);
+            return;
+        }
+        Map<String, Object> data;
+        Map<String, Object> model;
+        MailTemplates.Rendered rendered;
+        try {
+            data = json.readValue((String) row.get("data"), new TypeReference<>() {});
+            model = models.build(template, recipient, data);
+            if (model == null) {
+                db.update("update commerce.mail_outbox set state='skipped',data=data-'code' where id=?", id);
+                return;
+            }
+            rendered = templates.render(template, model);
+        } catch (RuntimeException | IOException e) {
+            LOG.warn("Mail {} {} could not be rendered ({})", id, template, e.getClass().getSimpleName());
+            db.update("update commerce.mail_outbox set state='failed',last_error=? where id=?", "render: " + e.getClass().getSimpleName(), id);
+            return;
+        }
+        try {
+            MimeMessage message = mail.createMimeMessage();
+            var helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setTo(recipient);
+            helper.setFrom(new InternetAddress(from, fromName, "UTF-8"));
+            if (replyTo != null && !replyTo.isBlank()) helper.setReplyTo(replyTo);
+            helper.setSubject(rendered.subject());
+            helper.setText(rendered.text(), rendered.html());
+            if (logo != null) helper.addInline("logo", new ByteArrayResource(logo), "image/png");
+            if (WITH_QR.contains(template) && model.get("qr") != null)
+                helper.addInline("qr", new ByteArrayResource(VietQr.png(model.get("qr").toString(), 440)), "image/png");
+            mail.send(message);
+            db.update("update commerce.mail_outbox set state='sent',sent_at=now(),attempts=attempts+1,message_id=?,last_error=null,data=data-'code' where id=?",
+                message.getMessageID(), id);
+        } catch (MailException | jakarta.mail.MessagingException | java.io.UnsupportedEncodingException e) {
+            failed(id, recipient, row, e);
+        }
+    }
+
+    private void failed(long id, String recipient, Map<String, Object> row, Exception error) {
+        Integer code = smtpCode(error);
+        String summary = error.getClass().getSimpleName() + (code == null ? "" : " " + code);
+        if (code != null && (code == 550 || code == 551 || code == 553) && addressRejected(error)) {
+            db.update("insert into commerce.mail_bounce(email,reason) values(?,?) on conflict(email) do update set reason=excluded.reason,at=now()",
+                recipient, summary);
+            db.update("update commerce.mail_outbox set state='failed',attempts=attempts+1,last_error=?,data=data-'code' where id=?", summary, id);
+            return;
+        }
+        int attempts = ((Number) row.get("attempts")).intValue() + 1;
+        int minutes = switch (attempts) { case 1 -> 1; case 2 -> 5; case 3 -> 15; default -> 60; };
+        db.update("""
+            update commerce.mail_outbox set attempts=attempts+1,last_error=?,
+              next_attempt=now()+(?*interval '1 minute'),
+              state=case when created_at<now()-interval '24 hours' then 'failed' else 'queued' end
+            where id=?
+            """, summary, minutes, id);
+    }
+
+    /** Walks the cause chain, including nested SendFailedException, for an SMTP return code. */
+    static Integer smtpCode(Throwable error) {
+        var seen = new HashSet<Throwable>();
+        var queue = new ArrayDeque<Throwable>();
+        queue.add(error);
+        while (!queue.isEmpty()) {
+            Throwable t = queue.poll();
+            if (t == null || !seen.add(t)) continue;
+            try {
+                var method = t.getClass().getMethod("getReturnCode");
+                Object value = method.invoke(t);
+                if (value instanceof Integer i && i > 0) return i;
+            } catch (ReflectiveOperationException ignored) {
+                // Not an SMTP exception.
+            }
+            causes(t, queue);
+        }
+        return null;
+    }
+    /** Next errors to inspect: the cause, a nested SMTP exception, failed messages. ArrayDeque refuses nulls. */
+    private static void causes(Throwable t, ArrayDeque<Throwable> queue) {
+        var next = new ArrayList<Throwable>();
+        next.add(t.getCause());
+        if (t instanceof jakarta.mail.MessagingException m) next.add(m.getNextException());
+        if (t instanceof org.springframework.mail.MailSendException s) next.addAll(s.getFailedMessages().values());
+        for (Throwable n : next) if (n != null) queue.add(n);
+    }
+
+    static boolean addressRejected(Throwable error) {
+        var seen = new HashSet<Throwable>();
+        var queue = new ArrayDeque<Throwable>();
+        queue.add(error);
+        while (!queue.isEmpty()) {
+            Throwable t = queue.poll();
+            if (t == null || !seen.add(t)) continue;
+            if (t.getClass().getSimpleName().equals("SMTPAddressFailedException")) return true;
+            causes(t, queue);
+        }
+        return false;
+    }
+}

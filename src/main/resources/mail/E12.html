@@ -1,0 +1,11 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Chúng tôi đã nhận yêu cầu mở sổ cho <b th:text="${unit}">đơn vị</b>.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('MST', ${mst})}"></tr>
+<tr th:replace="~{parts :: row('Ngày bắt đầu hạch toán', ${opened})}"></tr>
+<tr th:replace="~{parts :: row('Thời gian xác minh', ${company.sla})}"></tr>
+</table>
+<p style="margin:0 0 16px 0;">Chúng tôi đối chiếu MST và quyền đại diện trước khi mở sổ. Bạn nhận thư khi có kết quả.</p>
+<table th:replace="~{parts :: button('Xem yêu cầu', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

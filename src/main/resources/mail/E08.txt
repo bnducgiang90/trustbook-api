@@ -1,0 +1,9 @@
+Chúng tôi đã nhận thông tin chuyển khoản cho đơn [(${order.code})] và đang đối chiếu với sao kê ngân hàng.
+
+Số tiền bạn khai: [(${claimAmount})]
+Thời điểm chuyển: [(${claimAt})]
+Thời gian xử lý: [(${company.sla})]
+
+Đơn đang ở trạng thái "Đang xác nhận thanh toán" và không tự hết hạn. Ngoài giờ làm việc ([(${company.hours})]), chúng tôi xử lý vào đầu giờ làm việc kế tiếp.
+
+Xem đơn hàng: [(${link})]

@@ -1,0 +1,10 @@
+Đơn [(${order.code})] đã được thanh toán đủ.[# th:if="${order.active}"] Gói [(${order.plan})] đã có hiệu lực.[/][# th:unless="${order.active}"] Gói [(${order.plan})] đang được kích hoạt, thường trong vài phút.[/]
+
+Số tiền: [(${order.total})][# th:if="${reference != ''}"]
+Mã giao dịch: [(${reference})][/][# th:if="${order.active}"]
+Thời hạn gói: [(${order.periodStart})] đến [(${order.periodEnd})][/]
+Hạn mức: [(${order.units})] đơn vị kế toán, [(${order.seats})] người dùng
+
+Bước tiếp theo là mở sổ cho đơn vị kế toán. Hóa đơn điện tử sẽ được gửi trong thư riêng sau khi phát hành.
+
+Mở sổ cho đơn vị: [(${link})]

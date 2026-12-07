@@ -1,0 +1,14 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Chúng tôi đã nhận <b th:text="${received}">tiền</b> cho đơn <b th:text="${order.code}">TB</b>. Đơn còn thiếu <b th:text="${order.left}">thiếu</b>.</p>
+<th:block th:if="${qr != null}"><table th:replace="~{parts :: qr(${qrAlt})}"></table></th:block>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('Tổng đơn', ${order.total})}"></tr>
+<tr th:replace="~{parts :: row('Đã nhận', ${order.allocated})}"></tr>
+<tr th:replace="~{parts :: row('Còn thiếu', ${order.left})}"></tr>
+<tr th:replace="~{parts :: row('Nội dung chuyển khoản', ${order.code})}"></tr>
+<tr th:replace="~{parts :: row('Hạn thanh toán', ${order.expires})}"></tr>
+</table>
+<p style="margin:0 0 16px 0;">Gói có hiệu lực khi đơn đủ tiền. Mã QR ở trên đã điền sẵn số tiền còn thiếu.</p>
+<table th:replace="~{parts :: button('Thanh toán phần còn lại', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

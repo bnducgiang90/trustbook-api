@@ -1,0 +1,7 @@
+Tài khoản TrustBook Cloud của bạn đã được tạo. Còn ba bước để bắt đầu ghi sổ:
+
+1. Đặt gói: [# th:if="${plan != ''}"][(${plan})], [(${cycle})][/][# th:if="${plan == ''}"]chọn gói và chu kỳ phù hợp[/]
+2. Chuyển khoản: theo mã đơn TB... hoặc quét QR trên trang đơn hàng
+3. Mở sổ: khai báo đơn vị kế toán sau khi gói có hiệu lực
+
+Tiếp tục đặt gói: [(${link})]

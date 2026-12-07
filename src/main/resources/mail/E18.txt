@@ -1,0 +1,5 @@
+Chúng tôi đã thấy một khoản tiền về liên quan đến đơn [(${order.code})] và đang kiểm tra trước khi ghi vào đơn.
+
+Bạn không cần chuyển thêm. Chúng tôi sẽ báo kết quả qua thư, [(${company.sla})].
+
+Xem đơn hàng: [(${link})]

@@ -1,0 +1,12 @@
+Chúng tôi đã nhận [(${received})] cho đơn [(${order.code})]. Đơn còn thiếu [(${order.left})].
+
+Tổng đơn: [(${order.total})]
+Đã nhận: [(${order.allocated})]
+Còn thiếu: [(${order.left})]
+Ngân hàng: [(${order.bank})]
+Số tài khoản: [(${order.account})]
+Chủ tài khoản: [(${order.holder})]
+Nội dung chuyển khoản: [(${order.code})]
+Hạn thanh toán: [(${order.expires})]
+
+Gói có hiệu lực khi đơn đủ tiền: [(${link})]

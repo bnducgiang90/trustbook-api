@@ -1,0 +1,12 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Đơn <b th:text="${order.code}">TB</b> đã được thanh toán đủ.<th:block th:if="${order.active}"> Gói <b th:text="${order.plan}">Basic</b> đã có hiệu lực.</th:block><th:block th:unless="${order.active}"> Gói <b th:text="${order.plan}">Basic</b> đang được kích hoạt, thường trong vài phút.</th:block></p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('Số tiền', ${order.total})}"></tr>
+<th:block th:if="${reference != ''}"><tr th:replace="~{parts :: row('Mã giao dịch', ${reference})}"></tr></th:block>
+<th:block th:if="${order.active}"><tr th:replace="~{parts :: row('Thời hạn gói', ${order.period})}"></tr></th:block>
+<tr th:replace="~{parts :: row('Hạn mức', ${order.limits})}"></tr>
+</table>
+<p style="margin:0 0 16px 0;">Bước tiếp theo là mở sổ cho đơn vị kế toán. Hóa đơn điện tử sẽ được gửi trong thư riêng sau khi phát hành.</p>
+<table th:replace="~{parts :: button('Mở sổ cho đơn vị', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

@@ -10,7 +10,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA portal_v2, purchase
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA portal_v2, purchase, commerce TO :"app_role";
 
 -- Evidence tables: insert and read only.
-REVOKE UPDATE, DELETE ON commerce.ops_log, commerce.invoice_amendment, commerce.handover FROM :"app_role";
+REVOKE UPDATE, DELETE ON commerce.ops_log, commerce.invoice_amendment, commerce.handover,
+  commerce.payment_file, commerce.payment_entry_file FROM :"app_role";
 
 -- Legacy accounting schema: read everything, write only what the portal and posting procedures need.
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"app_role";

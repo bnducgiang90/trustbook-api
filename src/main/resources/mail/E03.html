@@ -1,0 +1,10 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Tài khoản TrustBook Cloud của bạn đã được tạo. Còn ba bước để bắt đầu ghi sổ:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('1. Đặt gói', ${planChoice})}"></tr>
+<tr th:replace="~{parts :: row('2. Chuyển khoản', 'Theo mã đơn TB... hoặc quét QR trên trang đơn hàng')}"></tr>
+<tr th:replace="~{parts :: row('3. Mở sổ', 'Khai báo đơn vị kế toán sau khi gói có hiệu lực')}"></tr>
+</table>
+<table th:replace="~{parts :: button('Tiếp tục đặt gói', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

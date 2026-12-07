@@ -1,0 +1,10 @@
+Chúng tôi chưa xác nhận được khoản [(${claimAmount})] bạn báo đã chuyển cho đơn [(${order.code})].
+[# th:if="${reason != ''}"]
+[(${reason})][/][# th:if="${message != ''}"]
+[(${message})][/]
+
+Bạn kiểm tra lại giao dịch trong ứng dụng ngân hàng: số tiền, tài khoản nhận và nội dung [(${order.code})]. Sau đó gửi lại thông tin kèm ảnh biên lai trên trang đơn hàng.
+
+Hạn thanh toán mới: [(${order.expires})]
+
+Gửi lại thông tin: [(${link})]

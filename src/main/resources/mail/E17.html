@@ -1,0 +1,11 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Chúng tôi đã lập báo giá đổi gói TrustBook theo yêu cầu.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('Gói mới', ${toPlan})}"></tr>
+<tr th:replace="~{parts :: row('Tổng tiền', ${total})}"></tr>
+<tr th:replace="~{parts :: row('Báo giá có hiệu lực đến', ${validUntil})}"></tr>
+</table>
+<p style="margin:0 0 16px 0;">Bạn xem chi tiết và chấp nhận báo giá ở mục Hỗ trợ trong màn Gói dịch vụ. Chấp nhận xong, hệ thống tạo đơn để bạn chuyển khoản.</p>
+<table th:replace="~{parts :: button('Xem báo giá', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

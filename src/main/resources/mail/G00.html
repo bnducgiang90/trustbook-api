@@ -1,0 +1,6 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;"><b th:text="${title}">Thông báo</b></p>
+<p style="margin:0 0 16px 0;">Bạn xem chi tiết trong màn Gói dịch vụ.</p>
+<table th:replace="~{parts :: button('Xem gói dịch vụ', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

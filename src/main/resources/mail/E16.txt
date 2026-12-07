@@ -1,0 +1,8 @@
+[(${inviter})] mời bạn tham gia không gian [(${workspaceName})] trên TrustBook Cloud.
+
+Vai trò: [(${role})][# th:if="${unit != ''}"]
+Đơn vị được giao: [(${unit})][/]
+Lời mời hết hạn: [(${expires})]
+
+Bạn đăng nhập hoặc tạo tài khoản bằng đúng email này rồi bấm nhận lời mời:
+[(${link})]

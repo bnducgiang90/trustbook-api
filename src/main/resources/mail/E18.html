@@ -1,0 +1,6 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Chúng tôi đã thấy một khoản tiền về liên quan đến đơn <b th:text="${order.code}">TB</b> và đang kiểm tra trước khi ghi vào đơn.</p>
+<p style="margin:0 0 16px 0;"><b>Bạn không cần chuyển thêm.</b> Chúng tôi sẽ báo kết quả qua thư, <span th:text="${company.sla}">sla</span>.</p>
+<table th:replace="~{parts :: button('Xem đơn hàng', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

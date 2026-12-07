@@ -1,0 +1,5 @@
+Mật khẩu tài khoản TrustBook của bạn đã được thay đổi lúc [(${at})].
+
+Nếu là bạn đổi, bạn không cần làm gì thêm.
+
+Nếu không phải bạn, hãy đặt lại mật khẩu ngay bằng liên kết "Quên mật khẩu" ở trang đăng nhập và báo cho chúng tôi qua email hoặc số điện thoại bên dưới.

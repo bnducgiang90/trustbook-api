@@ -1,0 +1,8 @@
+[# th:if="${company.hotline != ''}"]Cần hỗ trợ, bạn trả lời thư này hoặc gọi [(${company.hotline})] ([(${company.hours})]).[/][# th:if="${company.hotline == ''}"]Cần hỗ trợ, bạn trả lời thư này ([(${company.hours})]).[/]
+
+[(${company.name})][# th:if="${company.taxCode != ''}"]
+MST [(${company.taxCode})][/][# th:if="${company.address != ''}"]
+[(${company.address})][/][# th:if="${company.supportEmail != ''}"]
+[(${company.supportEmail})][/]
+
+Bạn nhận thư này vì có tài khoản TrustBook với email [(${email})].

@@ -1,0 +1,8 @@
+Hóa đơn điện tử cho đơn [(${order.code})] đã được phát hành.
+
+Số hóa đơn: [(${invoice})]
+Ngày phát hành: [(${issued})]
+Số tiền: [(${order.total})]
+Bên mua: [(${order.buyer})]
+
+Tra cứu hóa đơn: [(${link})]

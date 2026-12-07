@@ -1,0 +1,3 @@
+[(${title})]
+
+Bạn xem chi tiết trong màn Gói dịch vụ: [(${link})]

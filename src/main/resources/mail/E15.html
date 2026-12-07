@@ -1,0 +1,8 @@
+<th:block th:fragment="content">
+<p th:if="${days > 0}" style="margin:0 0 16px 0;">Gói <b th:text="${plan}">Basic</b> của bạn còn <b th:text="${days}">7</b> ngày, hết hạn ngày <b th:text="${ends}">ngày</b>.</p>
+<p th:if="${days == 0}" style="margin:0 0 16px 0;">Gói <b th:text="${plan}">Basic</b> của bạn đến hạn hôm nay, ngày <b th:text="${ends}">ngày</b>.</p>
+<p th:if="${days < 0}" style="margin:0 0 16px 0;">Gói <b th:text="${plan}">Basic</b> của bạn đã hết hạn ngày <b th:text="${ends}">ngày</b>.</p>
+<p style="margin:0 0 16px 0;">Khi gói hết hạn, bạn vẫn xem và xuất được dữ liệu trong thời gian lưu trữ, nhưng không ghi thêm chứng từ mới. Gia hạn trước hạn thì thời gian mới được cộng tiếp từ ngày hết hạn hiện tại.</p>
+<table th:replace="~{parts :: button('Gia hạn', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

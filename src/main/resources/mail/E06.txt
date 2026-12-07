@@ -1,0 +1,10 @@
+Đơn [(${order.code})] sẽ hết hạn thanh toán lúc [(${order.expires})]. Chúng tôi chưa thấy khoản chuyển nào cho đơn này.
+
+Số tiền: [(${order.left})]
+Ngân hàng: [(${order.bank})]
+Số tài khoản: [(${order.account})]
+Chủ tài khoản: [(${order.holder})]
+Nội dung chuyển khoản: [(${order.code})]
+
+Nếu bạn đã chuyển, hãy bấm "Tôi đã chuyển khoản" trên trang đơn hàng để đơn không tự hết hạn:
+[(${link})]

@@ -1,0 +1,9 @@
+Chúng tôi đã nhận yêu cầu mở sổ cho [(${unit})].
+
+MST: [(${mst})]
+Ngày bắt đầu hạch toán: [(${opened})]
+Thời gian xác minh: [(${company.sla})]
+
+Chúng tôi đối chiếu MST và quyền đại diện trước khi mở sổ. Bạn nhận thư khi có kết quả.
+
+Xem yêu cầu: [(${link})]

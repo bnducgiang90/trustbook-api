@@ -1,0 +1,15 @@
+<th:block th:fragment="content">
+<th:block th:if="${approved}">
+<p style="margin:0 0 16px 0;">Sổ kế toán của <b th:text="${unit}">đơn vị</b> (MST <span th:text="${mst}">MST</span>) đã sẵn sàng.</p>
+<p style="margin:0 0 16px 0;">Để vào sổ, bạn bấm "Áp dụng" ở mục Đơn vị kế toán, hoặc đăng nhập kế toán bằng MST của đơn vị.</p>
+<table th:replace="~{parts :: button('Vào sổ kế toán', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>
+<th:block th:unless="${approved}">
+<p style="margin:0 0 16px 0;">Yêu cầu mở sổ cho <b th:text="${unit}">đơn vị</b> (MST <span th:text="${mst}">MST</span>) chưa được duyệt.</p>
+<p th:if="${reason != ''}" style="margin:0 0 16px 0;"><b>Lý do.</b> <span th:text="${reason}">Lý do</span></p>
+<p style="margin:0 0 16px 0;">Bạn bổ sung thông tin theo lý do trên rồi gửi lại yêu cầu ở mục Đơn vị kế toán.</p>
+<table th:replace="~{parts :: button('Xem yêu cầu', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>
+</th:block>

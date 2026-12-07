@@ -269,9 +269,8 @@ public class CommerceService {
         if(left==amount) {
             db.update("update commerce.orders set state='paid',paid_at=clock_timestamp() where id=?",id);
             db.update("insert into commerce.invoice_request(order_id) values(?)",id);
+            // G10: the queue holds the "paid" mail 5 minutes so it can merge into "ready" when activation follows quickly.
             notice(wid,id,"paid","Đã xác nhận đủ tiền");
-            // G10: hold the "paid" mail 5 minutes so it can merge into "ready" when activation follows quickly.
-            db.update("update commerce.notice_mail set next_attempt=now()+interval '5 minutes' where workspace=? and event_key=?",wid,"paid-"+id);
         }
     }
     @Transactional

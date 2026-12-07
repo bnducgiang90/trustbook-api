@@ -1,0 +1,8 @@
+Chúng tôi đã lập báo giá đổi gói TrustBook theo yêu cầu.
+
+Gói mới: [(${toPlan})]
+Tổng tiền: [(${total})]
+Báo giá có hiệu lực đến: [(${validUntil})]
+
+Bạn xem chi tiết và chấp nhận báo giá ở mục Hỗ trợ trong màn Gói dịch vụ:
+[(${link})]

@@ -1,0 +1,8 @@
+Đơn [(${order.code})] đã hết hạn thanh toán lúc [(${order.expires})]. Chưa có khoản tiền nào được ghi nhận cho đơn này.
+
+Gói: [(${order.plan})], [(${order.cycle})]
+Số tiền: [(${order.total})]
+
+Bạn có thể đặt lại đơn bất cứ lúc nào. Nếu bạn đã chuyển khoản, hãy trả lời thư này kèm ảnh biên lai để chúng tôi ghi nhận và mở lại đơn với giá cũ.
+
+Đặt lại đơn: [(${link})]

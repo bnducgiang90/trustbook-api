@@ -1,0 +1,14 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Đơn <b th:text="${order.code}">TB</b> sẽ hết hạn thanh toán lúc <b th:text="${order.expires}">hạn</b>. Chúng tôi chưa thấy khoản chuyển nào cho đơn này.</p>
+<th:block th:if="${qr != null}"><table th:replace="~{parts :: qr(${qrAlt})}"></table></th:block>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('Số tiền', ${order.left})}"></tr>
+<tr th:replace="~{parts :: row('Ngân hàng', ${order.bank})}"></tr>
+<tr th:replace="~{parts :: row('Số tài khoản', ${order.account})}"></tr>
+<tr th:replace="~{parts :: row('Chủ tài khoản', ${order.holder})}"></tr>
+<tr th:replace="~{parts :: row('Nội dung chuyển khoản', ${order.code})}"></tr>
+</table>
+<p style="margin:0 0 16px 0;">Nếu bạn đã chuyển, hãy bấm "Tôi đã chuyển khoản" trên trang đơn hàng để đơn không tự hết hạn.</p>
+<table th:replace="~{parts :: button('Thanh toán đơn hàng', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

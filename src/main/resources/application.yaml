@@ -5,6 +5,22 @@ spring:
     import: optional:file:./application-local.properties
   application:
     name: klktaccouting-v2
+  mail:
+    properties:
+      "[mail.smtp.auth]": ${TRUSTBOOK_SMTP_AUTH:false}
+      "[mail.smtp.starttls.enable]": ${TRUSTBOOK_SMTP_STARTTLS:false}
+      "[mail.smtp.starttls.required]": ${TRUSTBOOK_SMTP_STARTTLS:false}
+      "[mail.smtp.connectiontimeout]": 10000
+      "[mail.smtp.timeout]": 15000
+      "[mail.smtp.writetimeout]": 15000
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 55MB
+  task:
+    scheduling:
+      pool:
+        size: 3
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -46,3 +62,18 @@ app:
     refresh-token:
       expiration:
         ms: 720000000
+trustbook:
+  order-hours: ${TRUSTBOOK_ORDER_HOURS:72}
+  mail:
+    from-name: ${TRUSTBOOK_MAIL_FROM_NAME:TrustBook Cloud}
+    reply-to: ${TRUSTBOOK_MAIL_REPLY_TO:}
+    ops: ${TRUSTBOOK_OPS_MAIL:}
+    daily-limit: ${TRUSTBOOK_MAIL_DAILY_LIMIT:500}
+  company:
+    name: ${TRUSTBOOK_COMPANY_NAME:}
+    tax-code: ${TRUSTBOOK_COMPANY_TAX:}
+    address: ${TRUSTBOOK_COMPANY_ADDRESS:}
+    hotline: ${TRUSTBOOK_COMPANY_HOTLINE:}
+    support-email: ${TRUSTBOOK_COMPANY_SUPPORT:}
+    hours: ${TRUSTBOOK_COMPANY_HOURS:8:00 đến 17:30, thứ Hai đến thứ Sáu}
+    sla: ${TRUSTBOOK_PAYMENT_SLA:trong giờ làm việc, thường dưới 2 giờ}

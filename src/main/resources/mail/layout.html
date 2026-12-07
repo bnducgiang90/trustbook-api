@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<title th:text="${subject}">TrustBook Cloud</title>
+</head>
+<body style="margin:0;padding:0;background:#F3F5FA;">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:#F3F5FA;font-size:1px;line-height:1px;" th:text="${preheader}">Preheader</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F3F5FA;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #D5DAE5;">
+<tr><td style="padding:22px 32px 18px 32px;">
+<img src="cid:logo" width="198" height="32" alt="TrustBook Cloud" style="display:block;border:0;outline:none;height:32px;width:198px;font:bold 18px Arial,Helvetica,sans-serif;color:#1B2E6E;">
+</td></tr>
+<tr><td style="height:3px;line-height:3px;font-size:0;background:#EF5A24;">&nbsp;</td></tr>
+<tr><td style="padding:28px 32px 8px 32px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.55;color:#101828;">
+<p style="margin:0 0 16px 0;">Chào <span th:text="${name}">bạn</span>,</p>
+<th:block th:insert="~{${body} :: content}"></th:block>
+</td></tr>
+<tr><td style="padding:8px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3D4659;">
+<th:block th:if="${company.hotline != ''}">Cần hỗ trợ, bạn trả lời thư này hoặc gọi <b style="color:#101828;" th:text="${company.hotline}">0900</b> (<span th:text="${company.hours}">giờ</span>).</th:block>
+<th:block th:if="${company.hotline == ''}">Cần hỗ trợ, bạn trả lời thư này (<span th:text="${company.hours}">giờ</span>).</th:block>
+</td></tr>
+<tr><td style="padding:22px 32px;background:#1B2E6E;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#D6DEF5;">
+<b style="color:#FFFFFF;" th:text="${company.name}">TrustBook Cloud</b><br>
+<th:block th:if="${company.taxCode != ''}">MST <span th:text="${company.taxCode}">0</span><br></th:block>
+<th:block th:if="${company.address != ''}"><span th:text="${company.address}">Địa chỉ</span><br></th:block>
+<th:block th:if="${company.supportEmail != ''}"><span th:text="${company.supportEmail}">hotro</span></th:block>
+<th:block th:if="${company.supportEmail != '' and company.hotline != ''}">, </th:block>
+<th:block th:if="${company.hotline != ''}"><span th:text="${company.hotline}">0900</span></th:block>
+<p style="margin:14px 0 0 0;color:#D6DEF5;">Bạn nhận thư này vì có tài khoản TrustBook với email <span th:text="${email}">email</span>.</p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

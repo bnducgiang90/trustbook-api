@@ -1,0 +1,6 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Mã xác thực để tạo tài khoản TrustBook của bạn:</p>
+<table th:replace="~{parts :: code(${code})}"></table>
+<p style="margin:0 0 16px 0;">Mã có hiệu lực trong 10 phút và chỉ dùng một lần. Nhập sai 5 lần thì mã hết hiệu lực, bạn xin mã mới.</p>
+<p style="margin:0 0 16px 0;">Nếu không phải bạn yêu cầu, hãy bỏ qua thư này. Tài khoản sẽ không được tạo.</p>
+</th:block>

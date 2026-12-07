@@ -1,0 +1,5 @@
+[# th:if="${days > 0}"]Gói [(${plan})] của bạn còn [(${days})] ngày, hết hạn ngày [(${ends})].[/][# th:if="${days == 0}"]Gói [(${plan})] của bạn đến hạn hôm nay, ngày [(${ends})].[/][# th:if="${days < 0}"]Gói [(${plan})] của bạn đã hết hạn ngày [(${ends})].[/]
+
+Khi gói hết hạn, bạn vẫn xem và xuất được dữ liệu trong thời gian lưu trữ, nhưng không ghi thêm chứng từ mới. Gia hạn trước hạn thì thời gian mới được cộng tiếp từ ngày hết hạn hiện tại.
+
+Gia hạn: [(${link})]
