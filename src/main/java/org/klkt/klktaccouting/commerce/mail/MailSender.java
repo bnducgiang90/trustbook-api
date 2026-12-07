@@ -9,7 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -150,16 +149,8 @@ public class MailSender {
             return;
         }
         try {
-            MimeMessage message = mail.createMimeMessage();
-            var helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setTo(recipient);
-            helper.setFrom(new InternetAddress(from, fromName, "UTF-8"));
-            if (replyTo != null && !replyTo.isBlank()) helper.setReplyTo(replyTo);
-            helper.setSubject(rendered.subject());
-            helper.setText(rendered.text(), rendered.html());
-            if (logo != null) helper.addInline("logo", new ByteArrayResource(logo), "image/png");
-            if (WITH_QR.contains(template) && model.get("qr") != null)
-                helper.addInline("qr", new ByteArrayResource(VietQr.png(model.get("qr").toString(), 440)), "image/png");
+            byte[] qr = WITH_QR.contains(template) && model.get("qr") != null ? VietQr.png(model.get("qr").toString(), 440) : null;
+            MimeMessage message = compose(mail.createMimeMessage(), recipient, new InternetAddress(from, fromName, "UTF-8"), replyTo, rendered, logo, qr);
             mail.send(message);
             db.update("update commerce.mail_outbox set state='sent',sent_at=now(),attempts=attempts+1,message_id=?,last_error=null,data=data-'code' where id=?",
                 message.getMessageID(), id);
@@ -185,6 +176,32 @@ public class MailSender {
               state=case when created_at<now()-interval '24 hours' then 'failed' else 'queued' end
             where id=?
             """, summary, minutes, id);
+    }
+
+    /**
+     * multipart/related with the text and HTML alternatives and the inline images. Each image carries a file name
+     * next to its Content-ID: Gmail does not resolve cid: links of nameless inline parts and shows a broken image.
+     */
+    static MimeMessage compose(MimeMessage message, String to, InternetAddress sender, String replyTo, MailTemplates.Rendered rendered,
+                               byte[] logo, byte[] qr) throws jakarta.mail.MessagingException {
+        var helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_RELATED, "UTF-8");
+        helper.setTo(to);
+        helper.setFrom(sender);
+        if (replyTo != null && !replyTo.isBlank()) helper.setReplyTo(replyTo);
+        helper.setSubject(rendered.subject());
+        helper.setText(rendered.text(), rendered.html());
+        if (logo != null) inline(helper, "logo", "trustbook-logo.png", logo);
+        if (qr != null) inline(helper, "qr", "ma-qr-chuyen-khoan.png", qr);
+        return message;
+    }
+
+    private static void inline(MimeMessageHelper helper, String id, String name, byte[] png) throws jakarta.mail.MessagingException {
+        var part = new jakarta.mail.internet.MimeBodyPart();
+        part.setDisposition(jakarta.mail.internet.MimeBodyPart.INLINE);
+        part.setContentID("<" + id + ">");
+        part.setDataHandler(new jakarta.activation.DataHandler(new jakarta.mail.util.ByteArrayDataSource(png, "image/png")));
+        part.setFileName(name);
+        helper.getMimeMultipart().addBodyPart(part);
     }
 
     /** Comma separated addresses or @domains; empty means every recipient. */

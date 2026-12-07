@@ -30,4 +30,25 @@ class MailSenderTests {
         assertFalse(MailSender.allowed("other@gmail.com", rules));
         assertTrue(MailSender.allowed("anyone@example.test", MailSender.rules("")));
     }
+
+    @Test void inlineImagesHaveContentIdAndFileName() throws Exception {
+        var message = new jakarta.mail.internet.MimeMessage(jakarta.mail.Session.getInstance(new java.util.Properties()));
+        var rendered = new MailTemplates.Rendered("Tiêu đề", "Xem trước", "<img src=\"cid:logo\"><img src=\"cid:qr\">", "Chữ thuần");
+        MailSender.compose(message, "a@example.test", new jakarta.mail.internet.InternetAddress("tb@example.test", "TrustBook Cloud", "UTF-8"),
+            "hotro@example.test", rendered, new byte[]{1, 2, 3}, new byte[]{4, 5});
+        message.saveChanges();
+        var related = (jakarta.mail.internet.MimeMultipart) message.getContent();
+        assertTrue(related.getContentType().startsWith("multipart/related"), related.getContentType());
+        var images = new java.util.HashMap<String, String>();
+        for (int i = 0; i < related.getCount(); i++) {
+            var part = (jakarta.mail.internet.MimeBodyPart) related.getBodyPart(i);
+            if (part.getContentID() != null) {
+                assertEquals("inline", part.getDisposition());
+                assertTrue(part.getContentType().startsWith("image/png"), part.getContentType());
+                images.put(part.getContentID(), part.getFileName());
+            }
+        }
+        assertEquals(java.util.Map.of("<logo>", "trustbook-logo.png", "<qr>", "ma-qr-chuyen-khoan.png"), images);
+        assertTrue(((jakarta.mail.internet.MimeBodyPart) related.getBodyPart(0)).getContentType().startsWith("multipart/alternative"));
+    }
 }
