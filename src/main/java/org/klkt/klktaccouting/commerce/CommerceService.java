@@ -243,16 +243,36 @@ public class CommerceService {
         long left=number(o,"total")-number(o,"allocated");
         if(!"pending".equals(o.get("state")) || in.amount()>left)
             return review(source,ref,id,"Đơn đã đóng hoặc số tiền vượt số còn phải thu");
+        settle(wid,id,source,ref,in.amount(),left);
+        return "allocated";
+    }
+    // G12: an operator applies a receipt held for reconciliation to an order, after a second person approved it.
+    @Transactional
+    public void allocateHeld(String source,String ref,UUID id){
+        var rows=db.queryForList("select amount,state from commerce.receipt where source=? and reference=? for update",source,ref);
+        if(rows.isEmpty() || !"review".equals(rows.get(0).get("state")))throw conflict("Giao dịch không còn ở hàng chờ đối soát.");
+        long amount=number(rows.get(0),"amount");
+        var linked=db.queryForList("select workspace from commerce.orders where id=?",id);
+        if(linked.isEmpty())throw bad("Không tìm thấy đơn.");
+        UUID wid=(UUID)linked.get(0).get("workspace");
+        db.queryForMap("select id from commerce.workspace where id=? for update",wid);
+        expire(wid);
+        var o=db.queryForMap("select * from commerce.orders where id=? for update",id);
+        long left=number(o,"total")-number(o,"allocated");
+        if(!"pending".equals(o.get("state")))throw conflict("Đơn không còn chờ thanh toán. Chọn hoàn tiền cho giao dịch này.");
+        if(amount>left)throw conflict("Số tiền lớn hơn số còn phải thu của đơn.");
+        settle(wid,id,source,ref,amount,left);
+    }
+    private void settle(UUID wid,UUID id,String source,String ref,long amount,long left){
         db.update("update commerce.receipt set order_id=?,allocated=amount,state='allocated' where source=? and reference=?",id,source,ref);
-        db.update("update commerce.orders set allocated=allocated+? where id=?",in.amount(),id);
-        if(left==in.amount()) {
+        db.update("update commerce.orders set allocated=allocated+? where id=?",amount,id);
+        if(left==amount) {
             db.update("update commerce.orders set state='paid',paid_at=clock_timestamp() where id=?",id);
             db.update("insert into commerce.invoice_request(order_id) values(?)",id);
             notice(wid,id,"paid","Đã xác nhận đủ tiền");
             // G10: hold the "paid" mail 5 minutes so it can merge into "ready" when activation follows quickly.
             db.update("update commerce.notice_mail set next_attempt=now()+interval '5 minutes' where workspace=? and event_key=?",wid,"paid-"+id);
         }
-        return "allocated";
     }
     @Transactional
     public void activate(UUID id) {

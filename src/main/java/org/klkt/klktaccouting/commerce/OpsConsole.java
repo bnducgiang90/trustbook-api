@@ -1,0 +1,287 @@
+package org.klkt.klktaccouting.commerce;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import javax.sql.DataSource;
+import java.util.*;
+
+/**
+ * BA spec G12: the internal operations console. Every route needs a signed-in operator (commerce.operator);
+ * steps that move money or ownership also need a second person with can_approve. Every action is written to ops_log.
+ */
+@RestController
+@RequestMapping("/api/commerce/ops")
+public class OpsConsole {
+    private final JdbcTemplate db;
+    private final OpsAccess ops;
+    private final CommerceService commerce;
+    private final BookEnrollment books;
+    private final ObjectMapper json;
+    private final Map<String,Integer> targets;
+
+    public OpsConsole(DataSource source,OpsAccess ops,CommerceService commerce,BookEnrollment books,ObjectMapper json,
+                      @Value("${TRUSTBOOK_SLA_RECONCILE_MIN:240}") int reconcile,@Value("${TRUSTBOOK_SLA_ACTIVATION_MIN:15}") int activation,
+                      @Value("${TRUSTBOOK_SLA_INVOICE_MIN:1440}") int invoice,@Value("${TRUSTBOOK_SLA_REQUEST_MIN:480}") int request,
+                      @Value("${TRUSTBOOK_SLA_BOOK_MIN:1440}") int book){
+        db=new JdbcTemplate(source);this.ops=ops;this.commerce=commerce;this.books=books;this.json=json;
+        targets=Map.of("receipts",reconcile,"activations",activation,"invoices",invoice,"requests",request,"books",book);
+    }
+
+    private String write(Object value){
+        try{return json.writeValueAsString(value);}catch(JsonProcessingException e){throw new IllegalStateException(e);}
+    }
+    private String operator(Map<String,Object> user){
+        String uid=OpsAccess.uid(user);
+        ops.operator(uid);
+        return uid;
+    }
+    private String approver(Map<String,Object> user){
+        String uid=OpsAccess.uid(user);
+        ops.approver(uid);
+        return uid;
+    }
+    private static String optional(String value,int max){
+        if(value==null || value.isBlank())return "";
+        return CommerceService.field(value,max);
+    }
+    private static String evidence(String value){
+        String text=optional(value,500);
+        if(text.length()<5)throw CommerceService.bad("Ghi căn cứ xử lý, tối thiểu 5 ký tự.");
+        return text;
+    }
+
+    @GetMapping("/me")
+    public Object me(@RequestAttribute("user") Map<String,Object> user){
+        String uid=OpsAccess.uid(user);
+        var row=ops.operator(uid);
+        return Map.of("uid",uid,"name",row.get("name"),"canApprove",Boolean.TRUE.equals(row.get("can_approve")));
+    }
+
+    @GetMapping("/overview")
+    public Object overview(@RequestAttribute("user") Map<String,Object> user){
+        operator(user);
+        var queues=new LinkedHashMap<String,String>();
+        queues.put("receipts","select received_at as at from commerce.receipt where state='review'");
+        queues.put("activations","select paid_at as at from commerce.orders where state='paid' and period_start is null and (effective_at is null or effective_at<=now())");
+        queues.put("invoices","select created_at as at from commerce.invoice_request where state in ('pending','error')");
+        queues.put("requests","select created_at as at from commerce.service_request where state<>'resolved'");
+        queues.put("books","select created_at as at from commerce.unit_request where status='pending'");
+        var out=new ArrayList<Map<String,Object>>();
+        for(var q:queues.entrySet()){
+            int target=targets.get(q.getKey());
+            var row=db.queryForMap("select count(*) as count,min(at) as oldest,count(*) filter (where at<now()-(? * interval '1 minute')) as late from ("+q.getValue()+") q",target);
+            row.put("key",q.getKey());row.put("targetMinutes",target);
+            out.add(row);
+        }
+        return out;
+    }
+
+    // Reconciliation: receipts the matcher could not apply on its own.
+    @GetMapping("/receipts")
+    public Object receipts(@RequestAttribute("user") Map<String,Object> user){
+        operator(user);
+        return db.queryForList("""
+            select r.source,r.reference,r.amount,r.memo,r.source_at,r.received_at,r.reason,r.order_id,
+                   o.transfer_code,o.state as order_state,o.total-o.allocated as order_left,w.name as workspace_name,
+                   c.id as case_id,c.action as case_action,c.order_id as case_order,c.evidence as case_evidence,c.proposed_by as case_by,
+                   co.transfer_code as case_code
+            from commerce.receipt r left join commerce.orders o on o.id=r.order_id left join commerce.workspace w on w.id=o.workspace
+            left join commerce.receipt_case c on c.source=r.source and c.reference=r.reference and c.state='proposed'
+            left join commerce.orders co on co.id=c.order_id
+            where r.state='review' order by r.received_at limit 200
+            """);
+    }
+    public record Proposal(String source,String reference,String action,String transferCode,String evidence){}
+    @Transactional
+    @PostMapping("/receipts/propose")
+    public Object propose(@RequestAttribute("user") Map<String,Object> user,@RequestBody Proposal in){
+        String uid=operator(user);
+        if(in==null || in.source()==null || in.reference()==null)throw CommerceService.bad("Chọn giao dịch cần xử lý.");
+        String action=Objects.toString(in.action(),"");
+        if(!Set.of("allocate","refund").contains(action))throw CommerceService.bad("Chọn ghi nhận vào đơn hoặc hoàn tiền.");
+        String proof=evidence(in.evidence());
+        var receipt=db.queryForList("select state from commerce.receipt where source=? and reference=? for update",in.source(),in.reference());
+        if(receipt.isEmpty() || !"review".equals(receipt.get(0).get("state")))throw CommerceService.conflict("Giao dịch không còn ở hàng chờ đối soát.");
+        UUID order=null;
+        if("allocate".equals(action)){
+            String code=CommerceService.field(in.transferCode(),40).toUpperCase(Locale.ROOT);
+            var rows=db.queryForList("select id from commerce.orders where transfer_code=?",code);
+            if(rows.isEmpty())throw CommerceService.bad("Không có đơn với mã chuyển khoản này.");
+            order=(UUID)rows.get(0).get("id");
+        }
+        UUID id=UUID.randomUUID();
+        try{
+            db.update("insert into commerce.receipt_case(id,source,reference,action,order_id,evidence,proposed_by) values(?,?,?,?,?,?,?)",
+                id,in.source(),in.reference(),action,order,proof,uid);
+        }catch(org.springframework.dao.DuplicateKeyException e){
+            throw CommerceService.conflict("Giao dịch đã có đề xuất đang chờ duyệt.");
+        }
+        ops.log(uid,"receipt.propose",in.source()+"/"+in.reference(),write(Map.of("action",action,"order",String.valueOf(order),"evidence",proof)));
+        return Map.of("id",id,"state","proposed");
+    }
+    public record Decision(boolean approve,String note){}
+    @Transactional
+    @PostMapping("/receipts/cases/{id}")
+    public Object decideReceipt(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody Decision in){
+        String uid=approver(user);
+        var rows=db.queryForList("select * from commerce.receipt_case where id=? for update",id);
+        if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var c=rows.get(0);
+        if(!"proposed".equals(c.get("state")))throw CommerceService.conflict("Đề xuất đã được xử lý.");
+        if(uid.equals(c.get("proposed_by")))throw CommerceService.conflict("Người duyệt phải khác người đề xuất.");
+        String source=(String)c.get("source"),ref=(String)c.get("reference");
+        if(in!=null && in.approve()){
+            if("allocate".equals(c.get("action")))commerce.allocateHeld(source,ref,(UUID)c.get("order_id"));
+            else if(db.update("update commerce.receipt set state='refund',reason=coalesce(reason,'')||' | Hoàn tiền: '||? where source=? and reference=? and state='review'",
+                c.get("evidence"),source,ref)!=1)throw CommerceService.conflict("Giao dịch không còn ở hàng chờ đối soát.");
+        }
+        String state=in!=null && in.approve()?"applied":"rejected";
+        db.update("update commerce.receipt_case set state=?,decided_by=?,decided_at=now() where id=?",state,uid,id);
+        ops.log(uid,"receipt."+(state.equals("applied")?"approve":"reject"),source+"/"+ref,
+            write(Map.of("case",id.toString(),"action",c.get("action"),"note",in==null?"":optional(in.note(),300))));
+        return Map.of("state",state);
+    }
+
+    // Activation: paid orders whose service period has not started.
+    @GetMapping("/activations")
+    public Object activations(@RequestAttribute("user") Map<String,Object> user){
+        operator(user);
+        return db.queryForList("""
+            select o.id,o.transfer_code,o.kind,o.plan,o.months,o.total,o.paid_at,o.effective_at,w.name as workspace_name,w.id as workspace,
+                   exists(select from commerce.service_request r where r.workspace=w.id and r.kind='retention' and r.state<>'resolved') as recovery_hold
+            from commerce.orders o join commerce.workspace w on w.id=o.workspace
+            where o.state='paid' and o.period_start is null order by o.paid_at limit 200
+            """);
+    }
+    @PostMapping("/activations/{id}/retry")
+    public Object retry(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id){
+        String uid=operator(user);
+        String error=null;
+        try{commerce.activate(id);}
+        catch(ResponseStatusException e){error=e.getReason();}
+        catch(RuntimeException e){error="Lỗi hệ thống khi kích hoạt ("+e.getClass().getSimpleName()+").";}
+        var started=db.queryForList("select period_start from commerce.orders where id=? and period_start is not null",id);
+        boolean done=!started.isEmpty();
+        ops.log(uid,"activation.retry",id.toString(),write(Map.of("done",done,"error",error==null?"":error)));
+        var out=new HashMap<String,Object>();
+        out.put("done",done);
+        if(!done)out.put("message",error!=null?error:"Chưa đến ngày hiệu lực hoặc đơn chưa đủ điều kiện kích hoạt.");
+        return out;
+    }
+
+    // Invoices: paid orders whose e-invoice is not issued yet.
+    @GetMapping("/invoices")
+    public Object invoices(@RequestAttribute("user") Map<String,Object> user){
+        operator(user);
+        return db.queryForList("""
+            select i.order_id,i.state,i.created_at,o.transfer_code,o.buyer_name,o.buyer_tax,o.email,o.total,o.paid_at,w.name as workspace_name
+            from commerce.invoice_request i join commerce.orders o on o.id=i.order_id join commerce.workspace w on w.id=o.workspace
+            where i.state in ('pending','error') order by i.state desc,i.created_at limit 200
+            """);
+    }
+    @Transactional
+    @PostMapping("/invoices/{id}/requeue")
+    public Object requeue(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id){
+        String uid=operator(user);
+        if(db.update("update commerce.invoice_request set state='pending' where order_id=? and state='error'",id)!=1)
+            throw CommerceService.conflict("Chỉ gửi lại được hóa đơn đang lỗi.");
+        ops.log(uid,"invoice.requeue",id.toString(),null);
+        return Map.of("state","pending");
+    }
+
+    // Service requests from buyers and the public consultation form.
+    @GetMapping("/requests")
+    public Object requests(@RequestAttribute("user") Map<String,Object> user){
+        operator(user);
+        return db.queryForList("""
+            select r.id,r.kind,r.email,r.plan,r.description,r.state,r.handler,r.created_at,r.history::text as history,
+                   r.workspace,w.name as workspace_name,w.plan as workspace_plan
+            from commerce.service_request r left join commerce.workspace w on w.id=r.workspace
+            where r.state<>'resolved' order by r.created_at limit 300
+            """);
+    }
+    public record CaseStep(String state,String note){}
+    @Transactional
+    @PostMapping("/requests/{id}")
+    public Object step(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody CaseStep in){
+        String uid=operator(user);
+        String target=in==null?"":Objects.toString(in.state(),"");
+        String before=switch(target){
+            case "working" -> "open";
+            case "resolved" -> "working";
+            default -> throw CommerceService.bad("Trạng thái không hợp lệ.");
+        };
+        String note=optional(in.note(),1000);
+        if("resolved".equals(target) && note.length()<5)throw CommerceService.bad("Ghi kết quả xử lý trước khi đóng yêu cầu.");
+        int count=db.update("""
+            update commerce.service_request set state=?,handler=?,history=history||jsonb_build_object('at',now(),'actor',?::text,'state',?::text,'note',?::text)
+            where id=? and state=? and (kind not in ('retention','handover') or ?<>'resolved')
+            """,target,uid,uid,target,note,id,before,target);
+        if(count!=1)throw CommerceService.conflict("Tải lại yêu cầu. Yêu cầu lưu trữ và bàn giao được đóng bằng nút xử lý riêng.");
+        ops.log(uid,"request."+target,id.toString(),write(Map.of("note",note)));
+        return Map.of("state",target);
+    }
+    public record Recovery(String evidence){}
+    @Transactional
+    @PostMapping("/requests/{id}/recover")
+    public Object recover(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody Recovery in){
+        String uid=approver(user);
+        String proof=evidence(in==null?null:in.evidence());
+        books.recover(id,new BookEnrollment.Review(true,proof),uid);
+        ops.log(uid,"retention.confirm",id.toString(),write(Map.of("evidence",proof)));
+        return Map.of("state","resolved");
+    }
+    public record Transfer(UUID receivingCase,String mst,String evidence){}
+    @Transactional
+    @PostMapping("/requests/{id}/handover")
+    public Object handover(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody Transfer in){
+        String uid=approver(user);
+        if(in==null)throw CommerceService.bad("Thiếu thông tin bàn giao.");
+        String proof=evidence(in.evidence());
+        String name=Objects.toString(ops.operator(uid).get("name"),uid);
+        books.transfer(id,new BookEnrollment.Handover(in.receivingCase(),in.mst(),proof,name));
+        ops.log(uid,"handover",id.toString(),write(Map.of("receiving",String.valueOf(in.receivingCase()),"mst",String.valueOf(in.mst()),"evidence",proof)));
+        return Map.of("state","resolved");
+    }
+
+    // Book opening requests that need a check before the unit is created.
+    @GetMapping("/book-reviews")
+    public Object bookReviews(@RequestAttribute("user") Map<String,Object> user){
+        operator(user);
+        return db.queryForList("""
+            select r.id,r.mst,r.name,r.mode,r.opened,r.email,r.created_at,w.name as workspace_name,w.plan
+            from commerce.unit_request r join commerce.workspace w on w.id=r.workspace
+            where r.status='pending' order by r.created_at limit 200
+            """);
+    }
+    public record BookDecision(boolean approve,String evidence){}
+    @Transactional
+    @PostMapping("/book-reviews/{id}")
+    public Object decideBook(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody BookDecision in){
+        String uid=operator(user);
+        if(in==null)throw CommerceService.bad("Thiếu kết quả kiểm tra.");
+        String proof=evidence(in.evidence());
+        var before=db.queryForList("select status from commerce.unit_request where id=?",id);
+        if(before.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(!"pending".equals(before.get(0).get("status")))throw CommerceService.conflict("Yêu cầu mở sổ đã được xử lý.");
+        books.decide(id,new BookEnrollment.Review(in.approve(),proof));
+        ops.log(uid,in.approve()?"book.approve":"book.decline",id.toString(),write(Map.of("evidence",proof)));
+        return Map.of("status",in.approve()?"approved":"declined");
+    }
+
+    @GetMapping("/log")
+    public Object log(@RequestAttribute("user") Map<String,Object> user){
+        operator(user);
+        return db.queryForList("""
+            select l.id,l.at,l.actor,coalesce(o.name,l.actor) as actor_name,l.action,l.ref,l.detail::text as detail
+            from commerce.ops_log l left join commerce.operator o on o.user_id=l.actor order by l.id desc limit 200
+            """);
+    }
+}

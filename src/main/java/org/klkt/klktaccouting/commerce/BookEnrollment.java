@@ -92,12 +92,17 @@ public class BookEnrollment {
     public void confirmRecovery(@PathVariable UUID id,@RequestHeader(value="X-Enrollment-Key",defaultValue="") String supplied,
                                 @RequestBody Review input){
         authorize(supplied);
+        recover(id,input,"retention-operator");
+    }
+    // G12: shared by the keyed adapter and the operations console.
+    @Transactional
+    public void recover(UUID id,Review input,String actor){
         String proof=CommerceService.field(input.evidence(),300);
         if(!input.approve())throw CommerceService.bad("Cần xác nhận kết quả kiểm tra khôi phục.");
         if(db.update("""
-            update commerce.service_request set state='resolved',handler='retention-operator',history=history||jsonb_build_object(
-            'at',now(),'actor','retention-operator','state','resolved','note',?::text) where id=? and kind='retention' and state<>'resolved'
-            """,proof,id)!=1)throw CommerceService.conflict("Kiểm tra yêu cầu lưu trữ.");
+            update commerce.service_request set state='resolved',handler=?,history=history||jsonb_build_object(
+            'at',now(),'actor',?::text,'state','resolved','note',?::text) where id=? and kind='retention' and state<>'resolved'
+            """,actor,actor,proof,id)!=1)throw CommerceService.conflict("Kiểm tra yêu cầu lưu trữ.");
     }
     public record Handover(UUID receivingCase,String mst,String evidence,String operator){}
     @Transactional
@@ -105,6 +110,10 @@ public class BookEnrollment {
     public void handover(@PathVariable UUID id,@RequestHeader(value="X-Enrollment-Key",defaultValue="") String supplied,
                          @RequestBody Handover input){
         authorize(supplied);
+        transfer(id,input);
+    }
+    @Transactional
+    public void transfer(UUID id,Handover input){
         String proof=CommerceService.field(input.evidence(),300),operator=CommerceService.field(input.operator(),120);
         if(input.receivingCase()==null || id.equals(input.receivingCase()) || input.mst()==null)
             throw CommerceService.bad("Cần hai yêu cầu bàn giao và MST.");
@@ -158,8 +167,11 @@ public class BookEnrollment {
     @Transactional
     @PostMapping("/book-reviews/{id}")
     public void review(@PathVariable UUID id,@RequestHeader(value="X-Enrollment-Key",defaultValue="") String supplied,@RequestBody Review input){
-        if(key.length()<32 || !MessageDigest.isEqual(key.getBytes(StandardCharsets.UTF_8),supplied.getBytes(StandardCharsets.UTF_8)))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        authorize(supplied);
+        decide(id,input);
+    }
+    @Transactional
+    public void decide(UUID id,Review input){
         String evidence=CommerceService.field(input.evidence(),300);
         var rows=db.queryForList("select * from commerce.unit_request where id=? for update",id);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);

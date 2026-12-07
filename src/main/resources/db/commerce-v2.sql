@@ -79,4 +79,19 @@ ALTER TABLE commerce.orders ADD COLUMN IF NOT EXISTS quote_id uuid REFERENCES co
 -- G02: after a downgrade, units above the new limit stay readable and exportable but take no new entries.
 ALTER TABLE commerce.unit ADD COLUMN IF NOT EXISTS read_only boolean NOT NULL DEFAULT false;
 
+-- G12: manual handling of a receipt held for reconciliation. One operator proposes, a second one with can_approve applies it.
+CREATE TABLE IF NOT EXISTS commerce.receipt_case (
+  id uuid PRIMARY KEY, source text NOT NULL, reference text NOT NULL,
+  action text NOT NULL CHECK (action IN ('allocate', 'refund')), order_id uuid REFERENCES commerce.orders,
+  evidence text NOT NULL, proposed_by text NOT NULL, decided_by text,
+  state text NOT NULL DEFAULT 'proposed' CHECK (state IN ('proposed', 'applied', 'rejected')),
+  created_at timestamptz NOT NULL DEFAULT now(), decided_at timestamptz,
+  FOREIGN KEY (source, reference) REFERENCES commerce.receipt,
+  CHECK (decided_by IS NULL OR decided_by <> proposed_by),
+  CHECK (action <> 'allocate' OR order_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS receipt_case_open ON commerce.receipt_case (source, reference) WHERE state = 'proposed';
+-- G12: when a book opening request arrived, for the review queue target.
+ALTER TABLE commerce.unit_request ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
 COMMIT;
