@@ -23,6 +23,7 @@ public class CateController {
     private static final Logger LOGGER = LoggerFactory.getLogger(AuthController.class);
 
     private final CateService cateService;
+    private final org.klkt.klktaccouting.portal.CatalogGuard catalogGuard;
 
     @PostMapping("/search")
     public ResponseEntity<?> get_list_cate_search(HttpServletRequest request, @RequestBody Map<String, Object> data) {
@@ -122,6 +123,14 @@ public class CateController {
     public ResponseEntity<?> upsert_cate(HttpServletRequest request, @RequestBody Map<String, Object> data) {
         try {
             Map<String, Object> user_info = (Map<String, Object>)request.getAttribute("user");
+            // G14: one active asset card per code in a unit; the legacy procedure accepted duplicates.
+            if ("tbldmtaisan".equals(data.get("table_code")) && user_info != null
+                && catalogGuard.assetCodeTaken(String.valueOf(user_info.get("tax_code")), String.valueOf(data.get("ma_taisan")), data.get("id"))) {
+                Map<String, Object> refused = new HashMap<>();
+                refused.put("errorCode", "409");
+                refused.put("errorMessage", "Mã tài sản đã có trong sổ của đơn vị. Chọn mã khác.");
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(refused);
+            }
             data.put("user", user_info);
             LOGGER.info("data: {}", data);
             Map<String, Object> rs = this.cateService.upsert_cate(data);

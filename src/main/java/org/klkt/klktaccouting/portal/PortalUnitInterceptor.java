@@ -36,7 +36,12 @@ class PortalUnitInterceptor implements HandlerInterceptor {
             params.put("mst", selected);
             params.put("uid", user.get("uid"));
             var allowed = database.executeQuery("select role from portal_v2.unit_access where mst=? and user_id=?", params);
-            if (allowed.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            if (allowed.isEmpty()) {
+                AccessAudit.record("deny", user.get("uid"), user.get("tax_code"), selected, request.getMethod(), request.getRequestURI(), "no_unit_access");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            }
+            AccessAudit.record("allow", user.get("uid"), user.get("tax_code"), selected, request.getMethod(), request.getRequestURI(),
+                String.valueOf(allowed.get(0).get("role")));
             scoped.put("home_mst", user.get("tax_code"));
             scoped.put("tax_code", selected);
         }

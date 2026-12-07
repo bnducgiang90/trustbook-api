@@ -42,10 +42,20 @@ public class SubscriptionAccess implements HandlerInterceptor {
             Boolean.TRUE.equals(db.queryForObject("""
                 select exists(select 1 from commerce.unit where mst=?) and
                     not exists(select 1 from portal_v2.unit_access where mst=? and user_id=?)
-                """,Boolean.class,mst,mst,user.get("uid"))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+                """,Boolean.class,mst,mst,user.get("uid")))){
+            org.klkt.klktaccouting.portal.AccessAudit.record("deny",user.get("uid"),user.get("home_mst"),mst,method,path,"purchase_unit_access");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
         boolean read=Set.of("GET","HEAD","OPTIONS").contains(method) || (method.equals("POST") &&
             (Set.of("/api/dm/search","/api/dm/get-list","/api/dm/taikhoan-chitiet/get-balance","/api/core/get-list-data").contains(path) || path.startsWith("/api/cate/search/")));
-        if(mst!=null)check(mst.toString(),!read);
+        if(mst!=null){
+            try{check(mst.toString(),!read);}
+            catch(ResponseStatusException denied){
+                // G19: subscription refusals (expired, archived, read-only unit) are access decisions too.
+                org.klkt.klktaccouting.portal.AccessAudit.record("deny",user.get("uid"),user.get("home_mst"),mst,method,path,denied.getReason());
+                throw denied;
+            }
+        }
         return true;
     }
 }

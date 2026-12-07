@@ -19,9 +19,10 @@ import java.util.*;
 public class VoucherReview {
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final CatalogGuard guard;
     private static final Set<String> KINDS=Set.of("phieuthutienmat","phieuchitienmat","banhangthutiensau","phieunhapvattucongcu",
         "phieuxuatvattucongcu","chungtunganhang","chungtughiso","chungtuluuchuyennoibo","tangtaisan","giamtaisan","khauhaotaisan");
-    public VoucherReview(DataSource ds,ObjectMapper json){db=new JdbcTemplate(ds);this.json=json;}
+    public VoucherReview(DataSource ds,ObjectMapper json,CatalogGuard guard){db=new JdbcTemplate(ds);this.json=json;this.guard=guard;}
     private static ResponseStatusException bad(String message){return new ResponseStatusException(HttpStatus.BAD_REQUEST,message);}
     private static ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"Chứng từ đã thay đổi. Tải lại trước khi tiếp tục.");}
     private static LocalDate date(String value){
@@ -79,6 +80,8 @@ public class VoucherReview {
             """,Boolean.class,s.payload().get("entries").toString(),actor.mst()))) throw bad("Có tài khoản chưa mở trong sổ của đơn vị.");
         if(user.get("financialYear")!=null && !String.valueOf(s.day().getYear()).equals(user.get("financialYear").toString()))
             throw bad("Ngày chứng từ thuộc năm khác năm làm việc.");
+        // G14: duplicate invoices are reported when the voucher is submitted, not only at posting.
+        guard.invoicesUnique(actor.mst(),s.id(),s.payload());
         db.update("""
             insert into portal_v2.voucher_review(mst,id,author,day,kind,title,payload,state,version,history,signing_required)
             values(?,?,?,?,?,?,?::jsonb,'pending',1,jsonb_build_array(jsonb_build_object('action','submit','actor',?::text,'at',now())),exists(select from portal_v2.voucher_signer s join purchase.member p using(mst,uid)

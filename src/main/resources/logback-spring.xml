@@ -19,6 +19,21 @@
         </encoder>
     </appender>
 
+    <!-- BA spec G19 (workbook #27): one line per cross-unit access decision, kept 90 days as evidence. -->
+    <appender name="ACCESS_AUDIT" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>logs/access-audit.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <fileNamePattern>logs/access-audit-%d{yyyy-MM-dd}.log</fileNamePattern>
+            <maxHistory>90</maxHistory>
+        </rollingPolicy>
+        <encoder>
+            <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %msg%n</pattern>
+        </encoder>
+    </appender>
+    <logger name="trustbook.access" level="info" additivity="false">
+        <appender-ref ref="ACCESS_AUDIT"/>
+    </logger>
+
     <root level="info">
         <appender-ref ref="CONSOLE"/>
         <appender-ref ref="FILE"/>
