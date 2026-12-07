@@ -1,91 +1,182 @@
 package org.klkt.klktaccouting.commerce;
 
-import org.springframework.beans.factory.ObjectProvider;
+import jakarta.servlet.http.HttpServletRequest;
+import org.klkt.klktaccouting.commerce.mail.MailOutbox;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 
+/**
+ * Signup and password reset by a 6-digit code sent by mail (spec R1). The answer to a code request never tells
+ * whether the email has an account: a new email gets E01, a known one gets E02.
+ */
 @RestController
 @RequestMapping("/api/commerce/registration")
 public class Registration {
+    private static final SecureRandom RANDOM = new SecureRandom();
     private final JdbcTemplate db;
-    private final JavaMailSender mail;
-    private final String from;
+    private final TransactionTemplate tx;
+    private final MailOutbox outbox;
+    private final RateLimit limits;
+    private final String from, pepper, termsVersion;
+    private final int ipLimit;
     private final PasswordEncoder encoder;
-    public Registration(DataSource source, ObjectProvider<JavaMailSender> mail, PasswordEncoder encoder,
-                        @Value("${TRUSTBOOK_MAIL_FROM:}") String from) {
-        db=new JdbcTemplate(source); this.mail=mail.getIfAvailable(); this.from=from; this.encoder=encoder;
+
+    public Registration(DataSource source, PlatformTransactionManager transactions, MailOutbox outbox, RateLimit limits, PasswordEncoder encoder,
+                        @Value("${TRUSTBOOK_MAIL_FROM:}") String from, @Value("${app.jwt.secret}") String pepper,
+                        @Value("${trustbook.terms-version:2026-12-07}") String termsVersion,
+                        @Value("${trustbook.code-ip-limit:20}") int ipLimit) {
+        db = new JdbcTemplate(source);
+        tx = new TransactionTemplate(transactions);
+        this.outbox = outbox;
+        this.limits = limits;
+        this.from = from;
+        this.encoder = encoder;
+        this.pepper = pepper;
+        this.termsVersion = termsVersion;
+        this.ipLimit = ipLimit;
     }
-    public record Start(String email) {}
-    public record Confirm(String email,String code,String name,String password,Boolean marketing) {}
+
+    public record Start(String email, String purpose) {}
+    public record Confirm(String email, String code, String name, String password, Boolean marketing, Boolean terms, String phone,
+                          String plan, Integer months) {}
+
     static String email(String input) {
-        String value=CommerceService.field(input,80).toLowerCase(Locale.ROOT);
-        if(!value.matches("[a-z0-9_.+%-]+@[a-z0-9.-]+\\.[a-z]{2,}")) throw CommerceService.bad("Email không hợp lệ.");
+        String value = CommerceService.field(input, 80).toLowerCase(Locale.ROOT);
+        if (!value.matches("[a-z0-9_.+%-]+@[a-z0-9.-]+\\.[a-z]{2,}")) throw CommerceService.bad("Email không hợp lệ.");
         return value;
     }
     static String digest(String token) {
-        try {return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));}
-        catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
-    }
-    @GetMapping public Object availability(){return Map.of("available",mail!=null && !from.isBlank());}
-    @Transactional
-    @PostMapping("/code")
-    public void start(@RequestBody Start input){
-        if(mail==null || from.isBlank())throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Chưa kết nối email xác thực.");
-        String address=email(input.email()),token=UUID.randomUUID().toString();
-        if(db.update("""
-            insert into commerce.email_challenge(email,digest) values(?,?)
-            on conflict(email) do update set digest=excluded.digest,sent_at=now(),expires=excluded.expires
-            where commerce.email_challenge.sent_at<now()-interval '1 minute'
-            """,address,digest(token))==0)return;
-        var message=new SimpleMailMessage();
-        message.setTo(address);message.setFrom(from);message.setSubject("Xác thực tài khoản TrustBook");
-        message.setText("Mã xác thực của bạn có hiệu lực trong 15 phút.\n"+token);
-        mail.send(message);
-    }
-    @Transactional
-    @PostMapping("/confirm")
-    public void confirm(@RequestBody Confirm input) {
-        String address=email(input.email()),name=CommerceService.field(input.name(),100);
-        String password=input.password();
-        if(password==null || password.length()<12 || password.getBytes(StandardCharsets.UTF_8).length>72)
-            throw CommerceService.bad("Mật khẩu cần ít nhất 12 ký tự và tối đa 72 byte.");
-        if(db.update("delete from commerce.email_challenge where email=? and digest=? and expires>now()",
-            address,digest(CommerceService.field(input.code(),100)))!=1)throw CommerceService.bad("Mã xác thực không đúng hoặc hết hạn.");
-        String hash=encoder.encode(password);
-        var known=db.queryForList("select user_id from commerce.identity where email=? for update",address);
-        if(!known.isEmpty()){
-            db.update("update public.k_users set hash_password=? where u_id=?",hash,known.get(0).get("user_id"));
-            marketing(address,input.marketing());
-            return;
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
-        if(!db.queryForList("select 1 from public.k_users where lower(email)=? or lower(username)=?",address,address).isEmpty())
-            throw CommerceService.conflict("Email đã thuộc tài khoản kế toán. Dùng tài khoản hiện có.");
-        if(db.update("insert into portal_v2.provisioned_login(username) values(?) on conflict do nothing",address)==0)
-            throw CommerceService.conflict("Tên đăng nhập đã tồn tại.");
-        // Legacy login requires an organization. Its private non-tax identifier cannot match a customer MST.
-        String holding="TBUSR-"+UUID.randomUUID().toString().replace("-","").substring(0,24);
-        var org=db.queryForMap("insert into public.k_orgs(tax_code,k_name,email) values(?,?,?) returning id,u_id",holding,name,address);
-        var uid=db.queryForObject("""
-            insert into public.k_users(username,email,hash_password,password,fullname,org_id,org_u_id)
-            values(?,?,?,'',?,?,?) returning u_id
-            """,String.class,address,address,hash,name,org.get("id"),org.get("u_id"));
-        db.update("insert into commerce.identity(email,user_id) values(?,?)",address,uid);
-        marketing(address,input.marketing());
     }
+    String codeDigest(String email, String code) { return digest(email + ':' + code + ':' + pepper); }
+    static String newCode() { return String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000)); }
+    /** Vietnamese phone: 0 then 9 or 10 digits, spaces and dots ignored. Empty is allowed where the phone is optional. */
+    static String phone(String input, boolean required) {
+        String value = input == null ? "" : input.replaceAll("[\\s.]", "");
+        if (value.isEmpty() && !required) return null;
+        if (!value.matches("0[0-9]{9,10}")) throw CommerceService.bad("Số điện thoại gồm 10 hoặc 11 chữ số, bắt đầu bằng 0.");
+        return value;
+    }
+    static void password(String password, String email) {
+        if (password == null || password.length() < 12 || password.getBytes(StandardCharsets.UTF_8).length > 72)
+            throw CommerceService.bad("Mật khẩu cần ít nhất 12 ký tự và tối đa 72 byte.");
+        if (password.strip().equalsIgnoreCase(email)) throw CommerceService.bad("Mật khẩu không được trùng email.");
+    }
+
+    @GetMapping public Object availability() { return Map.of("available", !from.isBlank(), "termsVersion", termsVersion); }
+
+    @PostMapping("/code")
+    public void start(@RequestBody Start input, HttpServletRequest request) {
+        if (from.isBlank()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Chưa kết nối email xác thực.");
+        String address = email(input == null ? null : input.email());
+        String purpose = input.purpose() == null || input.purpose().isBlank() ? "signup" : input.purpose();
+        if (!Set.of("signup", "reset").contains(purpose)) throw CommerceService.bad("Yêu cầu không hợp lệ.");
+        String ip = RateLimit.ip(request);
+        tx.executeWithoutResult(s -> {
+            String tooMany = "Bạn đã yêu cầu mã quá nhiều lần. Thử lại sau ít phút.";
+            limits.hit("code-ip", ip, ipLimit, Duration.ofHours(1), tooMany);
+            limits.hit("code-email", address, 5, Duration.ofHours(1), tooMany);
+        });
+        tx.executeWithoutResult(s -> {
+            boolean known = !db.queryForList("select 1 from commerce.identity where email=?", address).isEmpty();
+            // A reset for an unknown address sends nothing; the answer stays the same.
+            if (!known && "reset".equals(purpose)) return;
+            String code = newCode();
+            // A new code replaces the old one, at most once a minute.
+            if (db.update("""
+                insert into commerce.email_challenge(email,digest,purpose,attempts,expires) values(?,?,?,0,now()+interval '10 minutes')
+                on conflict(email) do update set digest=excluded.digest,purpose=excluded.purpose,attempts=0,sent_at=now(),expires=excluded.expires
+                where commerce.email_challenge.sent_at<now()-interval '1 minute'
+                """, address, codeDigest(address, code), known ? "reset" : "signup") == 0) return;
+            outbox.enqueue((known ? "E02:" : "E01:") + address + ":" + UUID.randomUUID(), known ? "E02" : "E01", address,
+                Map.of("code", code), 1, null, null);
+        });
+    }
+
+    private enum Check { OK, WRONG, EXPIRED }
+
+    @PostMapping("/confirm")
+    public void confirm(@RequestBody Confirm input, HttpServletRequest request) {
+        if (input == null) throw CommerceService.bad("Thiếu thông tin.");
+        String address = email(input.email());
+        String code = input.code() == null ? "" : input.code().replaceAll("\\s", "");
+        if (!code.matches("[0-9]{6}")) throw CommerceService.bad("Mã xác thực gồm 6 chữ số.");
+        password(input.password(), address);
+        boolean known = !db.queryForList("select 1 from commerce.identity where email=?", address).isEmpty();
+        String name = null, phone = null;
+        if (!known) {
+            if (!Boolean.TRUE.equals(input.terms())) throw CommerceService.bad("Cần đồng ý Điều khoản sử dụng và Chính sách dữ liệu.");
+            name = CommerceService.field(input.name(), 100);
+            phone = phone(input.phone(), false);
+        }
+        // The attempt counter must survive a wrong code, so the check commits on its own before any error is returned.
+        Check check = tx.execute(s -> {
+            var rows = db.queryForList("""
+                update commerce.email_challenge set attempts=attempts+1 where email=? and expires>now() returning digest,attempts
+                """, address);
+            if (rows.isEmpty() || ((Number) rows.get(0).get("attempts")).intValue() > 5) {
+                db.update("delete from commerce.email_challenge where email=?", address);
+                return Check.EXPIRED;
+            }
+            if (!MessageDigest.isEqual(rows.get(0).get("digest").toString().getBytes(StandardCharsets.UTF_8),
+                codeDigest(address, code).getBytes(StandardCharsets.UTF_8))) return Check.WRONG;
+            db.update("delete from commerce.email_challenge where email=?", address);
+            return Check.OK;
+        });
+        if (check == Check.EXPIRED) throw CommerceService.bad("Mã đã hết hiệu lực. Vui lòng xin mã mới.");
+        if (check == Check.WRONG) throw CommerceService.bad("Mã xác thực không đúng.");
+        String hash = encoder.encode(input.password());
+        String fullName = name, phoneNumber = phone, ip = RateLimit.ip(request);
+        tx.executeWithoutResult(s -> {
+            var rows = db.queryForList("select user_id from commerce.identity where email=? for update", address);
+            if (!rows.isEmpty()) {
+                db.update("update public.k_users set hash_password=? where u_id=?", hash, rows.get(0).get("user_id"));
+                marketing(address, input.marketing());
+                outbox.enqueue("E04:" + address + ":" + UUID.randomUUID(), "E04", address, Map.of("at", Instant.now().toString()), 2, null, null);
+                return;
+            }
+            if (!db.queryForList("select 1 from public.k_users where lower(email)=? or lower(username)=?", address, address).isEmpty())
+                throw CommerceService.conflict("Email đã thuộc tài khoản kế toán. Dùng tài khoản hiện có.");
+            if (db.update("insert into portal_v2.provisioned_login(username) values(?) on conflict do nothing", address) == 0)
+                throw CommerceService.conflict("Tên đăng nhập đã tồn tại.");
+            // Legacy login requires an organization. Its private non-tax identifier cannot match a customer MST.
+            String holding = "TBUSR-" + UUID.randomUUID().toString().replace("-", "").substring(0, 24);
+            var org = db.queryForMap("insert into public.k_orgs(tax_code,k_name,email) values(?,?,?) returning id,u_id", holding, fullName, address);
+            var uid = db.queryForObject("""
+                insert into public.k_users(username,email,hash_password,password,fullname,org_id,org_u_id)
+                values(?,?,?,'',?,?,?) returning u_id
+                """, String.class, address, address, hash, fullName, org.get("id"), org.get("u_id"));
+            db.update("insert into commerce.identity(email,user_id,phone,terms_version,terms_at,terms_ip) values(?,?,?,?,now(),?)",
+                address, uid, phoneNumber, termsVersion, ip);
+            marketing(address, input.marketing());
+            var data = new HashMap<String, Object>();
+            if (input.plan() != null) data.put("plan", input.plan());
+            if (input.months() != null) data.put("months", input.months());
+            outbox.enqueue("E03:" + uid, "E03", address, data, 3, null, null);
+        });
+    }
+
     // Only an explicit opt-in changes the flag; a password reset never withdraws an earlier choice silently.
-    private void marketing(String address,Boolean optIn){
-        if(Boolean.TRUE.equals(optIn))
-            db.update("update commerce.identity set marketing=true,marketing_at=coalesce(marketing_at,now()) where email=?",address);
+    private void marketing(String address, Boolean optIn) {
+        if (Boolean.TRUE.equals(optIn))
+            db.update("update commerce.identity set marketing=true,marketing_at=coalesce(marketing_at,now()) where email=?", address);
     }
 }
