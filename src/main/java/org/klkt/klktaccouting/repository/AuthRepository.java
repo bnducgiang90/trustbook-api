@@ -36,4 +36,14 @@ public class AuthRepository {
         return null;
     }
 
+    // Same grant the portal checks for X-Portal-Unit: a unit the user may open besides the home unit.
+    public boolean hasUnitAccess(Object userId, String mst) throws Exception {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("mst", mst);
+        params.put("user_id", String.valueOf(userId));
+        List<Map<String, Object>> rs = dbExecutor.executeQuery(
+                "select 1 from portal_v2.unit_access where mst=? and user_id=?", params);
+        return rs != null && !rs.isEmpty();
+    }
+
 }

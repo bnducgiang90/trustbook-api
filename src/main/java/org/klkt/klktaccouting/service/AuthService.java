@@ -42,8 +42,12 @@ public class AuthService {
             if (userDB == null) {
                 throw new RuntimeException("User not found!!!");
             }
-            if (data.get("mst") != null && !data.get("mst").toString().trim().equals(userDB.get("tax_code"))) {
-                throw new AccessDeniedException("Mã số thuế đã chọn không khớp với đơn vị của tài khoản.");
+            // The login form names the unit to open. Besides the home unit, accept a unit granted through
+            // portal access (for example a buyer whose book was opened); the client then works in it via X-Portal-Unit.
+            String home = String.valueOf(userDB.get("tax_code"));
+            String unit = data.get("mst") == null ? home : data.get("mst").toString().trim();
+            if (!unit.equals(home) && !authRepository.hasUnitAccess(userDB.get("u_id"), unit)) {
+                throw new AccessDeniedException("Tài khoản chưa có quyền vào đơn vị có mã số thuế này.");
             }
             userDB.put("financialYear", data.get("financialYear"));
             SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -61,7 +65,8 @@ public class AuthService {
                             "uId", userDB.get("u_id"),
                             "orgId", userDB.get("org_u_id"),
                             "email", userDB.get("email"),
-                            "taxCode", userDB.get("tax_code")
+                            "taxCode", userDB.get("tax_code"),
+                            "unit", unit
                     )
             );
         } catch (BadCredentialsException e) {

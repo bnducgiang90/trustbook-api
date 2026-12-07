@@ -25,6 +25,7 @@ import static org.mockito.Mockito.*;
 class LoginContextTests {
     private final JwtUtils jwt = new JwtUtils();
     private AuthService service;
+    private AuthRepository repo;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -35,7 +36,7 @@ class LoginContextTests {
         var principal = new User("tester", "fixture", List.of());
         when(manager.authenticate(any())).thenReturn(
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));
-        var repo = mock(AuthRepository.class);
+        repo = mock(AuthRepository.class);
         when(repo.getUserByUsername(Map.of("username", "tester"))).thenAnswer(call -> new HashMap<>(
                 Map.of("username", "tester", "hash_password", "fixture", "u_id", "u1",
                         "org_u_id", "org1", "email", "test@example.invalid", "tax_code", "MST01")));
@@ -63,5 +64,18 @@ class LoginContextTests {
                 "username", "tester", "password", "fixture", "mst", "MST02")));
         var session = service.login(Map.of("username", "tester", "password", "fixture"));
         assertEquals("MST01", jwt.extractUserDetails((String) session.get("accessToken")).get("tax_code"));
+    }
+
+    @Test
+    void opensGrantedUnitButKeepsHomeIdentity() throws Exception {
+        when(repo.hasUnitAccess("u1", "1111111111-111")).thenReturn(true);
+        var session = service.login(Map.of("username", "tester", "password", "fixture",
+                "financialYear", 2026, "mst", " 1111111111-111 "));
+        assertEquals("MST01", jwt.extractUserDetails((String) session.get("accessToken")).get("tax_code"));
+        @SuppressWarnings("unchecked") var user = (Map<String, Object>) session.get("user");
+        assertEquals("1111111111-111", user.get("unit"));
+        assertEquals("MST01", user.get("taxCode"));
+        assertThrows(AccessDeniedException.class, () -> service.login(Map.of(
+                "username", "tester", "password", "fixture", "mst", "2222222222")));
     }
 }
