@@ -127,6 +127,9 @@ public class JwtUtils {
         if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
             return bearerToken.substring(7);
         }
+        if ("1".equals(request.getHeader("X-TrustBook-Session")) && request.getCookies()!=null) {
+            for(var cookie:request.getCookies()) if("TrustBookSession".equals(cookie.getName())) return cookie.getValue();
+        }
         return null;
     }
 

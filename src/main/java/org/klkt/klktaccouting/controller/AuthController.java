@@ -30,10 +30,24 @@ public class AuthController {
     private final CateService cateService;
     private final PortalUserService users;
 
+    private String sessionCookie(HttpServletRequest req,String token,boolean clear) {
+        var cookie=org.springframework.http.ResponseCookie.from("TrustBookSession",token)
+            .httpOnly(true).secure(req.isSecure() || !java.util.Set.of("127.0.0.1","localhost","::1").contains(req.getServerName()))
+            .sameSite("Strict").path("/api");
+        if(clear) cookie.maxAge(0);
+        return cookie.build().toString();
+    }
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, Object> request) {
+    public ResponseEntity<Map<String, Object>> login(HttpServletRequest http,@RequestBody Map<String, Object> request) {
         try {
             Map<String, Object> rs = authService.login(request);
+            if ("1".equals(http.getHeader("X-TrustBook-Session"))) {
+                var identity=(Map<?,?>)rs.get("user");
+                if(request.get("expectedOwner")!=null && !request.get("expectedOwner").toString().equals(identity.get("uId").toString()))
+                    throw new AccessDeniedException("Tài khoản khác người lập nháp.");
+                return ResponseEntity.ok().header("Set-Cookie",sessionCookie(http,rs.get("accessToken").toString(),false))
+                    .header("Cache-Control","no-store").body(Map.of("user",identity,"expiresIn",rs.get("expiresIn")));
+            }
             return ResponseEntity.ok(rs);
         }
         catch (AccessDeniedException e) {
@@ -101,9 +115,11 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Map<String, Object>> logout(@RequestBody Map<String, Object> request) {
+    public ResponseEntity<Map<String, Object>> logout(HttpServletRequest http,@RequestBody Map<String, Object> request) {
         try {
             Map<String, Object> rs = authService.logout(request);
+            if ("1".equals(http.getHeader("X-TrustBook-Session")))
+                return ResponseEntity.ok().header("Set-Cookie",sessionCookie(http,"",true)).body(rs);
             return ResponseEntity.ok(rs);
         }
         catch (Exception e) {

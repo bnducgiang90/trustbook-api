@@ -68,7 +68,10 @@ public class SecurityConfig {
                         auth.requestMatchers(HttpMethod.GET, webAssets).permitAll()
                                 .requestMatchers(HttpMethod.HEAD, webAssets).permitAll()
                                 .requestMatchers(
-                                        "/api/auth/login", "/api/auth/years", "/api/auth/logout", "/api/auth/refresh-token", "/api/integrations/invoices",
+                                        "/api/commerce/invoice-feed", "/api/commerce/invoice-feed/*", "/api/commerce/consultation",
+                                        "/api/commerce/book-reviews/*",
+                                        "/api/commerce/registration", "/api/commerce/registration/code", "/api/commerce/registration/confirm",
+                                        "/api/commerce/catalog", "/api/commerce/settlements", "/api/auth/login", "/api/auth/years", "/api/auth/logout", "/api/auth/refresh-token", "/api/integrations/invoices",
                                         "/swagger-ui/**",
                                         "/swagger-ui**",
                                         "/api/swagger-ui**",

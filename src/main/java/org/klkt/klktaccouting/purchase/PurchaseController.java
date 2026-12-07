@@ -56,6 +56,14 @@ public class PurchaseController {
         return Map.of("id", id, "version", version);
     }
 
+    public record Payment(UUID id,LocalDate date,long amount,String bank) {}
+    @PostMapping("/{mst}/{period}/{id}/payments")
+    public Object pay(@RequestAttribute("user") Map<String,Object> user,@PathVariable String mst,
+                      @PathVariable YearMonth period,@PathVariable UUID id,@RequestBody Payment payment) throws SQLException {
+        require(payment.id()!=null && payment.date()!=null && payment.amount()>0 && text(payment.bank(),10),"Kiểm tra thông tin thanh toán.");
+        return repository.pay(uid(user),mst,period,id,payment);
+    }
+
     private static String uid(Map<String,Object> user) {
         if (user.get("uid")==null) throw new IllegalArgumentException("Phiên đăng nhập thiếu định danh người dùng.");
         return user.get("uid").toString();

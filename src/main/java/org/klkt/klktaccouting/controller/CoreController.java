@@ -22,6 +22,7 @@ public class CoreController {
     private static final Logger LOGGER = LoggerFactory.getLogger(AuthController.class);
 
     private final CoreService coreService;
+    private final org.klkt.klktaccouting.portal.VoucherReview vouchers;
 
     @PostMapping("/get-list-data")
     public ResponseEntity<?> get_list_data_by_user(HttpServletRequest request, @RequestBody Map<String, Object> data) {
@@ -41,24 +42,17 @@ public class CoreController {
     }
 
     @PostMapping("/upsert-tax-doc")
-    public ResponseEntity<?> upsert_tax_doc(HttpServletRequest request, @RequestBody Map<String, Object> data) {
-        try {
-            Map<String, Object> user_info = (Map<String, Object>)request.getAttribute("user");
-            data.put("user", user_info);
-            LOGGER.info("data: {}", data);
-            Map<String, Object> rs = this.coreService.upsert_tax_doc(data);
-            Map<String, Object> response = new HashMap<>();
-            response.put("errorCode", "000");
-            response.put("errorMessage", "");
-            response.put("data", rs.get("hdr_id"));
-            return ResponseEntity.ok(response);
-        } catch (ServiceException e) {
-            LOGGER.error("Controller error: upsert_tax_doc failed", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
-        } catch (Exception e) {
-            LOGGER.error("Unexpected error: upsert_tax_doc failed", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("System busy, please try again!!!, Internal server error");
-        }
+    public ResponseEntity<?> upsert_tax_doc(@RequestAttribute("user") Map<String,Object> user,
+                                            @RequestBody com.fasterxml.jackson.databind.node.ObjectNode data) {
+        if(vouchers.usesReview(user)) return ResponseEntity.ok(vouchers.legacy(user,data));
+        Map<String,Object> legacy=new com.fasterxml.jackson.databind.ObjectMapper().convertValue(data,new com.fasterxml.jackson.core.type.TypeReference<>(){});
+        legacy.remove("requestId");
+        legacy.put("user",user);
+        var result=coreService.upsert_tax_doc(legacy);
+        var response=new HashMap<String,Object>();
+        response.put("errorCode","000");
+        response.put("data",result);
+        return ResponseEntity.ok(response);
     }
 
 }

@@ -20,10 +20,11 @@ public class PortalUnits {
         values.put("uid",user.get("uid")); values.put("home",user.getOrDefault("home_mst",user.get("tax_code")));
         return database.executeQuery("""
                 select k.tax_code as mst,k.k_name as name,coalesce(a.role,'accountant') as role,coalesce(a.may_create_unit,false) as create_unit,
-                  (select string_agg(y.namtc::text,',' order by y.namtc desc) from public.tbldmnamtaichinh y where y.mst=k.tax_code) as years, p.mode
-                from public.k_orgs k left join portal_v2.unit_profile p on p.mst=k.tax_code
+                  (select string_agg(y.namtc::text,',' order by y.namtc desc) from public.tbldmnamtaichinh y where y.mst=k.tax_code) as years, coalesce(c.mode,p.mode) mode
+                from public.k_orgs k left join portal_v2.unit_profile p on p.mst=k.tax_code left join commerce.unit c on c.mst=k.tax_code
                 left join portal_v2.unit_access a on a.mst=k.tax_code and a.user_id=?
-                where k.tax_code=? or a.user_id is not null order by k.k_name,k.tax_code
+                where (k.tax_code=? or a.user_id is not null) and k.tax_code not like 'TBUSR-%'
+                order by k.k_name,k.tax_code
                 """,values);
     }
 
@@ -78,6 +79,7 @@ public class PortalUnits {
                 with s(mst,uid,mode) as (values(?::text,?::text,?::text))
                 insert into portal_v2.unit_profile(mst,mode)
                 select s.mst,s.mode from s join portal_v2.unit_access a on a.mst=s.mst and a.user_id=s.uid and a.role='manager'
+                where not exists(select from commerce.unit c where c.mst=s.mst and c.mode<>s.mode)
                 on conflict(mst) do update set mode=excluded.mode
                 """,p);
         if(updated==0) throw new ResponseStatusException(HttpStatus.FORBIDDEN);

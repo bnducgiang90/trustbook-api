@@ -68,7 +68,7 @@ enum PortalView {
             """, "date desc,code"),
     LEDGER("""
             select ngay_ct::date::text date, stt_gs::text book_number, sohieutk account, sohieutk_doiung opposite, doituong object, noi_dung description, so_tien_no::text debit, so_tien_co::text credit, hdr_id::text document_id
-             from public.tblgiaodich_taikhoan t, scope s where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1 and (s.ref='' or sohieutk=s.ref)
+             from public.tblgiaodich_taikhoan t, scope s where t.mst=s.mst and ngay_ct >= s.start_date and ngay_ct < s.end_date + 1 and (s.ref='' or sohieutk=s.ref or (right(s.ref,1)='*' and starts_with(sohieutk,left(s.ref,-1))))
             """, "date,book_number"),
     BALANCE("""
             select sohieutk account, sum(so_tien_no)::text debit, sum(so_tien_co)::text credit,
@@ -114,6 +114,19 @@ enum PortalView {
               and left(sohieutk,3) in ('111','112') and coalesce(left(sohieutk_doiung,3),'') not in ('111','112')
             group by left(sohieutk_doiung,3)
             """, "opposite"),
+    OPENINGCHECK("""
+            with accounts as (
+              select sohieutk code,nullif(btrim(sohieutk_cha),'') parent,ten_tk name,
+                coalesce(du_no_dau_ky,0)-coalesce(du_co_dau_ky,0) opening
+              from public.tbldmtaikhoan t,scope s where t.mst=s.mst
+            ), children as (select parent,sum(opening) amount from accounts where parent is not null group by parent),
+            lines as (select a.code account,a.name,a.opening,c.amount as detail,a.opening-c.amount as difference
+              from accounts a join children c on c.parent=a.code where a.opening<>c.amount
+              union all select 'Σ','Tổng Nợ trừ Có các tài khoản chi tiết',sum(a.opening),0,sum(a.opening)
+              from accounts a where not exists(select from children c where c.parent=a.code) having sum(a.opening)<>0
+              union all select a.code,'Tài khoản thiếu tên',a.opening,null,null from accounts a where nullif(btrim(a.name),'') is null)
+            select account,name,opening::text,detail::text,difference::text from lines
+            ""","account"),
     TRIAL("""
             with anchor as (
               select case when count(distinct ngay_nhap_so_du::date)=1 then min(ngay_nhap_so_du)::date end as opening_date
@@ -146,7 +159,11 @@ enum PortalView {
             ""","account,object"),
     INBOX("""
             select case when i.seller=s.mst then 'Bán ra' else 'Mua vào' end kind, invoice_date::text date,number code,series,partner,
-              seller,buyer,form,currency,net::text,tax::text,gross::text,imported_at::date::text imported
+              seller,buyer,form,currency,net::text,tax::text,gross::text,imported_at::date::text imported,lines::text invoice_lines,
+              case when net is null or tax is null then 'Thiếu tiền hàng hoặc tiền thuế'
+                   when net+tax<>gross then 'Chênh lệch tiền hàng + thuế so với tổng'
+                   when jsonb_array_length(lines)=0 then 'Thiếu chi tiết hàng hóa'
+                   else 'Khớp tổng tiền' end check_result
             from portal_v2.invoice_inbox i,scope s where i.mst=s.mst and invoice_date >= s.start_date and invoice_date < s.end_date + 1
             ""","date desc,series,code"),
     UNLISTED(INBOX.query + """

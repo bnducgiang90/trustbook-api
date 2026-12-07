@@ -43,7 +43,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     // Danh sách các endpoint công khai (không cần token)
     private static final List<String> PUBLIC_ENDPOINTS = List.of(
-            "/api/auth/login", "/api/auth/years", "/api/auth/logout", "/api/auth/refresh-token", "/api/integrations/invoices",
+            "/api/commerce/invoice-feed", "/api/commerce/invoice-feed/*", "/api/commerce/consultation",
+            "/api/commerce/book-reviews/*",
+            "/api/commerce/registration", "/api/commerce/registration/code", "/api/commerce/registration/confirm",
+            "/api/commerce/catalog", "/api/commerce/settlements", "/api/auth/login", "/api/auth/years", "/api/auth/logout", "/api/auth/refresh-token", "/api/integrations/invoices",
             "/swagger-ui/**",
             "/swagger-ui**",
             "/api/swagger-ui**",
@@ -103,6 +106,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
             // Sau khi validate token:
             Map<String, Object> userInfo = jwtUtils.extractUserDetails(token);
+            if (String.valueOf(userInfo.get("tax_code")).startsWith("TBUSR-")
+                    && !requestURI.startsWith("/api/commerce/")
+                    && !requestURI.equals("/api/purchases") && !requestURI.startsWith("/api/purchases/")
+                    && !requestURI.equals("/api/portal/access/units")
+                    && !(request.getHeader("X-Portal-Unit") != null && requestURI.startsWith("/api/portal/"))) {
+                sendErrorResponse(response, HttpStatus.FORBIDDEN.value(), "Select an assigned accounting unit");
+                return;
+            }
             // Lưu claims vào request attribute để sử dụng ở các lớp sau
             request.setAttribute("user", userInfo);
 
