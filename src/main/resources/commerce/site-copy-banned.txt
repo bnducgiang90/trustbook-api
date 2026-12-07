@@ -1,0 +1,15 @@
+# Từ và cụm từ không dùng trên trang công khai (UI spec mục 11.2). Mỗi dòng một cụm, không phân biệt hoa thường.
+# PO và BA bổ sung trực tiếp vào tệp này.
+toàn diện
+tối ưu
+liền mạch
+mạnh mẽ
+vượt trội
+nâng tầm
+hành trình
+trải nghiệm
+giải phóng
+đột phá
+dễ dàng hơn bao giờ hết
+không chỉ
+bạn đã sẵn sàng

@@ -28,7 +28,10 @@ CREATE TABLE IF NOT EXISTS commerce_archive.receipt_case AS SELECT * FROM commer
 INSERT INTO commerce_archive.receipt_case SELECT * FROM commerce.receipt_case;
 CREATE TABLE IF NOT EXISTS commerce_archive.quote AS SELECT * FROM commerce.quote WITH NO DATA;
 INSERT INTO commerce_archive.quote SELECT * FROM commerce.quote;
+CREATE TABLE IF NOT EXISTS commerce_archive.plan_copy AS SELECT * FROM commerce.plan_copy WITH NO DATA;
+INSERT INTO commerce_archive.plan_copy SELECT * FROM commerce.plan_copy;
 
+DROP TABLE IF EXISTS commerce.plan_copy;
 ALTER TABLE commerce.unit_request DROP COLUMN IF EXISTS created_at;
 DROP TABLE IF EXISTS commerce.receipt_case;
 ALTER TABLE commerce.unit DROP COLUMN IF EXISTS read_only;
