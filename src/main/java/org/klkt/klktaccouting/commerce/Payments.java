@@ -67,7 +67,7 @@ public class Payments {
                         @RequestParam(defaultValue = "confirm") String kind) {
         var space = commerce.space(wid, OpsAccess.uid(user), false);
         var o = order(wid, id, false);
-        if (!Set.of("confirm", "receipt").contains(kind)) throw CommerceService.bad("Chọn loại chứng từ in.");
+        if (!Set.of("confirm", "receipt", "contract").contains(kind)) throw CommerceService.bad("Chọn loại chứng từ in.");
         if ("receipt".equals(kind) && !"paid".equals(o.get("state")))
             throw CommerceService.conflict("Biên nhận chỉ có sau khi đơn đã thanh toán đủ.");
         var order = new LinkedHashMap<String, Object>();
@@ -75,6 +75,13 @@ public class Payments {
             "state", "accepted_at", "expires", "paid_at", "period_start", "period_end", "units", "seats", "terms_version", "buyer_kind",
             "buyer_name", "buyer_tax", "address", "email", "phone", "bank_name", "bank_account", "beneficiary", "kind"))
             order.put(key, o.get(key));
+        // The accepted contract: the text and version the buyer agreed to when ordering, kept on the order (G07).
+        if ("contract".equals(kind)) {
+            order.put("terms", o.get("terms"));
+            var by = db.queryForList("select coalesce(nullif(fullname,''),email) as name,email from public.k_users where u_id=?", o.get("created_by"));
+            order.put("accepted_by", by.isEmpty() ? null : by.get(0).get("name"));
+            order.put("accepted_email", by.isEmpty() ? null : by.get(0).get("email"));
+        }
         var out = new LinkedHashMap<String, Object>();
         out.put("kind", kind);
         out.put("workspace", space.get("name"));
