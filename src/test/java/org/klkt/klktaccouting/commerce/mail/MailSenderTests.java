@@ -21,4 +21,13 @@ class MailSenderTests {
         assertEquals(451, MailSender.smtpCode(failed));
         assertFalse(MailSender.addressRejected(failed));
     }
+
+    @Test void allowListKeepsSyntheticAddressesLocal() {
+        var rules = MailSender.rules(" Owner@Gmail.com, @congty.vn ,");
+        assertTrue(MailSender.allowed("owner@gmail.com", rules));
+        assertTrue(MailSender.allowed("ke.toan@congty.vn", rules));
+        assertFalse(MailSender.allowed("client-a@example.test", rules));
+        assertFalse(MailSender.allowed("other@gmail.com", rules));
+        assertTrue(MailSender.allowed("anyone@example.test", MailSender.rules("")));
+    }
 }

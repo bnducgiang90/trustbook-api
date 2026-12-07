@@ -69,6 +69,7 @@ trustbook:
     reply-to: ${TRUSTBOOK_MAIL_REPLY_TO:}
     ops: ${TRUSTBOOK_OPS_MAIL:}
     daily-limit: ${TRUSTBOOK_MAIL_DAILY_LIMIT:500}
+    allow: ${TRUSTBOOK_MAIL_ALLOW:}
   company:
     name: ${TRUSTBOOK_COMPANY_NAME:}
     tax-code: ${TRUSTBOOK_COMPANY_TAX:}

@@ -43,6 +43,7 @@ public class MailSender {
     private final TransactionTemplate tx;
     private final String from, fromName, replyTo;
     private final int dailyLimit;
+    private final List<String> allow;
     private final byte[] logo;
     private volatile Instant lastCleanup = Instant.EPOCH;
 
@@ -51,7 +52,8 @@ public class MailSender {
                       @Value("${TRUSTBOOK_MAIL_FROM}") String from,
                       @Value("${trustbook.mail.from-name:TrustBook Cloud}") String fromName,
                       @Value("${trustbook.mail.reply-to:}") String replyTo,
-                      @Value("${trustbook.mail.daily-limit:500}") int dailyLimit) {
+                      @Value("${trustbook.mail.daily-limit:500}") int dailyLimit,
+                      @Value("${trustbook.mail.allow:}") String allow) {
         db = new JdbcTemplate(source);
         this.mail = mail;
         this.templates = templates;
@@ -62,6 +64,7 @@ public class MailSender {
         this.fromName = fromName;
         this.replyTo = replyTo;
         this.dailyLimit = Math.max(1, dailyLimit);
+        this.allow = rules(allow);
         try (var in = getClass().getResourceAsStream("/mail/logo.png")) {
             logo = in == null ? null : in.readAllBytes();
         } catch (IOException e) {
@@ -122,6 +125,10 @@ public class MailSender {
     private void deliverOne(Map<String, Object> row) {
         long id = ((Number) row.get("id")).longValue();
         String template = (String) row.get("template"), recipient = (String) row.get("recipient");
+        if (!allowed(recipient, allow)) {
+            db.update("update commerce.mail_outbox set state='skipped',last_error='not in trustbook.mail.allow',data=data-'code' where id=?", id);
+            return;
+        }
         if (!db.queryForList("select 1 from commerce.mail_bounce where email=?", recipient).isEmpty()) {
             db.update("update commerce.mail_outbox set state='skipped',last_error='bounced earlier' where id=?", id);
             return;
@@ -178,6 +185,21 @@ public class MailSender {
               state=case when created_at<now()-interval '24 hours' then 'failed' else 'queued' end
             where id=?
             """, summary, minutes, id);
+    }
+
+    /** Comma separated addresses or @domains; empty means every recipient. */
+    static List<String> rules(String value) {
+        if (value == null || value.isBlank()) return List.of();
+        return Arrays.stream(value.split(",")).map(r -> r.strip().toLowerCase(Locale.ROOT)).filter(r -> !r.isEmpty()).toList();
+    }
+    /**
+     * A test server connected to a real mailbox (Gmail on UAT) sends only to the listed people, so synthetic
+     * addresses of the test scenarios never leave the machine. Production leaves the list empty.
+     */
+    static boolean allowed(String recipient, List<String> rules) {
+        if (rules.isEmpty()) return true;
+        String r = recipient.toLowerCase(Locale.ROOT);
+        return rules.stream().anyMatch(rule -> rule.startsWith("@") ? r.endsWith(rule) : r.equals(rule));
     }
 
     /** Walks the cause chain, including nested SendFailedException, for an SMTP return code. */

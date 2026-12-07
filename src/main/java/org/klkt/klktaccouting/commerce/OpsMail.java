@@ -78,18 +78,28 @@ public class OpsMail {
         return out;
     }
 
+    /**
+     * Test mail to the operator's own address, or to the address typed in the console (M8: a real Gmail or Outlook
+     * inbox). With "all" every template is queued. The allow list of the sender still applies.
+     */
     @Transactional
     @PostMapping("/test")
     public Object test(@RequestAttribute("user") Map<String, Object> user, @RequestBody Map<String, Object> in) {
         String uid = operator(user);
-        String code = template(in);
-        var rows = db.queryForList("select email from public.k_users where u_id=? and coalesce(email,'')<>''", uid);
-        if (rows.isEmpty()) throw CommerceService.bad("Tài khoản vận hành chưa có email.");
-        String email = rows.get(0).get("email").toString();
+        boolean all = in != null && Boolean.TRUE.equals(in.get("all"));
+        List<String> codes = all ? MailTemplates.CATALOG.stream().map(MailTemplates.Info::code).toList() : List.of(template(in));
+        String typed = in == null ? "" : Objects.toString(in.get("to"), "").strip();
+        String email;
+        if (!typed.isEmpty()) email = Registration.email(typed);
+        else {
+            var rows = db.queryForList("select email from public.k_users where u_id=? and coalesce(email,'')<>''", uid);
+            if (rows.isEmpty()) throw CommerceService.bad("Tài khoản vận hành chưa có email. Nhập địa chỉ nhận thư thử.");
+            email = rows.get(0).get("email").toString();
+        }
         // The sample model is rebuilt at send time from the template code only.
-        outbox.enqueue("test-" + UUID.randomUUID(), code, email, Map.of("sample", true), 2, null, null);
-        ops.log(uid, "mail.test", code, write(Map.of("to", email)));
-        return Map.of("to", email, "state", "queued");
+        for (String code : codes) outbox.enqueue("test-" + UUID.randomUUID(), code, email, Map.of("sample", true), 2, null, null);
+        ops.log(uid, "mail.test", all ? "all" : codes.get(0), write(Map.of("to", email, "count", codes.size())));
+        return Map.of("to", email, "state", "queued", "count", codes.size());
     }
 
     @GetMapping("/status")
