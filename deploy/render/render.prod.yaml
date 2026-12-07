@@ -1,0 +1,81 @@
+# Production template (BA spec G22). Render reads only render.yaml at the repo root:
+# copy this service block into it, or create a separate Blueprint, after the checklist in docs/deploy-checklist.md is done.
+# Every secret is sync: false, so it is typed once in the Render Dashboard and never stored in Git.
+services:
+  - type: web
+    name: trustbook-cloud
+    runtime: docker
+    plan: starter            # Free instances sleep; production needs an always-on plan.
+    region: singapore
+    dockerfilePath: ./deploy/render/Dockerfile
+    healthCheckPath: /index.html
+    autoDeploy: false        # Deploy by hand after migrations and grants are applied.
+    envVars:
+      - key: TRUSTBOOK_ENV
+        value: prod
+      # Public https address, for example https://app.example.vn. Used in mail links and CORS.
+      - key: TRUSTBOOK_PUBLIC_URL
+        sync: false
+      # Database. The names keep the UAT_ prefix that start.sh reads.
+      - key: UAT_DB_HOST
+        sync: false
+      - key: UAT_DB_PORT
+        sync: false
+      - key: UAT_DB_NAME
+        sync: false
+      - key: UAT_DB_CA_PEM
+        sync: false
+      - key: KLKT_V2_DB_USER
+        sync: false
+      - key: KLKT_V2_DB_PASSWORD
+        sync: false
+      - key: KLKT_V2_JWT_SECRET
+        sync: false
+      # Keys shared with the bank reconciler, the book-review tool and the e-invoice provider. 32+ characters each.
+      - key: TRUSTBOOK_SETTLEMENT_KEY
+        sync: false
+      - key: TRUSTBOOK_ENROLLMENT_KEY
+        sync: false
+      - key: TRUSTBOOK_INVOICE_KEY
+        sync: false
+      # Tax code lookup and payment gateway adapter.
+      - key: TRUSTBOOK_ADAPTER_URL
+        sync: false
+      - key: TRUSTBOOK_ADAPTER_TOKEN
+        sync: false
+      - key: TRUSTBOOK_GATEWAY_HOST
+        sync: false
+      # Mail.
+      - key: SPRING_MAIL_HOST
+        sync: false
+      - key: SPRING_MAIL_PORT
+        value: "587"
+      - key: SPRING_MAIL_USERNAME
+        sync: false
+      - key: SPRING_MAIL_PASSWORD
+        sync: false
+      - key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH
+        value: "true"
+      - key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE
+        value: "true"
+      - key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED
+        value: "true"
+      - key: TRUSTBOOK_MAIL_FROM
+        sync: false
+      # Policy and operations targets. Change only with a PO decision.
+      - key: TRUSTBOOK_EXPORT_DAYS
+        value: "30"
+      - key: TRUSTBOOK_SLA_RECONCILE_MIN
+        value: "240"
+      - key: TRUSTBOOK_SLA_ACTIVATION_MIN
+        value: "15"
+      - key: TRUSTBOOK_SLA_INVOICE_MIN
+        value: "1440"
+      - key: TRUSTBOOK_SLA_REQUEST_MIN
+        value: "480"
+      - key: TRUSTBOOK_SLA_BOOK_MIN
+        value: "1440"
+      - key: SPRINGDOC_API_DOCS_ENABLED
+        value: "false"
+      - key: SPRINGDOC_SWAGGER_UI_ENABLED
+        value: "false"

@@ -29,7 +29,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtUtils jwtUtils;
     private final UserDetailsService userDetailsService;
 
-    public static final List<String> WEB_ASSETS = List.of("/", "/index.html", "/favicon.ico", "/static/**");
+    public static final List<String> WEB_ASSETS = List.of("/", "/index.html", "/favicon.ico", "/static/**", "/brand/**");
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
 
     @Override
