@@ -23,7 +23,8 @@ enum PortalView {
             select case when c.id is null then 'Nhà cung cấp' when v.id is null then 'Khách hàng' else 'Khách hàng / Nhà cung cấp' end kind,
               coalesce(c.mst_kh_ncc,v.mst_kh_ncc) code,coalesce(c.ten_congty,v.ten_congty) name,
               v.ten_congty supplier_name,coalesce(c.dia_chi,v.dia_chi) address,coalesce(c.dien_thoai,v.dien_thoai) phone,
-              c.du_no::text customer_debit,c.du_co::text customer_credit,v.du_no::text supplier_debit,v.du_co::text supplier_credit
+              c.du_no::text customer_debit,c.du_co::text customer_credit,v.du_no::text supplier_debit,v.du_co::text supplier_credit,
+              coalesce(nullif(trim(c.tai_khoan),''),v.tai_khoan) bank_account,coalesce(nullif(trim(c.ngan_hang),''),v.ngan_hang) bank
             from customers c full join suppliers v on c.mst_kh_ncc=v.mst_kh_ncc and nullif(trim(c.mst_kh_ncc),'') is not null
               and c.copies=1 and v.copies=1
             """, "code"),
