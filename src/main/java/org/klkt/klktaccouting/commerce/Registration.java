@@ -36,7 +36,7 @@ public class Registration {
     private final PasswordEncoder encoder;
 
     public Registration(DataSource source, PlatformTransactionManager transactions, MailOutbox outbox, RateLimit limits, PasswordEncoder encoder,
-                        @Value("${TRUSTBOOK_MAIL_FROM:}") String from, @Value("${app.jwt.secret}") String pepper,
+                        @Value("${trustbook.mail.from:}") String from, @Value("${app.jwt.secret}") String pepper,
                         @Value("${trustbook.terms-version:2026-12-07}") String termsVersion,
                         @Value("${trustbook.code-ip-limit:20}") int ipLimit,
                         @Value("${trustbook.code-global-limit:200}") int globalLimit,

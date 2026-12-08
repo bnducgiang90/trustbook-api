@@ -5,7 +5,17 @@ spring:
     import: optional:file:./application-local.properties
   application:
     name: klktaccouting-v2
+  # SMTP gửi thư (mã xác thực, đơn hàng, thanh toán).
+  # Không ghi mật khẩu vào file này vì file được đẩy lên GitHub. Điền giá trị thật vào
+  # application-local.properties (đã gitignore, cùng thư mục chạy ứng dụng) hoặc biến môi trường trên Render.
+  # Gmail: host smtp.gmail.com, port 587, username là địa chỉ Gmail, password là mật khẩu ứng dụng 16 ký tự,
+  # TRUSTBOOK_SMTP_AUTH=true, TRUSTBOOK_SMTP_STARTTLS=true, TRUSTBOOK_MAIL_FROM trùng username.
+  # Để trống SPRING_MAIL_HOST hoặc TRUSTBOOK_MAIL_FROM thì thư nằm chờ trong hàng đợi và màn đăng ký tạm khóa.
   mail:
+    host: ${SPRING_MAIL_HOST:}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
     properties:
       "[mail.smtp.auth]": ${TRUSTBOOK_SMTP_AUTH:false}
       "[mail.smtp.starttls.enable]": ${TRUSTBOOK_SMTP_STARTTLS:false}
@@ -62,6 +72,11 @@ app:
     refresh-token:
       expiration:
         ms: 720000000
+management:
+  health:
+    mail:
+      # Lỗi gửi thư đã ghi trong commerce.mail_outbox; không để SMTP trống làm health DOWN.
+      enabled: false
 trustbook:
   # The mail queue sends when SMTP is configured (SPRING_MAIL_HOST and TRUSTBOOK_MAIL_FROM). Set false only to stop it.
   service-mail: ${TRUSTBOOK_SERVICE_MAIL:true}
@@ -71,6 +86,8 @@ trustbook:
   code-global-limit: ${TRUSTBOOK_CODE_GLOBAL_LIMIT:200}
   order-hours: ${TRUSTBOOK_ORDER_HOURS:72}
   mail:
+    # Địa chỉ người gửi, phải là tài khoản SMTP hoặc alias đã xác minh.
+    from: ${TRUSTBOOK_MAIL_FROM:}
     from-name: ${TRUSTBOOK_MAIL_FROM_NAME:TrustBook Cloud}
     reply-to: ${TRUSTBOOK_MAIL_REPLY_TO:}
     ops: ${TRUSTBOOK_OPS_MAIL:}

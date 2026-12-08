@@ -50,14 +50,16 @@ public class MailSender {
 
     public MailSender(DataSource source, ObjectProvider<JavaMailSender> mail, MailTemplates templates, MailModels models, ObjectMapper json,
                       PlatformTransactionManager transactions,
-                      @Value("${TRUSTBOOK_MAIL_FROM:}") String from,
+                      @Value("${trustbook.mail.from:}") String from,
                       @Value("${trustbook.mail.from-name:TrustBook Cloud}") String fromName,
                       @Value("${trustbook.mail.reply-to:}") String replyTo,
                       @Value("${trustbook.mail.daily-limit:500}") int dailyLimit,
-                      @Value("${trustbook.mail.allow:}") String allow) {
+                      @Value("${trustbook.mail.allow:}") String allow,
+                      @Value("${spring.mail.host:}") String smtpHost) {
         db = new JdbcTemplate(source);
         // Without SPRING_MAIL_HOST Spring creates no JavaMailSender; the queue then waits instead of failing the start.
-        this.mail = mail.getIfAvailable();
+        // application.yaml keeps an empty spring.mail.host as a place to fill in, and Spring still builds a sender for it.
+        this.mail = smtpHost == null || smtpHost.isBlank() ? null : mail.getIfAvailable();
         this.templates = templates;
         this.models = models;
         this.json = json;
