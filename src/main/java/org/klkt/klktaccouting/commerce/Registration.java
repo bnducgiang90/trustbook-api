@@ -1,6 +1,7 @@
 package org.klkt.klktaccouting.commerce;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.klkt.klktaccouting.commerce.mail.BrevoMail;
 import org.klkt.klktaccouting.commerce.mail.MailOutbox;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -40,13 +41,14 @@ public class Registration {
                         @Value("${trustbook.terms-version:2026-12-07}") String termsVersion,
                         @Value("${trustbook.code-ip-limit:20}") int ipLimit,
                         @Value("${trustbook.code-global-limit:200}") int globalLimit,
-                        @Value("${spring.mail.host:}") String smtpHost) {
+                        @Value("${spring.mail.host:}") String smtpHost, BrevoMail brevo) {
         db = new JdbcTemplate(source);
         tx = new TransactionTemplate(transactions);
         this.outbox = outbox;
         this.limits = limits;
-        // Codes can only be delivered when both the sender and the SMTP host are configured.
-        this.from = smtpHost == null || smtpHost.isBlank() ? "" : from;
+        // Codes can only be delivered when the sender and the chosen transport (SMTP host or Brevo key) are configured.
+        boolean transport = brevo.enabled() ? brevo.ready() : smtpHost != null && !smtpHost.isBlank();
+        this.from = transport ? from : "";
         this.encoder = encoder;
         this.pepper = pepper;
         this.termsVersion = termsVersion;

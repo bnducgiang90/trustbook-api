@@ -37,6 +37,7 @@ public class MailSender {
     private static final Set<String> WITH_QR = Set.of("E05", "E06", "E09");
     private final JdbcTemplate db;
     private final JavaMailSender mail;
+    private final BrevoMail brevo;
     private final MailTemplates templates;
     private final MailModels models;
     private final ObjectMapper json;
@@ -55,11 +56,13 @@ public class MailSender {
                       @Value("${trustbook.mail.reply-to:}") String replyTo,
                       @Value("${trustbook.mail.daily-limit:500}") int dailyLimit,
                       @Value("${trustbook.mail.allow:}") String allow,
-                      @Value("${spring.mail.host:}") String smtpHost) {
+                      @Value("${spring.mail.host:}") String smtpHost,
+                      BrevoMail brevo) {
         db = new JdbcTemplate(source);
         // Without SPRING_MAIL_HOST Spring creates no JavaMailSender; the queue then waits instead of failing the start.
         // application.yaml keeps an empty spring.mail.host as a place to fill in, and Spring still builds a sender for it.
         this.mail = smtpHost == null || smtpHost.isBlank() ? null : mail.getIfAvailable();
+        this.brevo = brevo;
         this.templates = templates;
         this.models = models;
         this.json = json;
@@ -103,16 +106,17 @@ public class MailSender {
         return sent * 100 >= dailyLimit * 95L ? 3 : 32767;
     }
 
-    /** SMTP host and sender are both set; otherwise mail stays queued and is sent once they are. */
+    /** The sender and the chosen transport (SMTP host or Brevo key) are set; otherwise mail stays queued until they are. */
     boolean configured() {
-        return mail != null && from != null && !from.isBlank();
+        if (from == null || from.isBlank()) return false;
+        return brevo != null && brevo.enabled() ? brevo.ready() : mail != null;
     }
 
     void deliver(int minPriority, int maxPriority) {
         if (!configured()) {
             if (!warned) {
                 warned = true;
-                LOG.warn("Mail queue is waiting: SPRING_MAIL_HOST or TRUSTBOOK_MAIL_FROM is not set");
+                LOG.warn("Mail queue is waiting: TRUSTBOOK_MAIL_FROM or the transport (SPRING_MAIL_HOST, or TRUSTBOOK_BREVO_API_KEY with brevo) is not set");
             }
             return;
         }
@@ -167,10 +171,22 @@ public class MailSender {
         }
         try {
             byte[] qr = WITH_QR.contains(template) && model.get("qr") != null ? VietQr.png(model.get("qr").toString(), 440) : null;
-            MimeMessage message = compose(mail.createMimeMessage(), recipient, new InternetAddress(from, fromName, "UTF-8"), replyTo, rendered, logo, qr);
-            mail.send(message);
+            String messageId;
+            if (brevo != null && brevo.enabled()) {
+                messageId = brevo.send(recipient, from, fromName, replyTo, rendered, qr);
+            } else {
+                MimeMessage message = compose(mail.createMimeMessage(), recipient, new InternetAddress(from, fromName, "UTF-8"), replyTo, rendered, logo, qr);
+                mail.send(message);
+                messageId = message.getMessageID();
+            }
             db.update("update commerce.mail_outbox set state='sent',sent_at=now(),attempts=attempts+1,message_id=?,last_error=null,data=data-'code' where id=?",
-                message.getMessageID(), id);
+                messageId, id);
+        } catch (BrevoMail.Failure e) {
+            if (e.permanent()) {
+                db.update("update commerce.mail_outbox set state='failed',attempts=attempts+1,last_error=?,data=data-'code' where id=?", e.getMessage(), id);
+            } else {
+                retry(id, row, e.getMessage());
+            }
         } catch (MailException | jakarta.mail.MessagingException | java.io.UnsupportedEncodingException e) {
             failed(id, recipient, row, e);
         }
@@ -178,13 +194,20 @@ public class MailSender {
 
     private void failed(long id, String recipient, Map<String, Object> row, Exception error) {
         Integer code = smtpCode(error);
-        String summary = error.getClass().getSimpleName() + (code == null ? "" : " " + code);
+        String root = rootName(error);
+        String summary = error.getClass().getSimpleName() + (code == null ? "" : " " + code)
+            + (root.equals(error.getClass().getSimpleName()) ? "" : " (" + root + ")");
         if (code != null && (code == 550 || code == 551 || code == 553) && addressRejected(error)) {
             db.update("insert into commerce.mail_bounce(email,reason) values(?,?) on conflict(email) do update set reason=excluded.reason,at=now()",
                 recipient, summary);
             db.update("update commerce.mail_outbox set state='failed',attempts=attempts+1,last_error=?,data=data-'code' where id=?", summary, id);
             return;
         }
+        retry(id, row, summary);
+    }
+
+    /** Temporary failure: try again after 1, 5, 15 and then every 60 minutes, and give up 24 hours after queueing. */
+    private void retry(long id, Map<String, Object> row, String summary) {
         int attempts = ((Number) row.get("attempts")).intValue() + 1;
         int minutes = switch (attempts) { case 1 -> 1; case 2 -> 5; case 3 -> 15; default -> 60; };
         db.update("""
@@ -263,6 +286,19 @@ public class MailSender {
         if (t instanceof jakarta.mail.MessagingException m) next.add(m.getNextException());
         if (t instanceof org.springframework.mail.MailSendException s) next.addAll(s.getFailedMessages().values());
         for (Throwable n : next) if (n != null) queue.add(n);
+    }
+
+    /** Class name of the deepest cause, for example ConnectException when a host blocks the SMTP port. */
+    static String rootName(Throwable error) {
+        Throwable t = error;
+        var seen = new HashSet<Throwable>();
+        while (seen.add(t)) {
+            var queue = new ArrayDeque<Throwable>();
+            causes(t, queue);
+            if (queue.isEmpty()) break;
+            t = queue.poll();
+        }
+        return t.getClass().getSimpleName();
     }
 
     static boolean addressRejected(Throwable error) {

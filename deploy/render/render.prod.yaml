@@ -45,7 +45,11 @@ services:
         sync: false
       - key: TRUSTBOOK_GATEWAY_HOST
         sync: false
-      # Mail.
+      # Mail. smtp (default) uses SPRING_MAIL_*; brevo sends over HTTPS with TRUSTBOOK_BREVO_API_KEY when SMTP ports are blocked.
+      - key: TRUSTBOOK_MAIL_TRANSPORT
+        value: "smtp"
+      - key: TRUSTBOOK_BREVO_API_KEY
+        sync: false
       - key: SPRING_MAIL_HOST
         sync: false
       - key: SPRING_MAIL_PORT

@@ -11,6 +11,7 @@ spring:
   # Gmail: host smtp.gmail.com, port 587, username là địa chỉ Gmail, password là mật khẩu ứng dụng 16 ký tự,
   # TRUSTBOOK_SMTP_AUTH=true, TRUSTBOOK_SMTP_STARTTLS=true, TRUSTBOOK_MAIL_FROM trùng username.
   # Để trống SPRING_MAIL_HOST hoặc TRUSTBOOK_MAIL_FROM thì thư nằm chờ trong hàng đợi và màn đăng ký tạm khóa.
+  # Muốn gửi qua API Brevo thay cho SMTP: xem trustbook.mail.transport bên dưới.
   mail:
     host: ${SPRING_MAIL_HOST:}
     port: ${SPRING_MAIL_PORT:587}
@@ -86,7 +87,16 @@ trustbook:
   code-global-limit: ${TRUSTBOOK_CODE_GLOBAL_LIMIT:200}
   order-hours: ${TRUSTBOOK_ORDER_HOURS:72}
   mail:
-    # Địa chỉ người gửi, phải là tài khoản SMTP hoặc alias đã xác minh.
+    # Cách gửi thư: smtp (mặc định, dùng spring.mail ở trên, ví dụ Gmail) hoặc brevo (API HTTPS cổng 443,
+    # dùng khi máy chủ chặn cổng SMTP, ví dụ Render bản miễn phí). Với brevo, không cần SPRING_MAIL_*.
+    transport: ${TRUSTBOOK_MAIL_TRANSPORT:smtp}
+    brevo:
+      # Khóa API của Brevo (SMTP & API > API Keys). Điền qua biến môi trường, không ghi vào file này.
+      api-key: ${TRUSTBOOK_BREVO_API_KEY:}
+      url: ${TRUSTBOOK_BREVO_URL:https://api.brevo.com/v3/smtp/email}
+    # Ảnh logo trong thư khi gửi qua brevo. Để trống thì dùng <địa chỉ web>/brand/mail-logo.png.
+    logo-url: ${TRUSTBOOK_MAIL_LOGO_URL:}
+    # Địa chỉ người gửi. Với smtp phải là tài khoản SMTP hoặc alias đã xác minh; với brevo phải là sender đã xác minh trong Brevo.
     from: ${TRUSTBOOK_MAIL_FROM:}
     from-name: ${TRUSTBOOK_MAIL_FROM_NAME:TrustBook Cloud}
     reply-to: ${TRUSTBOOK_MAIL_REPLY_TO:}

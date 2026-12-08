@@ -69,9 +69,11 @@ Nhập trong Render Dashboard, không lưu vào Git. `start.sh` từ chối kh�
 | `TRUSTBOOK_INVOICE_KEY` | Khóa của nhà cung cấp hóa đơn gọi `/api/commerce/invoice-feed` | Có, từ 32 ký tự |
 | `TRUSTBOOK_ADAPTER_URL`, `TRUSTBOOK_ADAPTER_TOKEN` | Adapter tra MST và cổng thanh toán | Khi có G21 |
 | `TRUSTBOOK_GATEWAY_HOST` | Tên máy chủ cổng thanh toán được phép chuyển hướng | Khi có G21 |
-| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | SMTP gửi mã xác thực và thông báo | Có |
-| `SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`, `SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE`, `..._REQUIRED` | Đăng nhập SMTP và bắt buộc TLS khi gửi mail | Có, `true` |
-| `TRUSTBOOK_MAIL_FROM` | Địa chỉ người gửi. Với Gmail phải là chính tài khoản đăng nhập hoặc alias đã xác minh | Có |
+| `TRUSTBOOK_MAIL_TRANSPORT` | `smtp` (mặc định, dùng `SPRING_MAIL_*`) hoặc `brevo` (API HTTPS cổng 443, khi máy chủ chặn cổng SMTP như Render bản miễn phí) | Không, mặc định `smtp` |
+| `TRUSTBOOK_BREVO_API_KEY` | Khóa API Brevo, chỉ khi `TRUSTBOOK_MAIL_TRANSPORT=brevo` | Có nếu dùng `brevo` |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | SMTP gửi mã xác thực và thông báo | Có nếu dùng `smtp` |
+| `SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`, `SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE`, `..._REQUIRED` | Đăng nhập SMTP và bắt buộc TLS khi gửi mail | Có nếu dùng `smtp`, `true` |
+| `TRUSTBOOK_MAIL_FROM` | Địa chỉ người gửi. Với Gmail phải là chính tài khoản đăng nhập hoặc alias đã xác minh. Với Brevo phải là sender đã xác minh trong Brevo | Có |
 | `TRUSTBOOK_SERVICE_MAIL` | Bật hàng đợi gửi thư. Mặc định `true`; `start.sh` từ chối giá trị khác khi prod. Thiếu SMTP thì thư nằm chờ, trang đăng ký báo chưa kết nối email | Có, `true` |
 | `TRUSTBOOK_MAIL_FROM_NAME` | Tên người gửi. Mặc định `TrustBook Cloud` | Không |
 | `TRUSTBOOK_MAIL_REPLY_TO` | Địa chỉ nhận thư trả lời của khách | Nên có |
