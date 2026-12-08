@@ -20,7 +20,8 @@ public class PortalUnits {
         values.put("uid",user.get("uid")); values.put("home",user.getOrDefault("home_mst",user.get("tax_code")));
         return database.executeQuery("""
                 select k.tax_code as mst,k.k_name as name,coalesce(a.role,'accountant') as role,coalesce(a.may_create_unit,false) as create_unit,
-                  (select string_agg(y.namtc::text,',' order by y.namtc desc) from public.tbldmnamtaichinh y where y.mst=k.tax_code) as years, coalesce(c.mode,p.mode) mode
+                  (select string_agg(y.namtc::text,',' order by y.namtc desc) from public.tbldmnamtaichinh y where y.mst=k.tax_code) as years, coalesce(c.mode,p.mode) mode,
+                  exists(select from portal_v2.unit_access m where m.mst=k.tax_code and m.role='manager') as has_manager
                 from public.k_orgs k left join portal_v2.unit_profile p on p.mst=k.tax_code left join commerce.unit c on c.mst=k.tax_code
                 left join portal_v2.unit_access a on a.mst=k.tax_code and a.user_id=?
                 where (k.tax_code=? or a.user_id is not null) and k.tax_code not like 'TBUSR-%'
@@ -59,13 +60,29 @@ public class PortalUnits {
         return database.executeQuery("""
                 with scope(mst,uid) as (values(?::text,?::text))
                 select u.username,u.fullname,u.email,coalesce(a.role,'accountant') as role,
-                  coalesce(k.tax_code=s.mst,false) as home
+                  coalesce(k.tax_code=s.mst,false) as home,
+                  -- Voucher workflow: null when not assigned, false for a preparer, true for a reviewer who posts.
+                  m.reviewer as reviewer,
+                  exists(select from portal_v2.voucher_signer g where g.mst=s.mst and g.uid=u.u_id) as signer
                 from scope s cross join public.k_users u left join public.k_orgs k on k.u_id=u.org_u_id
                 left join portal_v2.unit_access a on a.user_id=u.u_id and a.mst=s.mst
+                left join purchase.member m on m.mst=s.mst and m.uid=u.u_id
                 where (k.tax_code=s.mst or a.user_id is not null)
                 and (u.u_id=s.uid or exists(select 1 from portal_v2.unit_access x where x.mst=s.mst and x.user_id=s.uid and x.role='manager'))
                 order by u.username
                 """,PortalActor.from(user).parameters());
+    }
+
+    // Months of a year with their state in the voucher workflow; a month without a row is not opened yet.
+    @GetMapping("/periods")
+    public List<Map<String,Object>> periods(@RequestAttribute("user") Map<String,Object> user,@RequestParam int year) throws SQLException {
+        if(year<1900 || year>2200) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var p=PortalActor.from(user).parameters();p.put("year",year);
+        return database.executeQuery("""
+                with scope(mst,uid,year) as (values(?::text,?::text,?::int))
+                select to_char(p.month,'YYYY-MM') as month,p.is_open from scope s join purchase.period p on p.mst=s.mst
+                where extract(year from p.month)=s.year order by p.month
+                """,p);
     }
 
     public record Grant(String username,String role) {}

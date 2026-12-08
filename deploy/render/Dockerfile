@@ -1,7 +1,7 @@
 FROM node:22-bookworm AS web
 WORKDIR /web
 # Pin the accounting portal to its reviewed Git commit.
-ARG PORTAL_REV=c0b5d6569ca2627c941520956ffcac76267f10fb
+ARG PORTAL_REV=c40f0754fdd63ac7da04c73e44191ef77f5357d0
 RUN git init -q && git remote add origin https://github.com/bnducgiang90/trustbook-fe.git \
     && git fetch --depth=1 origin "$PORTAL_REV" && git checkout --detach FETCH_HEAD
 RUN npm ci --legacy-peer-deps

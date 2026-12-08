@@ -126,6 +126,8 @@ public class VoucherReview {
     private void requireManager(PortalActor a){
         if(!Boolean.TRUE.equals(db.queryForObject("select exists(select from portal_v2.unit_access where mst=? and user_id=? and role='manager')",
             Boolean.class,a.mst(),a.owner()))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        // A unit carried over from the older system joins the voucher workflow the first time its manager sets it up.
+        db.update("insert into purchase.unit(mst,name) select tax_code,k_name from public.k_orgs where tax_code=? on conflict do nothing",a.mst());
     }
     public record Assignment(String username,boolean reviewer,boolean signer){}
     @Transactional
@@ -134,8 +136,10 @@ public class VoucherReview {
         var a=PortalActor.from(user); requireManager(a);
         int count=db.update("""
             insert into purchase.member(uid,mst,reviewer)
-            select u.u_id,p.mst,? from purchase.unit p join portal_v2.unit_access g using(mst)
-            join public.k_users u on u.u_id=g.user_id where p.mst=? and u.username=?
+            select u.u_id,p.mst,? from purchase.unit p cross join public.k_users u
+            where p.mst=? and u.username=?
+              -- Users of the unit itself count as well as people granted access to it.
+              and (exists(select from public.k_orgs k where k.u_id=u.org_u_id and k.tax_code=p.mst) or exists(select from portal_v2.unit_access g where g.mst=p.mst and g.user_id=u.u_id))
             on conflict(uid,mst) do update set reviewer=excluded.reviewer
             """,input.reviewer(),a.mst(),input.username());
         if(count==0)throw bad("Chọn người đã được cấp quyền vào sổ doanh nghiệp.");

@@ -282,6 +282,46 @@ public class OpsConsole {
         return Map.of("status",in.approve()?"approved":"declined");
     }
 
+    // First manager of a unit: a unit carried over from the older system has nobody who can grant access.
+    // An operator gives the manager role to one of the unit's own users, with the evidence of the request.
+    private static String unitCode(String mst){
+        if(mst==null || !mst.strip().matches("[0-9A-Za-z-]{3,20}"))throw CommerceService.bad("Nhập mã số thuế của đơn vị.");
+        return mst.strip();
+    }
+    @GetMapping("/unit-admins")
+    public Object unitAdmins(@RequestAttribute("user") Map<String,Object> user,@RequestParam String mst){
+        operator(user);
+        String code=unitCode(mst);
+        var unit=db.queryForList("select tax_code as mst,k_name as name from public.k_orgs where tax_code=?",code);
+        if(unit.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy đơn vị có mã số thuế này.");
+        var out=new HashMap<String,Object>(unit.get(0));
+        out.put("users",db.queryForList("""
+            select u.username,u.fullname,u.email,coalesce(k.tax_code=?,false) as home,a.role
+            from public.k_users u left join public.k_orgs k on k.u_id=u.org_u_id
+            left join portal_v2.unit_access a on a.user_id=u.u_id and a.mst=?
+            where k.tax_code=? or a.user_id is not null order by a.role nulls last,u.username limit 200
+            """,code,code,code));
+        return out;
+    }
+    public record UnitAdmin(String mst,String username,String evidence){}
+    @Transactional
+    @PostMapping("/unit-admins")
+    public Object grantUnitAdmin(@RequestAttribute("user") Map<String,Object> user,@RequestBody UnitAdmin in){
+        String uid=operator(user);
+        if(in==null || in.username()==null || in.username().isBlank())throw CommerceService.bad("Chọn người dùng.");
+        String code=unitCode(in.mst()),proof=evidence(in.evidence());
+        int count=db.update("""
+            insert into portal_v2.unit_access(mst,user_id,role)
+            select ?,u.u_id,'manager' from public.k_users u
+            where u.username=? and (exists(select from public.k_orgs k where k.u_id=u.org_u_id and k.tax_code=?) or exists(select from portal_v2.unit_access a where a.mst=? and a.user_id=u.u_id))
+            on conflict(mst,user_id) do update set role='manager'
+            """,code,in.username().strip(),code,code);
+        if(count!=1)throw CommerceService.bad("Chỉ cấp cho người dùng của đơn vị hoặc người đã có quyền vào đơn vị.");
+        db.update("insert into purchase.unit(mst,name) select tax_code,k_name from public.k_orgs where tax_code=? on conflict do nothing",code);
+        ops.log(uid,"unit.manager",code,write(Map.of("username",in.username().strip(),"evidence",proof)));
+        return Map.of("mst",code,"username",in.username().strip(),"role","manager");
+    }
+
     @GetMapping("/log")
     public Object log(@RequestAttribute("user") Map<String,Object> user){
         operator(user);
