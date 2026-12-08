@@ -18,7 +18,7 @@ Các mục sau chưa xong thì không mở bán thật.
 
 ## 2. Thứ tự migration
 
-Chạy bằng tài khoản chủ database, mỗi tệp một lần theo đúng thứ tự. Mọi tệp đều chạy lại được (idempotent).
+Chạy bằng tài khoản chủ database, mỗi tệp một lần theo đúng thứ tự. Mọi tệp đều chạy lại được (idempotent), trừ `purchase-workflow.sql`: tệp này tạo schema `purchase` và chỉ chạy một lần, chạy lại sẽ báo schema đã có và không thay đổi gì. `deploy/render/apply-migrations.py` tự bỏ qua tệp này khi schema đã có.
 
 1. `portal-v2.sql`
 2. `commerce.sql`

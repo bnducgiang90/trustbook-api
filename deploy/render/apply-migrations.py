@@ -98,6 +98,10 @@ def main():
     if '--check' in sys.argv:
         return
     for name in ([] if '--grants-only' in sys.argv else ORDER):
+        # purchase-workflow.sql creates the purchase schema and is meant to run once; every other file can run again.
+        if name == 'purchase-workflow' and run(binary, env, ['-XAtc', "select to_regclass('purchase.unit') is not null"]).strip() == 't':
+            print('skipped purchase-workflow.sql, the purchase schema already exists')
+            continue
         run(binary, env, ['-q', '-f', str(DB / (name + '.sql'))])
         print('applied', name + '.sql')
     if '--seed-uat' in sys.argv:
