@@ -21,6 +21,9 @@ GRANT INSERT, UPDATE ON public.k_orgs, public.k_users, public.tbldmnamtaichinh, 
 GRANT INSERT ON public.tblchungtu_dtl_xuatvattu, public.tblchungtu_dtl_hoadon_banra, public.tblchungtu_dtl_tangtaisan,
   public.tblchungtu_dtl_giamtaisan, public.tblchungtu_dtl_khaohao TO :"app_role";
 GRANT USAGE ON SEQUENCE public.k_orgs_id_seq1, public.k_users_id_seq1 TO :"app_role";
+-- Catalog screens write through sp_cate_upsert and sp_cate_update_status, which run with the caller's rights.
+GRANT INSERT, UPDATE ON public.tbldmkhachhang, public.tbldmnhacungcap, public.tbldmtaisan, public.tbldmchiphi_tratruoc,
+  public.tbldmvattu_hanghoa, public.tbldmkhohang, public.tbldmnhomhang, public.tbldmtaikhoan, public.tbldmtaikhoan_chitiet TO :"app_role";
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO :"app_role";
 
 COMMIT;
