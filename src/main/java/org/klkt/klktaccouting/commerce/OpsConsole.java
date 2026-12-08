@@ -310,6 +310,8 @@ public class OpsConsole {
         String uid=operator(user);
         if(in==null || in.username()==null || in.username().isBlank())throw CommerceService.bad("Chọn người dùng.");
         String code=unitCode(in.mst()),proof=evidence(in.evidence());
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select from public.k_users where username=? and u_id=?)",Boolean.class,in.username().strip(),uid)))
+            throw CommerceService.bad("Không tự cấp quyền quản trị cho chính mình. Nhờ người vận hành khác thực hiện.");
         int count=db.update("""
             insert into portal_v2.unit_access(mst,user_id,role)
             select ?,u.u_id,'manager' from public.k_users u

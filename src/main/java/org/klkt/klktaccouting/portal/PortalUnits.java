@@ -21,7 +21,9 @@ public class PortalUnits {
         return database.executeQuery("""
                 select k.tax_code as mst,k.k_name as name,coalesce(a.role,'accountant') as role,coalesce(a.may_create_unit,false) as create_unit,
                   (select string_agg(y.namtc::text,',' order by y.namtc desc) from public.tbldmnamtaichinh y where y.mst=k.tax_code) as years, coalesce(c.mode,p.mode) mode,
-                  exists(select from portal_v2.unit_access m where m.mst=k.tax_code and m.role='manager') as has_manager
+                  exists(select from portal_v2.unit_access m where m.mst=k.tax_code and m.role='manager') as has_manager,
+                  -- Vouchers of the unit go through preparer and reviewer once the unit is in the workflow.
+                  exists(select from commerce.unit w where w.mst=k.tax_code) or exists(select from purchase.unit w where w.mst=k.tax_code) as uses_review
                 from public.k_orgs k left join portal_v2.unit_profile p on p.mst=k.tax_code left join commerce.unit c on c.mst=k.tax_code
                 left join portal_v2.unit_access a on a.mst=k.tax_code and a.user_id=?
                 where (k.tax_code=? or a.user_id is not null) and k.tax_code not like 'TBUSR-%'
@@ -118,13 +120,20 @@ public class PortalUnits {
     @DeleteMapping("/people")
     public void revoke(@RequestAttribute("user") Map<String,Object> user,@RequestParam String username) throws SQLException {
         var p=PortalActor.from(user).parameters();p.put("username",username);
-        int count=database.executeNonQuery("""
-                with s(mst,uid,username) as (values(?::text,?::text,?::text))
-                delete from portal_v2.unit_access g using s,public.k_users u,portal_v2.unit_access a
-                where a.mst=s.mst and a.user_id=s.uid and a.role='manager' and u.username=s.username and u.u_id<>s.uid
-                and g.mst=s.mst and g.user_id=u.u_id
+        // Someone who loses access to the unit also loses their voucher assignment there;
+        // a user of the unit itself keeps it, since they stay an accountant of their own unit.
+        var rows=database.executeQuery("""
+                with s(mst,uid,username) as (values(?::text,?::text,?::text)),
+                gone as (delete from portal_v2.unit_access g using s,public.k_users u,portal_v2.unit_access a
+                  where a.mst=s.mst and a.user_id=s.uid and a.role='manager' and u.username=s.username and u.u_id<>s.uid
+                  and g.mst=s.mst and g.user_id=u.u_id returning g.mst,g.user_id),
+                lost as (select g.* from gone g where not exists(select from public.k_users u join public.k_orgs k on k.u_id=u.org_u_id
+                  where u.u_id=g.user_id and k.tax_code=g.mst)),
+                member as (delete from purchase.member m using lost l where m.mst=l.mst and m.uid=l.user_id),
+                signer as (delete from portal_v2.voucher_signer v using lost l where v.mst=l.mst and v.uid=l.user_id)
+                select count(*)::int as count from gone
                 """,p);
-        if(count!=1) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if(rows.isEmpty() || ((Number)rows.get(0).get("count")).intValue()!=1) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
 
     public record NewUnit(String mst,String name,String email,int year) {}

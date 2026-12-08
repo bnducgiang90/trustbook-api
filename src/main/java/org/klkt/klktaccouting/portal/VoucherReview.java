@@ -97,7 +97,9 @@ public class VoucherReview {
         db.update("""
             insert into portal_v2.voucher_review(mst,id,author,day,kind,title,payload,state,version,history,signing_required)
             values(?,?,?,?,?,?,?::jsonb,'pending',1,jsonb_build_array(jsonb_build_object('action','submit','actor',?::text,'at',now())),exists(select from portal_v2.voucher_signer s join purchase.member p using(mst,uid)
-                join portal_v2.unit_access g on g.mst=s.mst and g.user_id=s.uid where s.mst=? and p.reviewer))
+                join public.k_users u on u.u_id=s.uid where s.mst=? and p.reviewer
+                and (exists(select from portal_v2.unit_access g where g.mst=s.mst and g.user_id=s.uid)
+                  or exists(select from public.k_orgs k where k.u_id=u.org_u_id and k.tax_code=s.mst))))
             on conflict(mst,id) do nothing
             """,actor.mst(),s.id(),actor.owner(),s.day(),s.kind(),s.title(),s.payload().toString(),actor.owner(),actor.mst());
         var r=db.queryForMap("select *,payload::text as body from portal_v2.voucher_review where mst=? and id=? for update",actor.mst(),s.id());
@@ -212,7 +214,7 @@ public class VoucherReview {
     public boolean usesReview(Map<String,Object> user) {
         var actor=PortalActor.from(user);
         return Boolean.TRUE.equals(db.queryForObject("""
-            select exists(select from commerce.unit where mst=?) or exists(select from purchase.member where mst=?)
+            select exists(select from commerce.unit where mst=?) or exists(select from purchase.unit where mst=?)
             """,Boolean.class,actor.mst(),actor.mst()));
     }
     @Transactional
