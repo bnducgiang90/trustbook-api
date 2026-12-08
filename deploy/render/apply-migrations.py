@@ -11,9 +11,10 @@ The connection comes from a file outside the repository, so no password passes t
     PGSSLMODE=require     optional, require by default
 
 Usage:
-    python deploy/render/apply-migrations.py PATH_TO_ENV_FILE [--check] [--seed-uat]
+    python deploy/render/apply-migrations.py PATH_TO_ENV_FILE [--check | --grants-only] [--seed-uat]
 
---check     lists which TrustBook schemas and tables exist, changes nothing
+--check        lists which TrustBook schemas and tables exist, changes nothing
+--grants-only  runs grants.sql only, for a database restored from a dump made with --no-privileges
 --seed-uat  after the migrations, adds the UAT price list and a receiving account with a NAPAS BIN when none exist
             (synthetic values, for a test database only; never on production)
 """
@@ -96,7 +97,7 @@ def main():
     print(run(binary, env, ['-c', CHECK]))
     if '--check' in sys.argv:
         return
-    for name in ORDER:
+    for name in ([] if '--grants-only' in sys.argv else ORDER):
         run(binary, env, ['-q', '-f', str(DB / (name + '.sql'))])
         print('applied', name + '.sql')
     if '--seed-uat' in sys.argv:
