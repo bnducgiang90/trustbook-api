@@ -32,22 +32,26 @@ public class Registration {
     private final MailOutbox outbox;
     private final RateLimit limits;
     private final String from, pepper, termsVersion;
-    private final int ipLimit;
+    private final int ipLimit, globalLimit;
     private final PasswordEncoder encoder;
 
     public Registration(DataSource source, PlatformTransactionManager transactions, MailOutbox outbox, RateLimit limits, PasswordEncoder encoder,
                         @Value("${TRUSTBOOK_MAIL_FROM:}") String from, @Value("${app.jwt.secret}") String pepper,
                         @Value("${trustbook.terms-version:2026-12-07}") String termsVersion,
-                        @Value("${trustbook.code-ip-limit:20}") int ipLimit) {
+                        @Value("${trustbook.code-ip-limit:20}") int ipLimit,
+                        @Value("${trustbook.code-global-limit:200}") int globalLimit,
+                        @Value("${spring.mail.host:}") String smtpHost) {
         db = new JdbcTemplate(source);
         tx = new TransactionTemplate(transactions);
         this.outbox = outbox;
         this.limits = limits;
-        this.from = from;
+        // Codes can only be delivered when both the sender and the SMTP host are configured.
+        this.from = smtpHost == null || smtpHost.isBlank() ? "" : from;
         this.encoder = encoder;
         this.pepper = pepper;
         this.termsVersion = termsVersion;
         this.ipLimit = ipLimit;
+        this.globalLimit = globalLimit;
     }
 
     public record Start(String email, String purpose) {}
@@ -94,6 +98,8 @@ public class Registration {
             String tooMany = "Bạn đã yêu cầu mã quá nhiều lần. Thử lại sau ít phút.";
             limits.hit("code-ip", ip, ipLimit, Duration.ofHours(1), tooMany);
             limits.hit("code-email", address, 5, Duration.ofHours(1), tooMany);
+            // Forged client addresses pass the per-IP limit; this cap protects the daily quota of the mail account.
+            limits.hit("code-all", "all", globalLimit, Duration.ofHours(1), "Hệ thống đang nhận quá nhiều yêu cầu mã. Thử lại sau ít phút.");
         });
         tx.executeWithoutResult(s -> {
             boolean known = !db.queryForList("select 1 from commerce.identity where email=?", address).isEmpty();

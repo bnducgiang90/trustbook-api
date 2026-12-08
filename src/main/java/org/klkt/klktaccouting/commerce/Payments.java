@@ -121,7 +121,9 @@ public class Payments {
         commerce.space(wid, uid, true);
         limits.hit("claim", id.toString(), 5, Duration.ofDays(1), "Mỗi đơn chỉ báo chuyển khoản tối đa 5 lần mỗi ngày. Liên hệ hỗ trợ nếu cần.");
         var o = order(wid, id, true);
-        if (!Set.of("pending", "confirming").contains(String.valueOf(o.get("state"))))
+        boolean overdue = "pending".equals(o.get("state")) && CommerceService.number(o, "allocated") == 0
+            && o.get("expires") instanceof Timestamp t && !t.toInstant().isAfter(Instant.now());
+        if (overdue || !Set.of("pending", "confirming").contains(String.valueOf(o.get("state"))))
             throw CommerceService.conflict("Đơn không còn chờ thanh toán.");
         long left = CommerceService.number(o, "total") - CommerceService.number(o, "allocated");
         if (amount < 1 || amount > 2 * left) throw CommerceService.bad("Số tiền từ 1 đ đến hai lần số còn phải trả.");

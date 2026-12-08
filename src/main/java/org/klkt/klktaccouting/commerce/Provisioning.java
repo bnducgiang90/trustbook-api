@@ -33,9 +33,10 @@ public class Provisioning {
             from due where days in (15,7,1,-7,?,?) or (days=0 and ends<=now())
             on conflict do nothing
             """,-Math.max(0,exportDays-7),-exportDays);
-        // R2.3: orders past their deadline expire (E07); orders with a transfer report never do.
+        // R2.3: orders past their deadline expire (E07); orders with a transfer report never do, and neither do
+        // orders that already received part of the money: the buyer pays the rest or operations refunds it.
         db.update("""
-            with gone as (update commerce.orders set state='expired' where state='pending' and expires<=now() returning id,workspace)
+            with gone as (update commerce.orders set state='expired' where state='pending' and allocated=0 and expires<=now() returning id,workspace)
             insert into commerce.notice(workspace,event_key,title,order_id) select workspace,'expired-'||id,'Đơn đã hết hạn thanh toán',id from gone
             on conflict do nothing
             """);

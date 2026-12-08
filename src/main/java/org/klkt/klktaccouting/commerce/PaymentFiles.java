@@ -89,13 +89,14 @@ public class PaymentFiles {
     public ResponseEntity<byte[]> download(@RequestAttribute("user") Map<String, Object> user, @PathVariable UUID id,
                                            @RequestParam(defaultValue = "0") int view) {
         String uid = OpsAccess.uid(user);
-        var rows = db.queryForList("select name,content_type,content,workspace from commerce.payment_file where id=?", id);
+        var rows = db.queryForList("select name,content_type,content,workspace,uploader_kind from commerce.payment_file where id=?", id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var f = rows.get(0);
         boolean operator = !db.queryForList("select 1 from commerce.operator where user_id=?", uid).isEmpty();
         if (!operator) {
-            // Buyers see only files of a workspace they own or pay for; anything else looks missing.
-            if (f.get("workspace") == null || db.queryForList("""
+            // Buyers see only their own receipts, in a workspace they own or pay for. Bank statements uploaded by
+            // operations may show other customers' transfers and stay internal. Anything else looks missing.
+            if (!"customer".equals(f.get("uploader_kind")) || f.get("workspace") == null || db.queryForList("""
                 select 1 from commerce.membership where workspace=? and user_id=? and role in ('owner','billing')
                 """, f.get("workspace"), uid).isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         } else {

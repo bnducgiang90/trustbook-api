@@ -14,7 +14,7 @@ Các mục sau chưa xong thì không mở bán thật.
 | G25 Nội dung pháp lý: hợp đồng, quyền riêng tư, hoàn tiền, lưu và xóa dữ liệu | Trang `/dieu-khoan`, `/chinh-sach-du-lieu` đang gắn nhãn bản nháp. Bảng giá UAT dùng `terms_version = uat-v1` | PO, pháp chế |
 | Bảng giá thật | Chưa có. Bảng `commerce.offer` trên UAT là giá thử | PO |
 | Người vận hành | Cần ít nhất 2 người, trong đó 1 người có quyền duyệt | PO |
-| `PORTAL_REV` trong `deploy/render/Dockerfile` | Đang trỏ commit giao diện cũ. Cập nhật sau khi nhánh giao diện được push và review | Kỹ thuật |
+| `PORTAL_REV` trong `deploy/render/Dockerfile` | Phải trỏ commit giao diện đã push lên `trustbook-fe`. Dockerfile tải đúng commit này khi build; push giao diện trước, cập nhật mã commit, rồi mới push backend | Kỹ thuật |
 
 ## 2. Thứ tự migration
 
@@ -26,10 +26,11 @@ Chạy bằng tài khoản chủ database, mỗi tệp một lần theo đúng t
 4. `purchase-ledger.sql`
 5. `uat-workflow.sql`. Tên tệp dễ hiểu nhầm nhưng tệp này **bắt buộc chạy trên prod**: nó thêm các cột đang dùng thật như `replaces`, `handler`, `history`, `order_id`.
 6. `commerce-v2.sql`
-7. `grants.sql` (mục 3)
+7. `commerce-v3.sql`: hàng đợi thư, mã xác thực 6 số, tài khoản nhận tiền, báo chuyển khoản, ghi nhận và duyệt tiền, hoàn tiền
+8. `grants.sql` (mục 3). Bản hiện tại có thêm quyền ghi 9 bảng danh mục `public.tbldm*`; thiếu quyền này thì thêm hoặc sửa danh mục báo lỗi máy chủ
 
 ```sh
-for f in portal-v2 commerce purchase-workflow purchase-ledger uat-workflow commerce-v2; do
+for f in portal-v2 commerce purchase-workflow purchase-ledger uat-workflow commerce-v2 commerce-v3; do
   psql -v ON_ERROR_STOP=1 -f src/main/resources/db/$f.sql || break
 done
 ```
@@ -48,7 +49,8 @@ psql -v ON_ERROR_STOP=1 -v app_role=trustbook_app -f src/main/resources/db/grant
 - Role ứng dụng không phải chủ bảng, không có quyền tạo bảng.
 
 - [ ] Đã chạy `grants.sql`.
-- [ ] Đăng nhập bằng role ứng dụng, thử `update commerce.ops_log` và nhận lỗi quyền.
+- [ ] Đăng nhập bằng role ứng dụng, thử `update commerce.ops_log`, `update commerce.payment_file set name=name` và `delete from commerce.payment_entry where false`; cả ba phải báo lỗi quyền.
+- `commerce.receipt`, `payment_entry`, `payment_claim`, `refund`, `bank_account` không xóa được bằng role ứng dụng.
 
 ## 4. Biến môi trường
 
@@ -68,8 +70,20 @@ Nhập trong Render Dashboard, không lưu vào Git. `start.sh` từ chối kh�
 | `TRUSTBOOK_ADAPTER_URL`, `TRUSTBOOK_ADAPTER_TOKEN` | Adapter tra MST và cổng thanh toán | Khi có G21 |
 | `TRUSTBOOK_GATEWAY_HOST` | Tên máy chủ cổng thanh toán được phép chuyển hướng | Khi có G21 |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | SMTP gửi mã xác thực và thông báo | Có |
-| `SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE`, `..._REQUIRED` | Bắt buộc TLS khi gửi mail | Có, `true` |
-| `TRUSTBOOK_MAIL_FROM` | Địa chỉ người gửi | Có |
+| `SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`, `SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE`, `..._REQUIRED` | Đăng nhập SMTP và bắt buộc TLS khi gửi mail | Có, `true` |
+| `TRUSTBOOK_MAIL_FROM` | Địa chỉ người gửi. Với Gmail phải là chính tài khoản đăng nhập hoặc alias đã xác minh | Có |
+| `TRUSTBOOK_SERVICE_MAIL` | Bật hàng đợi gửi thư. Mặc định `true`; `start.sh` từ chối giá trị khác khi prod. Thiếu SMTP thì thư nằm chờ, trang đăng ký báo chưa kết nối email | Có, `true` |
+| `TRUSTBOOK_MAIL_FROM_NAME` | Tên người gửi. Mặc định `TrustBook Cloud` | Không |
+| `TRUSTBOOK_MAIL_REPLY_TO` | Địa chỉ nhận thư trả lời của khách | Nên có |
+| `TRUSTBOOK_OPS_MAIL` | Hộp thư vận hành nhận thư tổng hợp báo chuyển khoản chờ xử lý | Có |
+| `TRUSTBOOK_MAIL_DAILY_LIMIT` | Hạn mức thư mỗi ngày của tài khoản SMTP. Cảnh báo ở 80% và 95%. Mặc định 500 (Gmail) | Theo nhà cung cấp SMTP |
+| `TRUSTBOOK_MAIL_ALLOW` | Danh sách địa chỉ được nhận thư, cách nhau bởi dấu phẩy, dạng `@tenmien.vn` hoặc email đầy đủ. **Để trống ở prod**, `start.sh` từ chối khởi động nếu có giá trị; chỉ dùng ở UAT để không gửi nhầm cho khách thật | Để trống |
+| `TRUSTBOOK_ORDER_HOURS` | Số giờ giữ đơn chờ chuyển khoản trước khi hết hạn. Mặc định 72. Đơn đã nhận một phần tiền không tự hết hạn | Theo PO |
+| `TRUSTBOOK_TERMS_VERSION` | Phiên bản điều khoản ghi nhận khi khách tạo tài khoản. Phải trùng phiên bản trên `/dieu-khoan` đã duyệt | Có |
+| `TRUSTBOOK_CODE_GLOBAL_LIMIT` | Số mã xác thực tối đa mỗi giờ cho toàn hệ thống, bảo vệ hạn mức thư. Mặc định 200 | Theo PO |
+| `TRUSTBOOK_COMPANY_NAME`, `TRUSTBOOK_COMPANY_TAX`, `TRUSTBOOK_COMPANY_ADDRESS` | Thông tin bên bán in trên xác nhận đơn, biên nhận, hợp đồng và chân thư | Có |
+| `TRUSTBOOK_COMPANY_HOTLINE`, `TRUSTBOOK_COMPANY_SUPPORT` | Số điện thoại và email hỗ trợ trên trang thanh toán và trong thư | Có |
+| `TRUSTBOOK_COMPANY_HOURS`, `TRUSTBOOK_PAYMENT_SLA` | Giờ làm việc và thời gian xác nhận chuyển khoản hiển thị cho khách | Theo PO |
 | `TRUSTBOOK_EXPORT_DAYS` | Số ngày được xuất dữ liệu sau khi hết hạn. Mặc định 30 | Theo PO |
 | `TRUSTBOOK_SLA_*_MIN` | Mục tiêu thời gian của 5 hàng chờ vận hành, tính bằng phút | Theo PO |
 
@@ -94,17 +108,24 @@ select u_id, 'Tên người vận hành', false from public.k_users where userna
 ```
 
   Cần ít nhất một người `can_approve = true` khác người lập. Thao tác tiền, hoàn tiền, khôi phục dữ liệu và bàn giao sổ đều cần người duyệt.
-- [ ] Mở `/van-hanh` bằng từng tài khoản vận hành, kiểm tra thấy 5 hàng chờ.
+- [ ] Mở `/van-hanh` bằng từng tài khoản vận hành, kiểm tra thấy các hàng chờ, có hàng chờ Thanh toán.
+- [ ] Tài khoản nhận tiền: `commerce-v3.sql` lấy tài khoản đang in trên bảng giá làm tài khoản đang dùng, **chưa có mã BIN ngân hàng nên chưa tạo được mã QR**. Vào `/van-hanh`, tab Tài khoản nhận tiền: một người đề xuất tài khoản thật kèm BIN 6 số, một người khác có quyền duyệt chấp thuận.
+- [ ] Mẫu thư: tab Mẫu thư ở `/van-hanh`, gửi thử một mẫu tới hộp thư nội bộ, kiểm tra logo và mã QR hiện đúng.
 
 ## 6. Rollback
 
 Các migration chỉ thêm cột và bảng. Bản ứng dụng trước chạy được trên schema mới, nên rollback thông thường là **deploy lại jar trước**, giữ nguyên database.
 
+Lưu ý khi deploy lại jar trước `commerce-v3`: trigger thông báo của v3 chỉ ghi `commerce.mail_outbox`, bản cũ không đọc bảng này, nên **khách không nhận thư thông báo** cho tới khi deploy lại bản mới hoặc gỡ v3. Đơn `confirming` không hiện đúng ở bản cũ.
+
 Chỉ gỡ schema khi thật cần:
 
 ```sh
+psql -v ON_ERROR_STOP=1 -f src/main/resources/db/rollback/commerce-v3-rollback.sql
 psql -v ON_ERROR_STOP=1 -f src/main/resources/db/rollback/commerce-v2-rollback.sql
 ```
+
+Gỡ theo thứ tự ngược: v3 trước, v2 sau. `commerce-v3-rollback.sql` dừng, không thay đổi gì, khi còn đơn đang xác nhận thanh toán, ghi nhận chuyển khoản chờ duyệt hoặc hồ sơ hoàn tiền đang mở. Chứng từ chuyển khoản, lịch sử thư, đồng ý điều khoản (`identity_v3`) và thông tin bên mua của đơn (`orders_v3`) được chép sang `commerce_archive` trước khi xóa. Thư còn chờ gửi không được bản cũ gửi.
 
 - Script dừng, không thay đổi gì, khi có đơn đổi gói hoặc mua thêm, có nhiều phiên bản giá cho một gói, có đơn vị chỉ đọc sau hạ gói, hoặc còn đề xuất đối soát chờ duyệt.
 - Nhật ký vận hành, đề xuất đối soát và báo giá được chép sang schema `commerce_archive` trước khi xóa.
@@ -125,7 +146,13 @@ psql -v ON_ERROR_STOP=1 -f src/main/resources/db/rollback/commerce-v2-rollback.s
 
 - [ ] `https://<địa chỉ>/index.html` trả 200, favicon `/brand/favicon.svg` trả 200.
 - [ ] Trang `/#/trang-chu`, `/#/goi-dich-vu`, `/#/lien-he` mở được khi chưa đăng nhập.
-- [ ] Đăng ký tài khoản mới nhận được mã qua email thật.
+- [ ] Đăng ký tài khoản mới nhận được mã 6 số qua email thật trong 1 phút, thư có logo.
+- [ ] `/van-hanh`, tab Mẫu thư: số thư đã gửi trong 24 giờ tăng sau khi đăng ký thử, không có thư lỗi, không có thư bỏ qua vì danh sách địa chỉ.
+- [ ] Đặt một đơn chuyển khoản: trang thanh toán có mã QR, quét bằng app ngân hàng ra đúng số tài khoản, số tiền và nội dung.
+- [ ] Báo đã chuyển khoản kèm ảnh chứng từ; người vận hành thấy ở hàng chờ Thanh toán; một người ghi nhận, người khác duyệt; đơn sang trạng thái sẵn sàng và khách nhận thư.
+- [ ] Cùng một người vận hành ghi nhận rồi bấm duyệt: bị từ chối "Người duyệt phải khác người ghi nhận".
+- [ ] Thêm và sửa một khách hàng ở Danh mục khách hàng bằng tài khoản kế toán, lưu thành công.
+- [ ] Chọn một đơn vị được cấp quyền (hoặc đăng nhập bằng MST của đơn vị đó), thêm một tài khoản ở Danh mục tài khoản, kiểm tra dòng mới mang MST của đơn vị đã chọn.
 - [ ] Gọi `/api/commerce/settlements` không có khóa trả 403.
 - [ ] `/van-hanh` từ chối tài khoản khách hàng.
 - [ ] Log `logs/access-audit.log` có dòng cho mỗi lần từ chối truy cập.

@@ -22,6 +22,24 @@ class MailSenderTests {
         assertFalse(MailSender.addressRejected(failed));
     }
 
+    /** Without SPRING_MAIL_HOST there is no JavaMailSender bean: the queue waits instead of failing the start. */
+    @Test void waitsWithoutSmtpOrSender() {
+        var none = new org.springframework.beans.factory.support.StaticListableBeanFactory()
+            .<org.springframework.mail.javamail.JavaMailSender>getBeanProvider(org.springframework.mail.javamail.JavaMailSender.class);
+        var noSmtp = new MailSender(new org.springframework.jdbc.datasource.DriverManagerDataSource(), none, null, null, null, new org.springframework.jdbc.datasource.DataSourceTransactionManager(),
+            "tb@example.test", "TrustBook Cloud", "", 500, "");
+        assertFalse(noSmtp.configured());
+        noSmtp.deliver(1, 2); // returns before touching the database, which has no connection here
+
+        var factory = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        factory.addBean("mailSender", new org.springframework.mail.javamail.JavaMailSenderImpl());
+        var some = factory.<org.springframework.mail.javamail.JavaMailSender>getBeanProvider(org.springframework.mail.javamail.JavaMailSender.class);
+        assertFalse(new MailSender(new org.springframework.jdbc.datasource.DriverManagerDataSource(), some, null, null, null, new org.springframework.jdbc.datasource.DataSourceTransactionManager(),
+            "", "TrustBook Cloud", "", 500, "").configured());
+        assertTrue(new MailSender(new org.springframework.jdbc.datasource.DriverManagerDataSource(), some, null, null, null, new org.springframework.jdbc.datasource.DataSourceTransactionManager(),
+            "tb@example.test", "TrustBook Cloud", "", 500, "").configured());
+    }
+
     @Test void allowListKeepsSyntheticAddressesLocal() {
         var rules = MailSender.rules(" Owner@Gmail.com, @congty.vn ,");
         assertTrue(MailSender.allowed("owner@gmail.com", rules));

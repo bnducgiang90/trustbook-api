@@ -163,7 +163,7 @@ public class Quotes {
             if(keep.isEmpty() || keep.size()>limit || !current.containsAll(keep))
                 throw CommerceService.bad("Chọn tối đa "+limit+" đơn vị tiếp tục hoạt động. Các đơn vị còn lại chuyển sang chỉ đọc và vẫn xuất được dữ liệu.");
         }
-        db.update("update commerce.orders set state='expired' where workspace=? and state='pending' and expires<=now()",wid);
+        db.update("update commerce.orders set state='expired' where workspace=? and state='pending' and allocated=0 and expires<=now()",wid);
         if(!db.queryForList("select 1 from commerce.orders where workspace=? and (state in ('pending','confirming') or (state='paid' and period_start is null))",wid).isEmpty())
             throw CommerceService.conflict("Không gian đã có đơn chờ thanh toán hoặc chờ hiệu lực.");
         var offers=db.queryForList("""

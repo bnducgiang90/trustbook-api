@@ -22,6 +22,8 @@ if [ "${TRUSTBOOK_ENV:-uat}" = "prod" ]; then
     if [ "${#value}" -lt 32 ]; then echo "$name must be at least 32 characters" >&2; exit 2; fi
   done
   : "${SPRING_MAIL_HOST:?}" "${SPRING_MAIL_PORT:?}" "${SPRING_MAIL_USERNAME:?}" "${SPRING_MAIL_PASSWORD:?}" "${TRUSTBOOK_MAIL_FROM:?}"
+  if [ "${TRUSTBOOK_SERVICE_MAIL:-true}" != "true" ]; then echo 'TRUSTBOOK_SERVICE_MAIL must be true in production' >&2; exit 2; fi
+  if [ -n "${TRUSTBOOK_MAIL_ALLOW:-}" ]; then echo 'TRUSTBOOK_MAIL_ALLOW must be empty in production' >&2; exit 2; fi
   if [ -z "${UAT_DB_CA_PEM:-}" ]; then echo 'UAT_DB_CA_PEM is required in production (sslmode=verify-full)' >&2; exit 2; fi
 fi
 exec java -XX:MaxRAMPercentage=48 -Xss512k -jar /app/app.jar

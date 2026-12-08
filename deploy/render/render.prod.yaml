@@ -62,9 +62,35 @@ services:
         value: "true"
       - key: TRUSTBOOK_MAIL_FROM
         sync: false
+      # The mail queue runs only with this flag; start.sh refuses another value in production.
+      - key: TRUSTBOOK_SERVICE_MAIL
+        value: "true"
+      - key: TRUSTBOOK_MAIL_REPLY_TO
+        sync: false
+      - key: TRUSTBOOK_OPS_MAIL
+        sync: false
+      # Daily quota of the SMTP account; warnings at 80% and 95%.
+      - key: TRUSTBOOK_MAIL_DAILY_LIMIT
+        value: "500"
+      # Seller details printed on order papers and mail footers.
+      - key: TRUSTBOOK_COMPANY_NAME
+        sync: false
+      - key: TRUSTBOOK_COMPANY_TAX
+        sync: false
+      - key: TRUSTBOOK_COMPANY_ADDRESS
+        sync: false
+      - key: TRUSTBOOK_COMPANY_HOTLINE
+        sync: false
+      - key: TRUSTBOOK_COMPANY_SUPPORT
+        sync: false
       # Policy and operations targets. Change only with a PO decision.
       - key: TRUSTBOOK_EXPORT_DAYS
         value: "30"
+      - key: TRUSTBOOK_ORDER_HOURS
+        value: "72"
+      # Version of the published terms recorded at signup, the same as on /dieu-khoan.
+      - key: TRUSTBOOK_TERMS_VERSION
+        sync: false
       - key: TRUSTBOOK_SLA_RECONCILE_MIN
         value: "240"
       - key: TRUSTBOOK_SLA_ACTIVATION_MIN

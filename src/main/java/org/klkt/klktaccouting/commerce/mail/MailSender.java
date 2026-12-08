@@ -7,6 +7,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.klkt.klktaccouting.commerce.VietQr;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,7 +31,7 @@ import java.util.*;
  * and is remembered in mail_bounce. Replaces ServiceMail.
  */
 @Component("mailQueueSender")
-@ConditionalOnProperty(name = "trustbook.service-mail", havingValue = "true")
+@ConditionalOnProperty(name = "trustbook.service-mail", havingValue = "true", matchIfMissing = true)
 public class MailSender {
     private static final Logger LOG = LoggerFactory.getLogger(MailSender.class);
     private static final Set<String> WITH_QR = Set.of("E05", "E06", "E09");
@@ -45,16 +46,18 @@ public class MailSender {
     private final List<String> allow;
     private final byte[] logo;
     private volatile Instant lastCleanup = Instant.EPOCH;
+    private volatile boolean warned;
 
-    public MailSender(DataSource source, JavaMailSender mail, MailTemplates templates, MailModels models, ObjectMapper json,
+    public MailSender(DataSource source, ObjectProvider<JavaMailSender> mail, MailTemplates templates, MailModels models, ObjectMapper json,
                       PlatformTransactionManager transactions,
-                      @Value("${TRUSTBOOK_MAIL_FROM}") String from,
+                      @Value("${TRUSTBOOK_MAIL_FROM:}") String from,
                       @Value("${trustbook.mail.from-name:TrustBook Cloud}") String fromName,
                       @Value("${trustbook.mail.reply-to:}") String replyTo,
                       @Value("${trustbook.mail.daily-limit:500}") int dailyLimit,
                       @Value("${trustbook.mail.allow:}") String allow) {
         db = new JdbcTemplate(source);
-        this.mail = mail;
+        // Without SPRING_MAIL_HOST Spring creates no JavaMailSender; the queue then waits instead of failing the start.
+        this.mail = mail.getIfAvailable();
         this.templates = templates;
         this.models = models;
         this.json = json;
@@ -98,7 +101,19 @@ public class MailSender {
         return sent * 100 >= dailyLimit * 95L ? 3 : 32767;
     }
 
+    /** SMTP host and sender are both set; otherwise mail stays queued and is sent once they are. */
+    boolean configured() {
+        return mail != null && from != null && !from.isBlank();
+    }
+
     void deliver(int minPriority, int maxPriority) {
+        if (!configured()) {
+            if (!warned) {
+                warned = true;
+                LOG.warn("Mail queue is waiting: SPRING_MAIL_HOST or TRUSTBOOK_MAIL_FROM is not set");
+            }
+            return;
+        }
         try {
             int cap = Math.min(maxPriority, allowedPriority());
             if (cap < minPriority) return;
@@ -173,7 +188,8 @@ public class MailSender {
         db.update("""
             update commerce.mail_outbox set attempts=attempts+1,last_error=?,
               next_attempt=now()+(?*interval '1 minute'),
-              state=case when created_at<now()-interval '24 hours' then 'failed' else 'queued' end
+              state=case when created_at<now()-interval '24 hours' then 'failed' else 'queued' end,
+              data=case when created_at<now()-interval '24 hours' then data-'code' else data end
             where id=?
             """, summary, minutes, id);
     }

@@ -320,6 +320,9 @@ public class OpsPayments {
         if ("other".equals(in.code()) && message.length() < 5) throw CommerceService.bad("Lý do khác cần câu giải thích cho khách, ít nhất 5 ký tự.");
         var rows = db.queryForList("select c.order_id,o.workspace,o.transfer_code from commerce.payment_claim c join commerce.orders o on o.id=c.order_id where c.id=? for update of c", claimId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        // A colleague already recorded money for this report: the buyer must not be told it was not found.
+        if (!db.queryForList("select 1 from commerce.payment_entry where claim_id=? and state='proposed'", claimId).isEmpty())
+            throw CommerceService.conflict("Báo chuyển khoản này đang có ghi nhận chờ duyệt. Duyệt hoặc trả lại ghi nhận trước.");
         if (db.update("""
             update commerce.payment_claim set state='rejected',reject_code=?,reject_message=?,handled_by=?,handled_at=now() where id=? and state='open'
             """, in.code(), message, uid, claimId) != 1) throw CommerceService.conflict("Báo chuyển khoản này đã được xử lý.");

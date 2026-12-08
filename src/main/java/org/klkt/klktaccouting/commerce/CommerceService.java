@@ -159,10 +159,13 @@ public class CommerceService {
             """,order);
     }
     int orderHours(){return orderHours;}
-    /** Orders still waiting past their deadline expire; the buyer gets E07. Orders with a transfer report never expire (Q1). */
+    /**
+     * Orders still waiting past their deadline expire; the buyer gets E07. Orders with a transfer report never expire (Q1),
+     * nor orders that received part of the money, which would otherwise hold it without a refund case.
+     */
     private void expire(UUID wid) {
         db.update("""
-            with gone as (update commerce.orders set state='expired' where workspace=? and state='pending' and expires<=now() returning id,workspace)
+            with gone as (update commerce.orders set state='expired' where workspace=? and state='pending' and allocated=0 and expires<=now() returning id,workspace)
             insert into commerce.notice(workspace,event_key,title,order_id) select workspace,'expired-'||id,'Đơn đã hết hạn thanh toán',id from gone
             on conflict do nothing
             """,wid);

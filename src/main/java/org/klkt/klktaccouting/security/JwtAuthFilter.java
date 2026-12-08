@@ -108,9 +108,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             // Sau khi validate token:
             Map<String, Object> userInfo = jwtUtils.extractUserDetails(token);
             // A buyer's placeholder home unit opens no books. Allow commerce, unit discovery, and requests scoped to
-            // a granted unit on the paths PortalUnitInterceptor checks (portal and the chart of accounts).
-            boolean scopedPath = requestURI.startsWith("/api/portal/")
-                    || requestURI.equals("/api/dm/accounts") || requestURI.equals("/api/dm/accounts/details");
+            // a granted unit on the paths PortalUnitInterceptor checks (portal and catalogs).
+            boolean scopedPath = requestURI.startsWith("/api/portal/") || requestURI.startsWith("/api/dm/");
             if (String.valueOf(userInfo.get("tax_code")).startsWith("TBUSR-")
                     && !requestURI.startsWith("/api/commerce/")
                     && !requestURI.equals("/api/purchases") && !requestURI.startsWith("/api/purchases/")

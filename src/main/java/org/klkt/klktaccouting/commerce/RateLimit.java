@@ -28,9 +28,14 @@ public class RateLimit {
         db.update("insert into commerce.rate_event(kind,key) values(?,?)", kind, key);
     }
 
-    /** First address of X-Forwarded-For (set by the Render proxy), otherwise the socket address. */
+    /**
+     * Client address for rate limits. Render runs behind Cloudflare, which sets CF-Connecting-IP and overwrites any
+     * value the client sent; X-Forwarded-For is only a fallback because Render appends to a client-supplied header.
+     */
     public static String ip(HttpServletRequest request) {
         if (request == null) return "";
+        String cloudflare = request.getHeader("CF-Connecting-IP");
+        if (cloudflare != null && !cloudflare.isBlank()) return cloudflare.strip();
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) return forwarded.split(",")[0].strip();
         return request.getRemoteAddr() == null ? "" : request.getRemoteAddr();

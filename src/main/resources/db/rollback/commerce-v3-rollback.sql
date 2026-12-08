@@ -34,6 +34,18 @@ CREATE TABLE IF NOT EXISTS commerce_archive.mail_outbox AS SELECT * FROM commerc
 INSERT INTO commerce_archive.mail_outbox SELECT * FROM commerce.mail_outbox;
 CREATE TABLE IF NOT EXISTS commerce_archive.billing_profile AS SELECT * FROM commerce.billing_profile WITH NO DATA;
 INSERT INTO commerce_archive.billing_profile SELECT * FROM commerce.billing_profile;
+-- Columns dropped below: terms consent is legal evidence, and orders keep buyer kind, phone and receiving account.
+CREATE TABLE IF NOT EXISTS commerce_archive.identity_v3 AS
+  SELECT email, user_id, phone, terms_version, terms_at, terms_ip, now() AS archived_at FROM commerce.identity WITH NO DATA;
+INSERT INTO commerce_archive.identity_v3
+  SELECT email, user_id, phone, terms_version, terms_at, terms_ip, now() FROM commerce.identity
+  WHERE phone IS NOT NULL OR terms_version IS NOT NULL;
+CREATE TABLE IF NOT EXISTS commerce_archive.orders_v3 AS
+  SELECT id, buyer_kind, phone, bank_account_id, bank_bin, now() AS archived_at FROM commerce.orders WITH NO DATA;
+INSERT INTO commerce_archive.orders_v3
+  SELECT id, buyer_kind, phone, bank_account_id, bank_bin, now() FROM commerce.orders
+  WHERE buyer_kind IS NOT NULL OR phone IS NOT NULL OR bank_account_id IS NOT NULL;
+-- Mail still queued is not sent by the previous version; it stays in commerce_archive.mail_outbox.
 
 -- Old notice trigger: one row per owner and billing member in notice_mail.
 CREATE OR REPLACE FUNCTION commerce.enqueue_notice() RETURNS trigger LANGUAGE plpgsql AS $$

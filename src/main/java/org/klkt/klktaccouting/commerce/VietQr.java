@@ -57,8 +57,8 @@ public final class VietQr {
     public static byte[] png(String payload, int size) {
         try {
             var matrix = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, size, size,
-                Map.of(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M, EncodeHintType.MARGIN, 2,
-                       EncodeHintType.CHARACTER_SET, "UTF-8"));
+                // The payload is ASCII; a character set hint would add an ECI segment some banking apps read badly.
+                Map.of(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M, EncodeHintType.MARGIN, 2));
             var image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_BYTE_BINARY);
             for (int y = 0; y < matrix.getHeight(); y++)
                 for (int x = 0; x < matrix.getWidth(); x++)

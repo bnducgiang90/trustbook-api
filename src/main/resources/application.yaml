@@ -63,6 +63,12 @@ app:
       expiration:
         ms: 720000000
 trustbook:
+  # The mail queue sends when SMTP is configured (SPRING_MAIL_HOST and TRUSTBOOK_MAIL_FROM). Set false only to stop it.
+  service-mail: ${TRUSTBOOK_SERVICE_MAIL:true}
+  # Version of /dieu-khoan recorded when a buyer creates an account. Change with every published version.
+  terms-version: ${TRUSTBOOK_TERMS_VERSION:2026-12-07}
+  # Verification codes sent per hour across all addresses: a cap that holds even when client addresses are forged.
+  code-global-limit: ${TRUSTBOOK_CODE_GLOBAL_LIMIT:200}
   order-hours: ${TRUSTBOOK_ORDER_HOURS:72}
   mail:
     from-name: ${TRUSTBOOK_MAIL_FROM_NAME:TrustBook Cloud}
