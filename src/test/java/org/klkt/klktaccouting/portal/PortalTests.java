@@ -31,6 +31,7 @@ class PortalTests {
     @Test void everyViewRunsAgainstPostgresAndScopesAnEmptyTenant() throws Exception {
         var user = Map.<String,Object>of("tax_code", "test-empty-portal", "financialYear", 2025);
         for (PortalView view : PortalView.values()) {
+            if (view == PortalView.PAYMENT_METHODS) continue; // shared list, not scoped to a unit
             var result = portal.read(user, view.name(), null, null, "", "", 1, 10);
             assertEquals(2025, result.from().getYear());
             assertEquals(view == PortalView.DASHBOARD ? 1 : 0, result.total(), view.name());

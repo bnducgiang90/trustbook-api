@@ -21,6 +21,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"app_role";
 GRANT INSERT, UPDATE ON public.k_orgs, public.k_users, public.tbldmnamtaichinh, public.tblchungtu_hdr,
   public.tblchungtu_dtl_hachtoan, public.tblchungtu_dtl_nhapvattu, public.tblchungtu_dtl_hoadon,
   public.tblgiaodich_taikhoan, public.tblgiaodich_vattu TO :"app_role";
+-- Vouchers in a foreign currency also write the foreign currency book.
+GRANT INSERT ON public.tblgiaodich_ngoaite TO :"app_role";
 GRANT INSERT ON public.tblchungtu_dtl_xuatvattu, public.tblchungtu_dtl_hoadon_banra, public.tblchungtu_dtl_tangtaisan,
   public.tblchungtu_dtl_giamtaisan, public.tblchungtu_dtl_khaohao TO :"app_role";
 GRANT USAGE ON SEQUENCE public.k_orgs_id_seq1, public.k_users_id_seq1 TO :"app_role";

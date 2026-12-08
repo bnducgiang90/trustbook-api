@@ -22,6 +22,7 @@ enum PortalView {
             )
             select case when c.id is null then 'Nhà cung cấp' when v.id is null then 'Khách hàng' else 'Khách hàng / Nhà cung cấp' end kind,
               coalesce(c.mst_kh_ncc,v.mst_kh_ncc) code,coalesce(c.ten_congty,v.ten_congty) name,
+              c.id::text customer_id,v.id::text supplier_id,
               v.ten_congty supplier_name,coalesce(c.dia_chi,v.dia_chi) address,coalesce(c.dien_thoai,v.dien_thoai) phone,
               c.du_no::text customer_debit,c.du_co::text customer_credit,v.du_no::text supplier_debit,v.du_co::text supplier_credit,
               coalesce(nullif(trim(c.tai_khoan),''),v.tai_khoan) bank_account,coalesce(nullif(trim(c.ngan_hang),''),v.ngan_hang) bank
@@ -212,6 +213,17 @@ enum PortalView {
             ""","date desc,code"),
     BANKS("""
             select ten_nh name, so_tk_nh code from public.tbldm_taikhoan_nganhang_donvi_sudung b, scope s where b.mst=s.mst
+            """, "code"),
+    // People who deal on behalf of a partner; partner is the partner's tax code (mst_kh).
+    CONTACTS("""
+            select ma_nguoi_gd code, ten_nguoi_gd name, mst_kh partner from public.tbldmnguoi_giaodich g, scope s where g.mst=s.mst
+            """, "name,code"),
+    // Shared list, the same for every unit.
+    PAYMENT_METHODS("""
+            select ma_httt code, trim(ten_httt) name, stt from public.tbldmhinhthuctt
+            """, "stt,code"),
+    CURRENCIES("""
+            select ma_ngoaite code, ten_ngoaite name from public.tbldmngoaite c, scope s where c.mst=s.mst
             """, "code");
 
     final String query;

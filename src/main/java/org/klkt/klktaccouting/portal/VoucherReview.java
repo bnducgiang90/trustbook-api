@@ -48,7 +48,19 @@ public class VoucherReview {
         if(s.id()==null || s.day()==null || !KINDS.contains(Objects.toString(s.kind(),"")) || s.payload()==null ||
            s.title()==null || s.title().isBlank() || s.title().length()>150 || s.payload().toString().length()>500000)
             throw bad("Thiếu thông tin chứng từ.");
-        if(!s.payload().path("currency").asText("VND").equals("VND"))throw bad("Quy đổi chứng từ sang VND trước khi ghi sổ.");
+        // A foreign currency voucher carries its amounts in that currency (2 decimals) and the rate to VND.
+        String currency=s.payload().path("currency").asText("VND").strip().toUpperCase(java.util.Locale.ROOT);
+        if(currency.isEmpty())currency="VND";
+        if(!currency.matches("[A-Z]{3}"))throw bad("Mã tiền tệ không hợp lệ.");
+        boolean foreign=!currency.equals("VND");
+        if(foreign){
+            if(Set.of("tangtaisan","giamtaisan","khauhaotaisan").contains(s.kind()))throw bad("Chứng từ tài sản ghi bằng VND.");
+            try{
+                BigDecimal rate=new BigDecimal(s.payload().path("rate").asText(""));
+                if(rate.signum()<=0 || rate.stripTrailingZeros().scale()>4 || rate.precision()>18)throw bad("Kiểm tra tỷ giá quy đổi sang VND.");
+            }catch(NumberFormatException ex){throw bad("Nhập tỷ giá quy đổi "+currency+" sang VND.");}
+        }
+        int places=foreign?2:0;
         JsonNode lines=s.payload().path("entries");
         if(!lines.isArray() || lines.isEmpty() || lines.size()>1000)throw bad("Cần ít nhất một dòng hạch toán.");
         boolean cashDebit=false,cashCredit=false,bank=false;
@@ -59,9 +71,9 @@ public class VoucherReview {
             bank|=debit.startsWith("112") || credit.startsWith("112");
             try {
                 BigDecimal amount=new BigDecimal(line.path("amount").asText());
-                if(amount.signum()<=0 || amount.stripTrailingZeros().scale()>0 || amount.precision()>18 ||
+                if(amount.signum()<=0 || amount.stripTrailingZeros().scale()>places || amount.precision()>18 ||
                     !line.path("debit").asText().matches("[0-9A-Za-z.]{1,10}") || !line.path("credit").asText().matches("[0-9A-Za-z.]{1,10}"))
-                    throw bad("Kiểm tra tài khoản Nợ, Có và số tiền VND.");
+                    throw bad(foreign?"Kiểm tra tài khoản Nợ, Có và số tiền "+currency+", tối đa 2 chữ số thập phân.":"Kiểm tra tài khoản Nợ, Có và số tiền VND.");
             }catch(NumberFormatException ex){throw bad("Số tiền hạch toán không hợp lệ.");}
         }
         if(("phieuthutienmat".equals(s.kind()) && !cashDebit) || ("phieuchitienmat".equals(s.kind()) && !cashCredit))

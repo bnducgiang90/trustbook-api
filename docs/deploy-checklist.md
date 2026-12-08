@@ -35,6 +35,8 @@ for f in portal-v2 commerce purchase-workflow purchase-ledger uat-workflow comme
 done
 ```
 
+Môi trường đã chạy các tệp này trước đây vẫn phải chạy lại `uat-workflow.sql` và `grants.sql` của bản này: thủ tục ghi sổ nay nhận chứng từ ngoại tệ (số tiền quy đổi VND theo tỷ giá, nguyên tệ và tỷ giá lưu theo dòng, ghi thêm `tblgiaodich_ngoaite`), bảng `tblchungtu_hdr` có thêm cột `ma_nguoi_giao_dich`, role ứng dụng cần quyền thêm dòng vào `tblgiaodich_ngoaite`.
+
 - [ ] Đã chạy trên bản sao prod trước, ghi lại thời gian chạy từng tệp.
 - [ ] Đã chạy trên prod.
 
