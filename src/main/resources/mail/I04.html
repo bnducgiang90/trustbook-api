@@ -1,0 +1,6 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Mã vào khu nội bộ TrustBook của bạn vừa được gửi tới <b th:text="${to}">n***@example.com</b> lúc <span th:text="${time}">10:30, 10/12/2026</span>, theo yêu cầu từ tài khoản của bạn.</p>
+<p style="margin:0 0 16px 0;">Nếu là bạn, không cần làm gì thêm.</p>
+<p style="margin:0 0 16px 0;"><b>Nếu không phải bạn</b>, hãy đổi mật khẩu ngay ở mục Hồ sơ của tôi và báo quản trị hệ thống.</p>
+<table th:replace="~{parts :: button('Mở Hồ sơ của tôi', ${link})}"></table>
+</th:block>

@@ -391,6 +391,11 @@ public class MailModels {
                 model.put("after", after.isBlank() ? "Không còn vai trò" : after);
                 model.put("link", origin + "/#/noi-bo");
             }
+            case "I04" -> {
+                model.put("to", Objects.toString(data.get("to"), ""));
+                model.put("time", Objects.toString(data.get("time"), ""));
+                model.put("link", origin + "/#/ho-so");
+            }
             case "E22" -> {
                 Object code = data.get("code");
                 if (code == null) return null;
@@ -556,6 +561,7 @@ public class MailModels {
                 model.put("removed", false); model.put("actor", "Nguyễn Văn A"); model.put("before", "Vận hành thanh toán");
                 model.put("after", "Vận hành thanh toán, Pháp chế"); model.put("link", origin + "/#/noi-bo");
             }
+            case "I04" -> { model.put("to", "n***@example.com"); model.put("time", "10:30, 10/12/2026"); model.put("link", origin + "/#/ho-so"); }
             case "E22" -> { model.put("code", "482915"); model.put("action", "chuyển quyền quản trị đơn vị Công ty TNHH Minh An"); v.put("code", "482915"); }
             case "I02" -> {
                 model.put("unit", "Công ty TNHH Minh An"); model.put("mst", "0101234567"); model.put("mode", MODES.get("sme"));

@@ -52,6 +52,7 @@ public class MailTemplates {
         new Info("I01", "Vận hành: việc chờ xử lý", "Gửi hộp thư vận hành, tối đa một thư mỗi giờ"),
         new Info("I02", "Vận hành: yêu cầu mở sổ mới", "Khách gửi yêu cầu mở sổ, gửi hộp thư vận hành"),
         new Info("I03", "Nội bộ: vai trò thay đổi", "Quản trị hệ thống thêm, đổi hoặc gỡ vai trò của nhân viên"),
+        new Info("I04", "Nội bộ: mã gửi tới email khác", "Mã vào khu nội bộ được gửi tới email không phải email tài khoản"),
         new Info("G00", "Thông báo chung", "Thông báo dịch vụ khác"));
     public static final Set<String> CODES = CATALOG.stream().map(Info::code).collect(java.util.stream.Collectors.toUnmodifiableSet());
 

@@ -1,0 +1,5 @@
+Mã vào khu nội bộ TrustBook của bạn vừa được gửi tới [(${to})] lúc [(${time})], theo yêu cầu từ tài khoản của bạn.
+
+Nếu là bạn, không cần làm gì thêm.
+
+Nếu không phải bạn, hãy đổi mật khẩu ngay ở mục Hồ sơ của tôi và báo quản trị hệ thống: [(${link})]

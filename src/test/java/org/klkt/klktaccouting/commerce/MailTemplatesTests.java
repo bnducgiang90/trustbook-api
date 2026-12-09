@@ -34,7 +34,7 @@ class MailTemplatesTests {
 
     @Test void everyTemplateRendersWithinTheRules() throws Exception {
         var banned = bannedWords();
-        assertEquals(26, MailTemplates.CATALOG.size());
+        assertEquals(27, MailTemplates.CATALOG.size());
         for (var info : MailTemplates.CATALOG) {
             var r = templates.render(info.code(), models.sample(info.code()));
             String code = info.code();
@@ -97,6 +97,10 @@ class MailTemplatesTests {
         assertTrue(staff.text().contains("Vai trò hiện tại: Vận hành thanh toán, Pháp chế"));
         assertTrue(staff.text().contains("https://app.example.test/#/noi-bo"));
         assertFalse(staff.text().contains("đã gỡ bạn"));
+        var elsewhere = templates.render("I04", models.sample("I04"));
+        assertEquals("Mã vào khu nội bộ TrustBook vừa gửi tới email khác", elsewhere.subject());
+        assertTrue(elsewhere.text().contains("n***@example.com"));
+        assertTrue(elsewhere.text().contains("https://app.example.test/#/ho-so"));
     }
 
     /** Spec P2: the approval mail leads straight into the books of the unit. */

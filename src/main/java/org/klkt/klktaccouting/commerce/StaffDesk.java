@@ -76,6 +76,9 @@ public class StaffDesk {
         out.put("canApprove", roles.contains("ops_approver"));
         out.put("verified", ops.verified(uid));
         out.put("passHours", ops.passHours());
+        // The person's own address, shown as the default for the code.
+        var emails = db.queryForList("select email from public.k_users where u_id=?", String.class, uid);
+        out.put("email", emails.isEmpty() || emails.get(0) == null ? "" : emails.get(0).strip());
         return out;
     }
 
@@ -85,14 +88,27 @@ public class StaffDesk {
         return OpsAccess.digest(uid + ":staff:" + code + ":" + pepper);
     }
 
+    public record CodeTo(String email) {}
+
+    private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
+
+    /**
+     * PO decision 2026-12-09: the person may type another address for the code (the account email is the default).
+     * This weakens the second factor, so a different address is logged and the account email is told every time (I04).
+     */
     @PostMapping("/verify/code")
-    public Object sendCode(@RequestAttribute("user") Map<String, Object> user) {
+    public Object sendCode(@RequestAttribute("user") Map<String, Object> user, @RequestBody(required = false) CodeTo input) {
         String uid = OpsAccess.uid(user);
         ops.lookup(uid);
         var emails = db.queryForList("select email from public.k_users where u_id=?", String.class, uid);
-        if (emails.isEmpty() || emails.get(0) == null || emails.get(0).isBlank())
-            throw CommerceService.conflict("Tài khoản chưa có email để nhận mã. Nhờ quản trị hệ thống cập nhật email.");
-        String email = emails.get(0).strip();
+        String account = emails.isEmpty() || emails.get(0) == null ? "" : emails.get(0).strip();
+        String typed = input == null || input.email() == null ? "" : input.email().strip();
+        if (!typed.isEmpty() && (typed.length() > 254 || !EMAIL.matcher(typed).matches()))
+            throw CommerceService.bad("Email nhận mã chưa đúng định dạng.");
+        String email = typed.isEmpty() ? account : typed;
+        if (email.isEmpty())
+            throw CommerceService.conflict("Tài khoản chưa có email để nhận mã. Nhập email nhận mã hoặc nhờ quản trị hệ thống cập nhật email.");
+        boolean elsewhere = !email.equalsIgnoreCase(account);
         tx.executeWithoutResult(s -> limits.hit("staff-code", uid, 5, Duration.ofHours(1), "Bạn đã xin mã quá nhiều lần. Thử lại sau ít phút."));
         String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
         tx.executeWithoutResult(s -> {
@@ -103,6 +119,12 @@ public class StaffDesk {
                 """, uid, codeDigest(uid, code));
             outbox.enqueue("E22:staff:" + uid + ":" + UUID.randomUUID(), "E22", email,
                 Map.of("code", code, "action", "vào khu nội bộ TrustBook"), 1, null, null);
+            if (elsewhere) {
+                ops.log(uid, "staff.code.elsewhere", uid, write(Map.of("to", email)));
+                if (!account.isEmpty())
+                    outbox.enqueue("I04:" + uid + ":" + UUID.randomUUID(), "I04", account,
+                        Map.of("to", mask(email), "time", org.klkt.klktaccouting.commerce.mail.MailModels.time(java.time.Instant.now())), 1, null, null);
+            }
         });
         return Map.of("sentTo", mask(email));
     }
