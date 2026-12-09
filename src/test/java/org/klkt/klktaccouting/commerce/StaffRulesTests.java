@@ -40,14 +40,26 @@ class StaffRulesTests {
         assertThrows(ResponseStatusException.class, () -> SignupOrders.mst("12345"));
     }
 
-    /** R3.4: open with the payment only when the buyer is the unit and the registry says the MST is active. */
-    @Test void booksOpenWithPaymentOnlyWhenEveryConditionHolds() {
-        var active = new CommercePartners.TaxRecord("0101234567", "Công ty A", "Hà Nội", "active");
-        assertEquals(List.of(), SignupOrders.openBlockers("0101234567", "0101234567", active));
-        assertEquals(List.of("Bên mua khác đơn vị dùng sổ."), SignupOrders.openBlockers("0101234567", "0309999999", active));
-        assertEquals(List.of("Chưa tra cứu được trạng thái MST."), SignupOrders.openBlockers("0101234567", "0101234567", null));
-        var ceased = new CommercePartners.TaxRecord("0101234567", "Công ty A", "Hà Nội", "ceased");
-        assertEquals(List.of("Tra cứu MST không báo đang hoạt động."), SignupOrders.openBlockers("0101234567", "0101234567", ceased));
+    /** Open first, check after: only a registry answer of "not active" holds the book; the rest is checked once it is open. */
+    @Test void booksOpenAtOnceAndStaffCheckAfter() {
+        var active = new CommercePartners.TaxRecord("5701750144", "Công ty A", "Hà Nội", "active");
+        assertEquals(List.of(), SignupOrders.openBlockers("5701750144", "5701750144", active));
+        assertEquals(List.of(), SignupOrders.checkLater("5701750144", "5701750144", active));
+        assertEquals(List.of(), SignupOrders.openBlockers("5701750144", "0309999999", null));
+        assertEquals(List.of("Bên mua khác đơn vị dùng sổ.", "Chưa tra cứu được MST, đối chiếu tên và địa chỉ với cơ quan thuế."),
+            SignupOrders.checkLater("5701750144", "0309999999", null));
+        assertEquals(List.of("MST không khớp số kiểm tra, có thể gõ nhầm."), SignupOrders.checkLater("0101234567", "0101234567",
+            new CommercePartners.TaxRecord("0101234567", "Công ty A", "Hà Nội", "active")));
+        var ceased = new CommercePartners.TaxRecord("5701750144", "Công ty A", "Hà Nội", "ceased");
+        assertEquals(List.of("Tra cứu MST không báo đang hoạt động."), SignupOrders.openBlockers("5701750144", "5701750144", ceased));
+    }
+
+    @Test void taxCodeCheckDigit() {
+        assertTrue(SignupOrders.checkDigit("5701750144"));
+        assertTrue(SignupOrders.checkDigit("5701750144-001"));
+        assertFalse(SignupOrders.checkDigit("5701750145"));
+        assertFalse(SignupOrders.checkDigit("0101234567"));
+        assertFalse(SignupOrders.checkDigit("12345"));
     }
 
     @Test void lookupTextIsValidJson() throws Exception {

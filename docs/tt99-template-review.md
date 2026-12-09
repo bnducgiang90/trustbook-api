@@ -38,13 +38,30 @@ Tổng số tài khoản: 186 (cấp 1: 70).
 | 466 | Nguyooinf kinh phí đã hình thành lên TSCĐ | |
 | 611 | Mua hàng | |
 
-## 3. Cần quyết định thêm
+## 3. Quyết định (2026-12-09)
 
-- TT99 không chia cấp 2 cho TK 111, 112, 113. Có thêm 1111 Tiền Việt Nam, 1112 Ngoại tệ, 1121, 1122 vào mẫu để theo dõi ngoại tệ không?
-- TK theo dõi chi tiết theo đối tượng (công nợ): 131, 1368, 1388, 141, 244, 331, 3368, 3388, 344. Có cần thêm TK nào?
-- TK theo dõi theo vật tư, hàng hóa: các TK đầu 151 đến 158.
-- Ngoại tệ mẫu: USD, EUR, JPY, CNY, KRW, GBP, AUD, SGD, HKD, THB, TWD, CAD, CHF.
-- Kho mẫu: một kho "Kho hàng hóa" (mã KHO) gắn TK 156.
+PO giao đội sản phẩm tự quyết mục này. Kế toán trưởng vẫn xem lại khi có thời gian, các mục 1 và 2 giữ như trên.
+
+- Không thêm 1111, 1112, 1121, 1122. TT99 bỏ cấp 2 của 111, 112, 113. Ngoại tệ theo dõi trên từng dòng chứng từ
+  bằng mã ngoại tệ và tỷ giá (đã có trong màn nhập chứng từ). Đơn vị cần tài khoản con thì tự mở trong Danh mục tài khoản.
+- TK theo dõi chi tiết theo đối tượng giữ nguyên: 131, 1368, 1388, 141, 244, 331, 3368, 3388, 344.
+- TK theo dõi theo vật tư, hàng hóa giữ nguyên: các TK đầu 151 đến 158.
+- Ngoại tệ mẫu giữ 13 mã: USD, EUR, JPY, CNY, KRW, GBP, AUD, SGD, HKD, THB, TWD, CAD, CHF.
+- Kho mẫu giữ một kho "Kho hàng hóa" (mã KHO) gắn TK 156. Đơn vị có kho nguyên liệu hoặc thành phẩm tự thêm.
+
+## 3a. Đối chiếu mẫu báo cáo với Phụ lục IV TT99 (2026-12-09)
+
+Đối chiếu B01-DN và B02-DN trong `report-forms.json` (web) với bản chụp Phụ lục IV TT99 và các bảng so sánh TT99 với TT200.
+
+- B02-DN: 21 chỉ tiêu khớp. Mã 21 là lãi, lỗ bán, thanh lý bất động sản đầu tư; 22 doanh thu tài chính; 23 chi phí tài chính;
+  24 chi phí đi vay; công thức 30 = 20 + 21 + 22 - (23 + 25 + 26).
+- B01-DN: phần tài sản và nợ phải trả khớp. Phần vốn chủ sở hữu thiếu dòng cuối, đã bổ sung 418 Quỹ đầu tư phát triển,
+  419 Quỹ khác thuộc vốn chủ sở hữu, 420, 420a, 420b Lợi nhuận sau thuế chưa phân phối, 440 Tổng cộng nguồn vốn (440 = 300 + 400).
+  Dòng gộp "411 411a 411b" tách thành ba dòng.
+- B01-DN/HN (TT43/2026): bổ sung cùng phần đuôi, 429 Lợi ích cổ đông không kiểm soát chuyển xuống sau 420b. Chưa có bản
+  chính thức TT43 để đối chiếu, cần kế toán trưởng xem lại.
+- Sửa lỗi lấy số: Thuế GTGT được khấu trừ (TK 133) trước đây ghi vào mã 151, theo TT99 là mã 162.
+- Kiểm thử: `tests/unit/components/Portal.spec.js` giữ mã số không trùng và thứ tự các dòng trên.
 
 ## 4. Danh sách tài khoản trong mẫu
 

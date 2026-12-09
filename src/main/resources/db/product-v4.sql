@@ -158,4 +158,10 @@ CREATE TABLE IF NOT EXISTS commerce.trial(
 CREATE UNIQUE INDEX IF NOT EXISTS trial_once_per_mst ON commerce.trial (replace(mst, '-', ''));
 CREATE UNIQUE INDEX IF NOT EXISTS trial_once_per_email ON commerce.trial (lower(email));
 
+-- Open first, check after: a signup or trial opens its book at once unless the registry says the tax code is not active.
+-- What staff still need to look at is kept here and leaves the list when someone records the check.
+ALTER TABLE commerce.unit_request ADD COLUMN IF NOT EXISTS verify_note text,
+  ADD COLUMN IF NOT EXISTS verified_at timestamptz, ADD COLUMN IF NOT EXISTS verified_by text, ADD COLUMN IF NOT EXISTS verify_result text;
+CREATE INDEX IF NOT EXISTS unit_request_check_later ON commerce.unit_request (reviewed_at) WHERE verify_note IS NOT NULL AND verified_at IS NULL;
+
 COMMIT;

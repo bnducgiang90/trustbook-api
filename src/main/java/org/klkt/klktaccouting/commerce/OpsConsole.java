@@ -337,6 +337,37 @@ public class OpsConsole {
             where r.status in ('pending','in_review','need_info') order by r.created_at limit 200
             """);
     }
+    /** Open first, check after: books opened at once whose tax code, buyer or registry answer staff still have to check. */
+    @GetMapping("/book-reviews/check-later")
+    public Object checkLater(@RequestAttribute("user") Map<String,Object> user){
+        role(user,"legal");
+        return db.queryForList("""
+            select r.id,r.mst,r.name,r.mode,r.address,r.email,r.reviewed_at,r.verify_note,r.lookup::text as lookup,w.name as workspace_name,
+                   w.plan,o.transfer_code,o.buyer_name as buyer,o.buyer_tax,exists(select from commerce.trial t where t.workspace=r.workspace) as trial
+            from commerce.unit_request r join commerce.workspace w on w.id=r.workspace left join commerce.orders o on o.id=r.order_id
+            where r.status='approved' and r.verify_note is not null and r.verified_at is null order by r.reviewed_at limit 200
+            """);
+    }
+    public record CheckResult(String result,String note){}
+    @Transactional
+    @PostMapping("/book-reviews/{id}/checked")
+    public Object checked(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody CheckResult in){
+        String uid=role(user,"legal");
+        String result=in==null?"":Objects.toString(in.result(),"");
+        if(!Set.of("ok","problem").contains(result))throw CommerceService.bad("Chọn kết quả đối chiếu.");
+        String note=in.note()==null?"":in.note().strip();
+        if(note.length()<5 || note.length()>500)throw CommerceService.bad("Ghi đã đối chiếu những gì, từ 5 đến 500 ký tự.");
+        var rows=db.queryForList("""
+            update commerce.unit_request set verified_at=now(),verified_by=?,verify_result=?
+            where id=? and status='approved' and verify_note is not null and verified_at is null returning workspace,name
+            """,uid,result+": "+note,id);
+        if(rows.isEmpty())throw CommerceService.conflict("Đơn vị này đã được đối chiếu. Tải lại danh sách.");
+        if("problem".equals(result))
+            db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",rows.get(0).get("workspace"),
+                "book-check-"+id,"TrustBook cần đối chiếu thêm thông tin đơn vị "+rows.get(0).get("name")+". Nhân viên sẽ liên hệ qua email.");
+        ops.log(uid,"book.checked",id.toString(),write(Map.of("result",result,"note",note)));
+        return Map.of("checked",true,"result",result);
+    }
     /** Standard reasons for not approving a book request, in the order the console offers them. */
     @GetMapping("/book-reviews/reasons")
     public Object declineReasons(@RequestAttribute("user") Map<String,Object> user){

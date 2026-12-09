@@ -38,5 +38,8 @@ CREATE SCHEMA IF NOT EXISTS commerce_archive;
 CREATE TABLE IF NOT EXISTS commerce_archive.trial AS SELECT * FROM commerce.trial WITH NO DATA;
 INSERT INTO commerce_archive.trial SELECT * FROM commerce.trial;
 DROP TABLE IF EXISTS commerce.trial;
+DROP INDEX IF EXISTS commerce.unit_request_check_later;
+ALTER TABLE commerce.unit_request DROP COLUMN IF EXISTS verify_note, DROP COLUMN IF EXISTS verified_at,
+  DROP COLUMN IF EXISTS verified_by, DROP COLUMN IF EXISTS verify_result;
 
 COMMIT;

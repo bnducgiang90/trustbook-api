@@ -44,14 +44,35 @@ public class SignupOrders {
         return digits.length() == 13 ? digits.substring(0, 10) + "-" + digits.substring(10) : digits;
     }
 
-    /** R3.4: the books open with the payment only when all three conditions hold; otherwise the reasons are kept for staff. */
+    /**
+     * The books open with the payment or the trial unless the registry says the tax code is not active. Everything else
+     * that staff would want to look at (no registry answer, another buyer, a check digit that does not match) is kept as
+     * a note to check after the book is open, so a new customer never waits for a person to start working.
+     */
     static List<String> openBlockers(String unitMst, String buyerTax, CommercePartners.TaxRecord record) {
+        var out = new ArrayList<String>();
+        if (record != null && !"active".equalsIgnoreCase(Objects.toString(record.status(), ""))) out.add("Tra cứu MST không báo đang hoạt động.");
+        return out;
+    }
+
+    /** What staff check after the book is open. Empty when the registry confirmed the unit and the buyer is the unit. */
+    static List<String> checkLater(String unitMst, String buyerTax, CommercePartners.TaxRecord record) {
         var out = new ArrayList<String>();
         if (!unitMst.replace("-", "").equals(Objects.toString(buyerTax, "").replace("-", "")))
             out.add("Bên mua khác đơn vị dùng sổ.");
-        if (record == null) out.add("Chưa tra cứu được trạng thái MST.");
-        else if (!"active".equalsIgnoreCase(Objects.toString(record.status(), ""))) out.add("Tra cứu MST không báo đang hoạt động.");
+        if (record == null) out.add("Chưa tra cứu được MST, đối chiếu tên và địa chỉ với cơ quan thuế.");
+        if (!checkDigit(unitMst)) out.add("MST không khớp số kiểm tra, có thể gõ nhầm.");
         return out;
+    }
+
+    /** The tenth digit of a Vietnamese tax code is 10 minus the weighted sum of the first nine, modulo 11. */
+    static boolean checkDigit(String mst) {
+        String digits = Objects.toString(mst, "").replace("-", "");
+        if (!digits.matches("[0-9]{10}([0-9]{3})?")) return false;
+        int[] weights = {31, 29, 23, 19, 17, 13, 7, 5, 3};
+        int sum = 0;
+        for (int i = 0; i < 9; i++) sum += weights[i] * (digits.charAt(i) - '0');
+        return 10 - sum % 11 == digits.charAt(9) - '0';
     }
 
     @PostMapping("/signup/orders")
@@ -73,6 +94,7 @@ public class SignupOrders {
         // The registry may be slow; ask it before any lock is taken.
         var record = registry.find(code);
         var blockers = openBlockers(code, taxCode, record);
+        var later = checkLater(code, taxCode, record);
         return tx.execute(s -> {
             db.queryForList("select pg_advisory_xact_lock(hashtext(?))", "signup:" + uid);
             var prior = db.queryForList("select workspace from commerce.orders where id=? and created_by=?", in.requestId(), uid);
@@ -96,16 +118,16 @@ public class SignupOrders {
             String lookup = record == null ? null : "{\"name\":" + quote(record.name()) + ",\"address\":" + quote(record.address())
                 + ",\"status\":" + quote(record.status()) + "}";
             var saved = db.queryForList("""
-                insert into commerce.unit_request(id,workspace,applicant,mst,name,mode,opened,email,address,status,order_id,lookup,open_now,open_note,history)
-                values(?,?,?,?,?,?,?,?,?,'awaiting_payment',?,?::jsonb,?,?,jsonb_build_array(jsonb_build_object('at',now(),'actor',?::text,'state','awaiting_payment','note','')))
+                insert into commerce.unit_request(id,workspace,applicant,mst,name,mode,opened,email,address,status,order_id,lookup,open_now,open_note,verify_note,history)
+                values(?,?,?,?,?,?,?,?,?,'awaiting_payment',?,?::jsonb,?,?,nullif(?,''),jsonb_build_array(jsonb_build_object('at',now(),'actor',?::text,'state','awaiting_payment','note','')))
                 on conflict(workspace,mst) do update set name=excluded.name,mode=excluded.mode,opened=excluded.opened,email=excluded.email,
                   address=excluded.address,status='awaiting_payment',order_id=excluded.order_id,lookup=excluded.lookup,open_now=excluded.open_now,
-                  open_note=excluded.open_note,applicant=excluded.applicant,evidence=null,reviewed_at=null,assignee=null,info_request=null,
+                  open_note=excluded.open_note,verify_note=excluded.verify_note,verified_at=null,verified_by=null,applicant=excluded.applicant,evidence=null,reviewed_at=null,assignee=null,info_request=null,
                   info_reply=null,decline_code=null,history=commerce.unit_request.history||excluded.history
                   where commerce.unit_request.status in ('awaiting_payment','declined') or commerce.unit_request.order_id=excluded.order_id
                 returning id
                 """, UUID.randomUUID(), wid, uid, code, name, unit.mode(), unit.opened(), order.get("email"), address, orderId, lookup,
-                blockers.isEmpty(), String.join(" ", blockers), uid);
+                blockers.isEmpty(), String.join(" ", blockers), String.join(" ", later), uid);
             if (saved.isEmpty()) throw CommerceService.conflict("Đơn vị này đang có yêu cầu mở sổ khác. Xem ở tab Đơn vị kế toán.");
             var out = new LinkedHashMap<String, Object>();
             out.put("workspace", wid);
@@ -141,6 +163,7 @@ public class SignupOrders {
         if (email.isEmpty()) throw CommerceService.conflict("Tài khoản cần có email để dùng thử.");
         var record = registry.find(code);
         var blockers = openBlockers(code, code, record);
+        var later = checkLater(code, code, record);
         var out = tx.execute(s -> {
             db.queryForList("select pg_advisory_xact_lock(hashtext(?))", "signup:" + uid);
             if (!db.queryForList("select 1 from public.k_orgs where replace(tax_code,'-','')=?", code.replace("-", "")).isEmpty())
@@ -170,13 +193,14 @@ public class SignupOrders {
             String lookup = record == null ? null : "{\"name\":" + quote(record.name()) + ",\"address\":" + quote(record.address())
                 + ",\"status\":" + quote(record.status()) + "}";
             var saved = db.queryForList("""
-                insert into commerce.unit_request(id,workspace,applicant,mst,name,mode,opened,email,address,status,lookup,open_now,open_note,history)
-                values(?,?,?,?,?,?,?,?,?,'awaiting_payment',?::jsonb,?,?,jsonb_build_array(jsonb_build_object('at',now(),'actor',?::text,'state','trial','note','')))
-                on conflict(workspace,mst) do update set status='awaiting_payment',lookup=excluded.lookup,open_now=excluded.open_now,open_note=excluded.open_note
+                insert into commerce.unit_request(id,workspace,applicant,mst,name,mode,opened,email,address,status,lookup,open_now,open_note,verify_note,history)
+                values(?,?,?,?,?,?,?,?,?,'awaiting_payment',?::jsonb,?,?,nullif(?,''),jsonb_build_array(jsonb_build_object('at',now(),'actor',?::text,'state','trial','note','')))
+                on conflict(workspace,mst) do update set status='awaiting_payment',lookup=excluded.lookup,open_now=excluded.open_now,open_note=excluded.open_note,
+                  verify_note=excluded.verify_note,verified_at=null,verified_by=null
                   where commerce.unit_request.status in ('awaiting_payment','declined')
                 returning id
                 """, UUID.randomUUID(), wid, uid, code, name, unit.mode(), unit.opened(), email, address, lookup,
-                blockers.isEmpty(), String.join(" ", blockers), uid);
+                blockers.isEmpty(), String.join(" ", blockers), String.join(" ", later), uid);
             if (saved.isEmpty()) throw CommerceService.conflict("Đơn vị này đang có yêu cầu mở sổ khác. Xem ở tab Đơn vị kế toán.");
             db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",
                 wid, "trial-" + wid, "Bắt đầu dùng thử " + TRIAL_DAYS + " ngày, gói " + in.plan());
