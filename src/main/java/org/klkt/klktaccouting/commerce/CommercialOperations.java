@@ -134,6 +134,8 @@ public class CommercialOperations {
         var rows=db.queryForList("select * from commerce.invoice_request where order_id=? for update",id);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var current=rows.get(0);
+        // Spec P1: an invoice recorded by staff is final for the provider feed.
+        if(current.get("issued_by")!=null)throw CommerceService.conflict("Hóa đơn đã được nhân viên ghi nhận thủ công.");
         if("issued".equals(current.get("state"))){
             if(!"issued".equals(in.state()) || !Objects.equals(current.get("reference"),in.reference()))throw CommerceService.conflict("Hóa đơn đã phát hành.");
             return;

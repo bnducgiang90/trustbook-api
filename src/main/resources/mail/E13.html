@@ -1,7 +1,7 @@
 <th:block th:fragment="content">
 <th:block th:if="${approved}">
 <p style="margin:0 0 16px 0;">Sổ kế toán của <b th:text="${unit}">đơn vị</b> (MST <span th:text="${mst}">MST</span>) đã sẵn sàng.</p>
-<p style="margin:0 0 16px 0;">Để vào sổ, bạn bấm "Áp dụng" ở mục Đơn vị kế toán, hoặc đăng nhập kế toán bằng MST của đơn vị.</p>
+<p style="margin:0 0 16px 0;">Bấm nút bên dưới để vào sổ. Nếu chưa đăng nhập, bạn đăng nhập bằng email đã dùng để đăng ký TrustBook, hệ thống sẽ mở đúng sổ của đơn vị này.</p>
 <table th:replace="~{parts :: button('Vào sổ kế toán', ${link})}"></table>
 <p th:replace="~{parts :: link(${link})}"></p>
 </th:block>

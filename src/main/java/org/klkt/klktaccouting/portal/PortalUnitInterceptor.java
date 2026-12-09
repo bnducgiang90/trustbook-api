@@ -38,12 +38,15 @@ class PortalUnitInterceptor implements HandlerInterceptor {
             var allowed = database.executeQuery("select role from portal_v2.unit_access where mst=? and user_id=?", params);
             if (allowed.isEmpty()) {
                 AccessAudit.record("deny", user.get("uid"), user.get("tax_code"), selected, request.getMethod(), request.getRequestURI(), "no_unit_access");
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+                // Spec P7: the page returns to the unit list and says why, instead of showing a bare error.
+                throw new org.klkt.klktaccouting.exception.CodedStatusException(HttpStatus.FORBIDDEN, "unit_access_revoked",
+                    "Quyền vào đơn vị này đã bị thu hồi.");
             }
             AccessAudit.record("allow", user.get("uid"), user.get("tax_code"), selected, request.getMethod(), request.getRequestURI(),
                 String.valueOf(allowed.get(0).get("role")));
             scoped.put("home_mst", user.get("tax_code"));
             scoped.put("tax_code", selected);
+            scoped.put("unit_role", String.valueOf(allowed.get(0).get("role")));
         }
 
         if (year != null) {

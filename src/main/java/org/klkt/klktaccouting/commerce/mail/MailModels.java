@@ -99,6 +99,11 @@ public class MailModels {
         return c;
     }
 
+    /** Opens the books of a unit: signs in when needed, selects the unit and lands on the dashboard (spec P2). */
+    public String bookLink(Object mst) {
+        return origin + "/#/vao-so/" + enc(mst);
+    }
+
     public String serviceLink(Object workspace, Object order, String tab) {
         var link = new StringBuilder(origin).append("/#/portal/service");
         String sep = "?";
@@ -261,6 +266,10 @@ public class MailModels {
                     """, order.get("id"));
                 model.put("reference", receipt == null ? "" : receipt.get("reference"));
                 model.put("link", serviceLink(order.get("workspace"), order.get("id"), "units"));
+                // A renewal of a workspace that already has books goes straight to them.
+                var books = db.queryForList("select mst from commerce.unit where workspace=?::uuid order by mst limit 2", order.get("workspace").toString());
+                model.put("hasBook", books.size() == 1);
+                if (books.size() == 1) model.put("bookLink", bookLink(books.get(0).get("mst")));
             }
             case "E11" -> {
                 var claim = row("select reject_code,reject_message,amount from commerce.payment_claim where id=?::uuid", suffix(eventKey, "claim-rejected-"));
@@ -275,25 +284,35 @@ public class MailModels {
                 if (id.isEmpty()) id = suffix(eventKey, "book-approved-");
                 if (id.isEmpty()) id = suffix(eventKey, "book-declined-");
                 if (id.length() > 36) id = id.substring(0, 36);
-                var unit = row("select workspace,mst,name,opened,status,evidence from commerce.unit_request where id=?::uuid", id);
+                var unit = row("select workspace,mst,name,opened,status,evidence,decline_code from commerce.unit_request where id=?::uuid", id);
                 if (unit == null) return null;
                 model.put("unit", unit.get("name"));
                 model.put("mst", unit.get("mst"));
                 model.put("opened", date(unit.get("opened")));
                 boolean approved = String.valueOf(eventKey).startsWith("book-approved-");
                 model.put("approved", approved);
-                model.put("reason", Objects.toString(unit.get("evidence"), ""));
+                model.put("reason", declineReason(unit.get("decline_code"), unit.get("evidence")));
                 if ("E13".equals(template)) model.put("variant", approved ? "approved" : "declined");
                 v.put("unit", unit.get("name"));
-                model.put("link", approved ? origin + "/#/portal/units" : serviceLink(unit.get("workspace"), null, "units"));
+                model.put("link", approved ? bookLink(unit.get("mst")) : serviceLink(unit.get("workspace"), null, "units"));
             }
             case "E14" -> {
                 if (order == null) return null;
-                var invoice = row("select reference,issued_at,lookup_url from commerce.invoice_request where order_id=?::uuid", order.get("id"));
+                var invoice = row("""
+                    select i.reference,i.issued_at,i.lookup_url,i.series,i.number,i.lookup_code,f.name as file_name,f.content_type,f.content
+                    from commerce.invoice_request i left join commerce.invoice_file f on f.id=i.file_id where i.order_id=?::uuid
+                    """, order.get("id"));
                 if (invoice == null || invoice.get("reference") == null) return null;
                 model.put("invoice", invoice.get("reference"));
+                model.put("series", Objects.toString(invoice.get("series"), ""));
+                model.put("number", Objects.toString(invoice.get("number"), ""));
+                model.put("lookupCode", Objects.toString(invoice.get("lookup_code"), ""));
                 model.put("issued", date(invoice.get("issued_at")));
                 model.put("link", Objects.toString(invoice.get("lookup_url"), model.get("link").toString()));
+                model.put("hasFile", invoice.get("content") != null);
+                if (invoice.get("content") instanceof byte[] pdf)
+                    model.put("attachment", new MailTemplates.Attachment(Objects.toString(invoice.get("file_name"), "hoa-don.pdf"),
+                        Objects.toString(invoice.get("content_type"), "application/pdf"), pdf));
             }
             case "E15" -> {
                 var w = row("select ends,plan from commerce.workspace where id=?::uuid", workspace);
@@ -342,7 +361,26 @@ public class MailModels {
             case "I01" -> {
                 model.put("items", data.getOrDefault("items", List.of()));
                 v.put("n", data.getOrDefault("count", 0));
-                model.put("link", origin + "/#/van-hanh?tab=payments");
+                model.put("link", origin + "/#/van-hanh" + (Boolean.TRUE.equals(data.get("paymentsOnly")) ? "?tab=payments" : ""));
+            }
+            case "I02" -> {
+                var request = row("""
+                    select r.mst,r.name,r.mode,r.opened,r.email,r.address,r.status,w.name as workspace_name,w.plan,
+                           coalesce(nullif(u.fullname,''),u.email,r.applicant) as applicant
+                    from commerce.unit_request r join commerce.workspace w on w.id=r.workspace
+                    left join public.k_users u on u.u_id=r.applicant where r.id=?::uuid
+                    """, data.get("request"));
+                if (request == null || !"pending".equals(request.get("status"))) return null;
+                model.put("unit", request.get("name"));
+                model.put("mst", request.get("mst"));
+                model.put("mode", MODES.getOrDefault(String.valueOf(request.get("mode")), String.valueOf(request.get("mode"))));
+                model.put("opened", date(request.get("opened")));
+                model.put("applicant", request.get("applicant"));
+                model.put("workspaceName", request.get("workspace_name"));
+                model.put("plan", request.get("plan"));
+                v.put("unit", request.get("name"));
+                v.put("mst", request.get("mst"));
+                model.put("link", origin + "/#/van-hanh?tab=books");
             }
             case "G00" -> {
                 model.put("title", Objects.toString(data.get("title"), "Thông báo dịch vụ TrustBook"));
@@ -353,6 +391,27 @@ public class MailModels {
         }
         model.putIfAbsent("link", origin + "/#/portal/service");
         return model;
+    }
+
+    static final Map<String, String> MODES = Map.of("household", "Hộ kinh doanh", "sme", "Doanh nghiệp nhỏ và vừa",
+        "enterprise", "Doanh nghiệp", "agency", "Đại lý kế toán");
+
+    /** The reason an owner reads when a book request is declined: the standard text, or the operator's note for "other". */
+    static String declineReason(Object code, Object evidence) {
+        String standard = code == null ? null : org.klkt.klktaccouting.commerce.BookEnrollment.DECLINE_REASONS.get(code.toString());
+        if (standard != null && !standard.isEmpty()) return standard;
+        return Objects.toString(evidence, "");
+    }
+
+    /** A line of the operations digest I01 that is not a payment, such as a book request waiting for review. */
+    public static Map<String, Object> task(String code, String kind, String waiting) {
+        var out = new LinkedHashMap<String, Object>();
+        out.put("code", code);
+        out.put("kind", kind);
+        out.put("waiting", waiting);
+        out.put("label", code + ", " + kind);
+        out.put("detail", "chờ " + waiting);
+        return out;
     }
 
     /** One line of the operations digest I01. */
@@ -429,14 +488,23 @@ public class MailModels {
                 model.put("received", money(2_544_300));
             }
             case "E08" -> { model.put("claimAmount", money(2_844_300)); model.put("claimAt", "09:40, 10/12/2026"); }
-            case "E10" -> model.put("reference", "FT26344123456");
             case "E11" -> { model.put("reason", REJECT_REASONS.get("not_received")); model.put("message", "Bạn gửi giúp ảnh biên lai có mã giao dịch."); model.put("claimAmount", money(2_844_300)); }
             case "E12", "E13" -> {
                 model.put("unit", "Công ty TNHH Minh An"); model.put("mst", "0101234567"); model.put("opened", "01/01/2026");
                 model.put("approved", true); model.put("reason", ""); v.put("unit", "Công ty TNHH Minh An");
-                if ("E13".equals(template)) model.put("variant", "approved");
+                if ("E13".equals(template)) { model.put("variant", "approved"); model.put("link", bookLink("0101234567")); }
             }
-            case "E14" -> { model.put("invoice", "1C26TTB 00000123"); model.put("issued", "11/12/2026"); }
+            case "E10" -> { model.put("reference", "FT26344123456"); model.put("hasBook", false); }
+            case "E14" -> {
+                model.put("invoice", "1C26TTB 123"); model.put("series", "1C26TTB"); model.put("number", "123");
+                model.put("lookupCode", "A1B2C3D4"); model.put("issued", "11/12/2026"); model.put("hasFile", false);
+            }
+            case "I02" -> {
+                model.put("unit", "Công ty TNHH Minh An"); model.put("mst", "0101234567"); model.put("mode", MODES.get("sme"));
+                model.put("opened", "01/01/2026"); model.put("applicant", "Nguyễn Văn A"); model.put("workspaceName", "Công ty Minh An");
+                model.put("plan", "Basic"); v.put("unit", "Công ty TNHH Minh An"); v.put("mst", "0101234567");
+                model.put("link", origin + "/#/van-hanh?tab=books");
+            }
             case "E15" -> { model.put("days", 7L); model.put("ends", "17/12/2026"); model.put("plan", "Basic"); v.put("headline", "còn 7 ngày"); }
             case "E16" -> {
                 model.put("inviter", "Nguyễn Văn A"); model.put("workspaceName", "Công ty Minh An"); model.put("role", ROLES.get("billing"));
@@ -445,9 +513,10 @@ public class MailModels {
             case "E17" -> { model.put("toPlan", "Pro"); model.put("total", money(9_900_000)); model.put("validUntil", "17:30, 17/12/2026"); }
             case "I01" -> {
                 model.put("items", List.of(item("TB123456", "Khách báo đã chuyển", 2_844_300, "25 phút"),
-                    item("TB654321", "Chờ duyệt", 499_000, "1 giờ 10 phút")));
-                v.put("n", 2);
-                model.put("link", origin + "/#/van-hanh?tab=payments");
+                    item("TB654321", "Chờ duyệt", 499_000, "1 giờ 10 phút"),
+                    task("0101234567", "Yêu cầu mở sổ", "5 giờ làm việc")));
+                v.put("n", 3);
+                model.put("link", origin + "/#/van-hanh");
             }
             case "G00" -> { model.put("title", "Đã nhận tiền, dịch vụ đang khởi tạo lâu hơn dự kiến"); v.put("title", model.get("title")); }
             default -> { }

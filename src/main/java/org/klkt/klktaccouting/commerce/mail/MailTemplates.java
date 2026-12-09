@@ -22,6 +22,8 @@ import java.util.regex.Pattern;
 public class MailTemplates {
     public record Rendered(String subject, String preheader, String html, String text) {}
     public record Info(String code, String name, String description) {}
+    /** A file sent with a mail, for example the PDF of a service invoice (E14). */
+    public record Attachment(String name, String contentType, byte[] content) {}
 
     /** Every template the sender knows, in the order the operations console lists them. */
     public static final List<Info> CATALOG = List.of(
@@ -43,7 +45,8 @@ public class MailTemplates {
         new Info("E16", "Lời mời thành viên", "Chủ không gian mời thành viên"),
         new Info("E17", "Báo giá đổi gói", "Báo giá đã duyệt và gửi khách"),
         new Info("E18", "Giao dịch cần đối soát", "Đã thấy tiền nhưng cần kiểm tra"),
-        new Info("I01", "Vận hành: khoản chờ xử lý", "Gửi hộp thư vận hành, tối đa một thư mỗi giờ"),
+        new Info("I01", "Vận hành: việc chờ xử lý", "Gửi hộp thư vận hành, tối đa một thư mỗi giờ"),
+        new Info("I02", "Vận hành: yêu cầu mở sổ mới", "Khách gửi yêu cầu mở sổ, gửi hộp thư vận hành"),
         new Info("G00", "Thông báo chung", "Thông báo dịch vụ khác"));
     public static final Set<String> CODES = CATALOG.stream().map(Info::code).collect(java.util.stream.Collectors.toUnmodifiableSet());
 

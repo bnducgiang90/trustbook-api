@@ -4,12 +4,18 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import javax.sql.DataSource;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 
 /**
@@ -182,15 +188,85 @@ public class OpsConsole {
         return out;
     }
 
-    // Invoices: paid orders whose e-invoice is not issued yet.
+    // Invoices: paid orders whose e-invoice is not issued yet, and those recorded by staff in the last 24 hours.
     @GetMapping("/invoices")
     public Object invoices(@RequestAttribute("user") Map<String,Object> user){
         operator(user);
         return db.queryForList("""
-            select i.order_id,i.state,i.created_at,o.transfer_code,o.buyer_name,o.buyer_tax,o.email,o.total,o.paid_at,w.name as workspace_name
+            select i.order_id,i.state,i.created_at,o.transfer_code,o.buyer_name,o.buyer_tax,o.email,o.total,o.paid_at,w.name as workspace_name,
+                   i.series,i.number,i.lookup_code,i.lookup_url,i.issued_at,i.recorded_at,i.file_id is not null as has_file,
+                   coalesce(op.name,i.issued_by) as issued_by_name
             from commerce.invoice_request i join commerce.orders o on o.id=i.order_id join commerce.workspace w on w.id=o.workspace
-            where i.state in ('pending','error') order by i.state desc,i.created_at limit 200
+            left join commerce.operator op on op.user_id=i.issued_by
+            where i.state in ('pending','error') or (i.issued_by is not null and i.recorded_at>now()-interval '24 hours')
+            order by i.state desc,i.created_at limit 200
             """);
+    }
+
+    static final ZoneId ZONE=ZoneId.of("Asia/Ho_Chi_Minh");
+    static final int INVOICE_PDF_MAX=5*1024*1024;
+    /**
+     * Spec P1: while no e-invoice provider is connected, staff issue the invoice on the provider's site and record it here.
+     * The owner gets E14 with the series, number, lookup code and the PDF. A record can be corrected for 24 hours.
+     */
+    @Transactional
+    @PostMapping(value="/invoices/{id}/issue",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Object issueInvoice(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,
+                               @RequestParam String series,@RequestParam String number,@RequestParam String issuedOn,
+                               @RequestParam String lookupUrl,@RequestParam(required=false) String lookupCode,
+                               @RequestPart(name="file",required=false) MultipartFile file){
+        String uid=operator(user);
+        var rows=db.queryForList("""
+            select i.state,i.issued_by,i.recorded_at,i.file_id,o.paid_at from commerce.invoice_request i join commerce.orders o on o.id=i.order_id
+            where i.order_id=? for update of i
+            """,id);
+        if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var current=rows.get(0);
+        boolean edit="issued".equals(current.get("state"));
+        if(edit && current.get("issued_by")==null)throw CommerceService.conflict("Hóa đơn này do nhà cung cấp hóa đơn điện tử phát hành, không sửa ở đây.");
+        if(edit && ((Timestamp)current.get("recorded_at")).toInstant().isBefore(Instant.now().minusSeconds(24*3600)))
+            throw CommerceService.conflict("Đã quá 24 giờ kể từ khi ghi nhận. Sai sót sau thời hạn này xử lý bằng hóa đơn điều chỉnh hoặc thay thế.");
+        String s=Objects.toString(series,"").strip().toUpperCase(Locale.ROOT);
+        if(!s.matches("[0-9][CK][0-9]{2}[A-Z]{3}"))throw CommerceService.bad("Ký hiệu hóa đơn gồm 7 ký tự, ví dụ 1C26TTB.");
+        String n=Objects.toString(number,"").strip();
+        if(!n.matches("[0-9]{1,8}"))throw CommerceService.bad("Số hóa đơn là dãy số, tối đa 8 chữ số.");
+        n=n.replaceFirst("^0+(?=.)","");
+        LocalDate day;
+        try{day=LocalDate.parse(Objects.toString(issuedOn,"").strip());}
+        catch(java.time.format.DateTimeParseException e){throw CommerceService.bad("Nhập ngày phát hành.");}
+        if(day.isAfter(LocalDate.now(ZONE)))throw CommerceService.bad("Ngày phát hành không được ở tương lai.");
+        if(current.get("paid_at")!=null && day.isBefore(((Timestamp)current.get("paid_at")).toInstant().atZone(ZONE).toLocalDate()))
+            throw CommerceService.bad("Ngày phát hành không được trước ngày khách thanh toán.");
+        String url=CommerceService.field(lookupUrl,1500);
+        try{
+            var uri=java.net.URI.create(url);
+            if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null)throw new IllegalArgumentException();
+        }catch(IllegalArgumentException e){throw CommerceService.bad("Đường dẫn tra cứu phải bắt đầu bằng https://.");}
+        String code=optional(lookupCode,60);
+        UUID fileId=(UUID)current.get("file_id");
+        if(file!=null && !file.isEmpty()){
+            if(file.getSize()>INVOICE_PDF_MAX)throw CommerceService.bad("File PDF tối đa 5 MB.");
+            byte[] data;
+            try{data=file.getBytes();}catch(java.io.IOException e){throw CommerceService.bad("Không đọc được file PDF.");}
+            if(!"application/pdf".equals(PaymentFiles.sniff(data)))throw CommerceService.bad("Chỉ nhận file PDF của hóa đơn.");
+            fileId=UUID.randomUUID();
+            db.update("insert into commerce.invoice_file(id,order_id,sha256,name,content_type,size,content,uploaded_by) values(?,?,?,?,?,?,?,?)",
+                fileId,id,PaymentFiles.sha256(data),PaymentFiles.cleanName(file.getOriginalFilename()),"application/pdf",data.length,data,uid);
+        }
+        Timestamp issued=Timestamp.from(day.atStartOfDay(ZONE).toInstant());
+        db.update("""
+            update commerce.invoice_request set state='issued',series=?,number=?,reference=?,issued_at=?,lookup_url=?,lookup_code=?,file_id=?,
+              issued_by=?,recorded_at=coalesce(recorded_at,now()) where order_id=?
+            """,s,n,s+" "+n,issued,url,code.isEmpty()?null:code,fileId,uid,id);
+        if(!edit)
+            db.update("""
+                insert into commerce.notice(workspace,event_key,title,order_id)
+                select workspace,'invoice-'||id,'Hóa đơn dịch vụ đã phát hành',id from commerce.orders where id=?
+                on conflict do nothing
+                """,id);
+        ops.log(uid,edit?"invoice.correct":"invoice.issue",id.toString(),write(Map.of("series",s,"number",n,"issued",day.toString(),
+            "file",fileId==null?"":fileId.toString())));
+        return Map.of("state","issued","reference",s+" "+n,"corrected",edit);
     }
     @Transactional
     @PostMapping("/invoices/{id}/requeue")
@@ -262,12 +338,23 @@ public class OpsConsole {
     public Object bookReviews(@RequestAttribute("user") Map<String,Object> user){
         operator(user);
         return db.queryForList("""
-            select r.id,r.mst,r.name,r.mode,r.opened,r.email,r.created_at,w.name as workspace_name,w.plan
+            select r.id,r.mst,r.name,r.mode,r.opened,r.email,r.address,r.created_at,w.name as workspace_name,w.plan
             from commerce.unit_request r join commerce.workspace w on w.id=r.workspace
             where r.status='pending' order by r.created_at limit 200
             """);
     }
-    public record BookDecision(boolean approve,String evidence){}
+    /** Standard reasons for not approving a book request, in the order the console offers them. */
+    @GetMapping("/book-reviews/reasons")
+    public Object declineReasons(@RequestAttribute("user") Map<String,Object> user){
+        operator(user);
+        var labels=Map.of("inactive","MST không hoạt động","no_authority","Không chứng minh được quyền đại diện",
+            "exists","Đơn vị đã có sổ trên TrustBook","mismatch","Thông tin không khớp tra cứu","other","Khác");
+        var out=new ArrayList<Map<String,Object>>();
+        for(var e:BookEnrollment.DECLINE_REASONS.entrySet())
+            out.add(Map.of("code",e.getKey(),"label",labels.get(e.getKey()),"message",e.getValue()));
+        return out;
+    }
+    public record BookDecision(boolean approve,String evidence,String declineCode){}
     @Transactional
     @PostMapping("/book-reviews/{id}")
     public Object decideBook(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody BookDecision in){
@@ -277,8 +364,10 @@ public class OpsConsole {
         var before=db.queryForList("select status from commerce.unit_request where id=?",id);
         if(before.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if(!"pending".equals(before.get(0).get("status")))throw CommerceService.conflict("Yêu cầu mở sổ đã được xử lý.");
-        books.decide(id,new BookEnrollment.Review(in.approve(),proof));
-        ops.log(uid,in.approve()?"book.approve":"book.decline",id.toString(),write(Map.of("evidence",proof)));
+        String reason=in.approve()?null:Objects.toString(in.declineCode(),"").strip();
+        if(!in.approve() && !BookEnrollment.DECLINE_REASONS.containsKey(reason))throw CommerceService.bad("Chọn lý do không duyệt.");
+        books.decide(id,new BookEnrollment.Review(in.approve(),proof,reason));
+        ops.log(uid,in.approve()?"book.approve":"book.decline",id.toString(),write(Map.of("evidence",proof,"reason",reason==null?"":reason)));
         return Map.of("status",in.approve()?"approved":"declined");
     }
 
@@ -322,6 +411,31 @@ public class OpsConsole {
         db.update("insert into purchase.unit(mst,name) select tax_code,k_name from public.k_orgs where tax_code=? on conflict do nothing",code);
         ops.log(uid,"unit.manager",code,write(Map.of("username",in.username().strip(),"evidence",proof)));
         return Map.of("mst",code,"username",in.username().strip(),"role","manager");
+    }
+
+    // Spec P5: the bell of the console. Every operator sees the notices of role "ops" until finance and admin roles arrive.
+    @GetMapping("/notices")
+    public Object notices(@RequestAttribute("user") Map<String,Object> user){
+        String uid=operator(user);
+        var items=db.queryForList("""
+            select n.id,n.kind,n.ref,n.title,n.link,n.created_at,n.created_at>coalesce(r.read_until,'-infinity') as unread
+            from commerce.staff_notice n left join commerce.staff_notice_read r on r.user_id=?
+            where n.role='ops' order by n.created_at desc limit 30
+            """,uid);
+        long unread=db.queryForObject("""
+            select count(*) from commerce.staff_notice n left join commerce.staff_notice_read r on r.user_id=?
+            where n.role='ops' and n.created_at>coalesce(r.read_until,'-infinity')
+            """,Long.class,uid);
+        return Map.of("items",items,"unread",unread);
+    }
+    @PostMapping("/notices/read")
+    public Object readNotices(@RequestAttribute("user") Map<String,Object> user){
+        String uid=operator(user);
+        db.update("""
+            insert into commerce.staff_notice_read(user_id,read_until) values(?,now())
+            on conflict(user_id) do update set read_until=excluded.read_until
+            """,uid);
+        return Map.of("unread",0);
     }
 
     @GetMapping("/log")

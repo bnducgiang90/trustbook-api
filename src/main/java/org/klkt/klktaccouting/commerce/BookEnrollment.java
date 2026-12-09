@@ -18,8 +18,30 @@ public class BookEnrollment {
     private final JdbcTemplate db;
     private final CommerceService service;
     private final String key;
-    public BookEnrollment(DataSource source,CommerceService service,@Value("${TRUSTBOOK_ENROLLMENT_KEY:}") String key){
-        db=new JdbcTemplate(source);this.service=service;this.key=key;
+    private final org.klkt.klktaccouting.commerce.mail.MailOutbox outbox;
+    private final String opsMail;
+    /** Catalog template copied into a new unit (spec P6). Household books use the cash book and get none. */
+    public static final String CATALOG_TEMPLATE="TT99-2026";
+    /** Standard reasons for declining a book request (spec P5); "other" needs the operator's note, which the owner sees. */
+    public static final Map<String,String> DECLINE_REASONS=new LinkedHashMap<>();
+    static{
+        DECLINE_REASONS.put("inactive","Mã số thuế không còn hoạt động theo tra cứu của cơ quan thuế.");
+        DECLINE_REASONS.put("no_authority","Chưa chứng minh được quyền đại diện cho đơn vị.");
+        DECLINE_REASONS.put("exists","Đơn vị đã có sổ trên TrustBook. Nhờ quản trị của sổ đó cấp quyền cho bạn.");
+        DECLINE_REASONS.put("mismatch","Tên hoặc địa chỉ đơn vị không khớp với thông tin tra cứu mã số thuế.");
+        DECLINE_REASONS.put("other","");
+    }
+    public BookEnrollment(DataSource source,CommerceService service,@Value("${TRUSTBOOK_ENROLLMENT_KEY:}") String key,
+                          org.klkt.klktaccouting.commerce.mail.MailOutbox outbox,@Value("${trustbook.mail.ops:}") String opsMail){
+        db=new JdbcTemplate(source);this.service=service;this.key=key;this.outbox=outbox;this.opsMail=opsMail;
+    }
+    /** Copies the catalog template into a unit that has no accounts yet. Returns the number of accounts added. */
+    public int seedCatalog(String mst,String actor){
+        var added=db.queryForList("""
+            select public.sp_seed_unit_catalog(?,?,?) as added
+            where exists(select from public.dm_template where code=? and state='published')
+            """,Integer.class,mst,CATALOG_TEMPLATE,actor,CATALOG_TEMPLATE);
+        return added.isEmpty()||added.get(0)==null?0:added.get(0);
     }
     public record Book(String mst,String name,String mode,LocalDate opened,String email,boolean authorized,Integer draftVersion,String address){}
     public record Draft(int version,String name,String mst,String email,String opened,String mode,String address){}
@@ -57,7 +79,9 @@ public class BookEnrollment {
     private int draftVersion(UUID wid,String uid){
         return db.queryForObject("select coalesce(max(version),0) from commerce.setup_draft where workspace=? and applicant=?",Integer.class,wid,uid);
     }
-    public record Review(boolean approve,String evidence){}
+    public record Review(boolean approve,String evidence,String declineCode){
+        public Review(boolean approve,String evidence){this(approve,evidence,null);}
+    }
     @Transactional
     @PostMapping("/workspaces/{wid}/book-requests")
     public Object apply(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID wid,@RequestBody Book input) {
@@ -88,6 +112,10 @@ public class BookEnrollment {
             if(draftVersion(wid,uid)!=input.draftVersion())throw CommerceService.conflict("Nháp đã thay đổi. Tải lại trước khi gửi.");
             db.update("delete from commerce.setup_draft where workspace=? and applicant=?",wid,uid);
         }
+        // I02: the operations inbox learns about the request at once; the bell of the console gets it from a trigger.
+        if(outbox!=null && opsMail!=null && !opsMail.isBlank())
+            outbox.enqueue("ops-book-"+result.get(0).get("id")+"-"+System.currentTimeMillis(),"I02",opsMail,
+                Map.of("request",result.get(0).get("id").toString()),3,wid,null);
         return result.get(0);
     }
     @Transactional
@@ -191,8 +219,15 @@ public class BookEnrollment {
             db.update("insert into portal_v2.unit_access(mst,user_id,role) values(?,?,'manager')",mst,applicant);
             service.setup((UUID)r.get("workspace"),applicant,new CommerceService.Setup(mst,day,(String)r.get("mode"),true,null,null));
             db.update("insert into portal_v2.unit_profile(mst,mode) values(?,?)",mst,r.get("mode"));
+            if(!"household".equals(r.get("mode")))seedCatalog(mst,"book-approval");
         }
-        db.update("update commerce.unit_request set status=?,reviewed_at=now(),evidence=? where id=?",input.approve()?"approved":"declined",evidence,id);
+        String decline=null;
+        if(!input.approve() && input.declineCode()!=null && !input.declineCode().isBlank()){
+            decline=input.declineCode().strip();
+            if(!DECLINE_REASONS.containsKey(decline))throw CommerceService.bad("Chọn lý do không duyệt.");
+        }
+        db.update("update commerce.unit_request set status=?,reviewed_at=now(),evidence=?,decline_code=? where id=?",
+            input.approve()?"approved":"declined",evidence,decline,id);
         // E13: the owner learns the result.
         db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",r.get("workspace"),
             (input.approve()?"book-approved-":"book-declined-")+id+"-"+System.currentTimeMillis(),

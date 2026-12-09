@@ -171,11 +171,12 @@ public class MailSender {
         }
         try {
             byte[] qr = WITH_QR.contains(template) && model.get("qr") != null ? VietQr.png(model.get("qr").toString(), 440) : null;
+            MailTemplates.Attachment file = model.get("attachment") instanceof MailTemplates.Attachment a ? a : null;
             String messageId;
             if (brevo != null && brevo.enabled()) {
-                messageId = brevo.send(recipient, from, fromName, replyTo, rendered, qr);
+                messageId = brevo.send(recipient, from, fromName, replyTo, rendered, qr, file);
             } else {
-                MimeMessage message = compose(mail.createMimeMessage(), recipient, new InternetAddress(from, fromName, "UTF-8"), replyTo, rendered, logo, qr);
+                MimeMessage message = compose(mail.createMimeMessage(), recipient, new InternetAddress(from, fromName, "UTF-8"), replyTo, rendered, logo, qr, file);
                 mail.send(message);
                 messageId = message.getMessageID();
             }
@@ -225,7 +226,14 @@ public class MailSender {
      */
     static MimeMessage compose(MimeMessage message, String to, InternetAddress sender, String replyTo, MailTemplates.Rendered rendered,
                                byte[] logo, byte[] qr) throws jakarta.mail.MessagingException {
-        var helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_RELATED, "UTF-8");
+        return compose(message, to, sender, replyTo, rendered, logo, qr, null);
+    }
+
+    static MimeMessage compose(MimeMessage message, String to, InternetAddress sender, String replyTo, MailTemplates.Rendered rendered,
+                               byte[] logo, byte[] qr, MailTemplates.Attachment file) throws jakarta.mail.MessagingException {
+        // With a file the root becomes multipart/mixed so every client lists it; the images stay in the related part.
+        var helper = new MimeMessageHelper(message, file == null ? MimeMessageHelper.MULTIPART_MODE_RELATED
+            : MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED, "UTF-8");
         helper.setTo(to);
         helper.setFrom(sender);
         if (replyTo != null && !replyTo.isBlank()) helper.setReplyTo(replyTo);
@@ -233,6 +241,7 @@ public class MailSender {
         helper.setText(rendered.text(), rendered.html());
         if (logo != null) inline(helper, "logo", "trustbook-logo.png", logo);
         if (qr != null) inline(helper, "qr", "ma-qr-chuyen-khoan.png", qr);
+        if (file != null) helper.addAttachment(file.name(), new jakarta.mail.util.ByteArrayDataSource(file.content(), file.contentType()));
         return message;
     }
 

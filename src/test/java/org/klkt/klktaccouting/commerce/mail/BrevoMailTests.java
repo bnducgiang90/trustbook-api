@@ -47,6 +47,13 @@ class BrevoMailTests {
         assertFalse(plain.containsKey("replyTo"));
     }
 
+    /** Spec P1: the PDF of a service invoice travels next to the QR code. */
+    @Test void payloadCarriesTheInvoicePdf() {
+        var pdf = new MailTemplates.Attachment("hoa-don.pdf", "application/pdf", new byte[]{'%', 'P', 'D', 'F', '-'});
+        var out = brevo("brevo", "k", "http://x").payload("kh@example.test", "tb@example.test", "TrustBook Cloud", "", MAIL, null, pdf);
+        assertEquals(List.of(Map.of("name", "hoa-don.pdf", "content", "JVBERi0=")), out.get("attachment"));
+    }
+
     @Test void sendsAndReadsAnswers() throws Exception {
         var answer = new AtomicReference<>(new Object[]{201, "{\"messageId\":\"<abc@brevo>\"}"});
         var key = new AtomicReference<String>();

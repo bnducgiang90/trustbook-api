@@ -1,8 +1,12 @@
 Hóa đơn điện tử cho đơn [(${order.code})] đã được phát hành.
 
-Số hóa đơn: [(${invoice})]
+[# th:if="${series != ''}"]Ký hiệu: [(${series})]
+Số hóa đơn: [(${number})][/][# th:if="${series == ''}"]Số hóa đơn: [(${invoice})][/][# th:if="${lookupCode != ''}"]
+Mã tra cứu: [(${lookupCode})][/]
 Ngày phát hành: [(${issued})]
 Số tiền: [(${order.total})]
 Bên mua: [(${order.buyer})]
 
-Tra cứu hóa đơn: [(${link})]
+[# th:if="${hasFile}"]Bản PDF của hóa đơn nằm trong tệp đính kèm của thư này.
+
+[/]Tra cứu hóa đơn: [(${link})]

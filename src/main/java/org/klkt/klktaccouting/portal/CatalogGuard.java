@@ -20,6 +20,23 @@ public class CatalogGuard {
     private final JdbcTemplate db;
     public CatalogGuard(DataSource source){db=new JdbcTemplate(source);}
 
+    /** Chart of accounts and opening balances: only a manager of the unit may change them (spec P6, Q6). */
+    public static final java.util.Set<String> CHART_TABLES=java.util.Set.of("tbldmtaikhoan","tbldmtaikhoan_chitiet");
+    public static final String CHART_REFUSED="Chỉ quản trị đơn vị được sửa hệ thống tài khoản và số dư đầu kỳ. Nhờ quản trị đơn vị thực hiện.";
+
+    /**
+     * A unit carried over from the older system may have no manager yet; its own users keep editing as before
+     * until an operator names the first manager.
+     */
+    public boolean mayEditChart(java.util.Map<String,Object> user){
+        if(user==null || user.get("tax_code")==null)return false;
+        String mst=user.get("tax_code").toString(),uid=Objects.toString(user.get("uid"),"");
+        return Boolean.TRUE.equals(db.queryForObject("""
+            select not exists(select from portal_v2.unit_access where mst=? and role='manager')
+                or exists(select from portal_v2.unit_access where mst=? and user_id=? and role='manager')
+            """,Boolean.class,mst,mst,uid));
+    }
+
     /**
      * Asset code must be unique among active cards of one accounting unit (workbook: "mã 01 dùng cho 4 tài sản").
      * Applies to new cards only: tbldmtaisan has no surrogate id, and an edit keeps its own code.

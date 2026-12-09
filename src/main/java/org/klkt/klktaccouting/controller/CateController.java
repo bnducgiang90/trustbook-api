@@ -119,10 +119,23 @@ public class CateController {
         }
     }
 
+    private ResponseEntity<?> chartRefused(Map<String, Object> user, Object table) {
+        if (table != null && !org.klkt.klktaccouting.portal.CatalogGuard.CHART_TABLES.contains(table.toString())) return null;
+        if (catalogGuard.mayEditChart(user)) return null;
+        Map<String, Object> refused = new HashMap<>();
+        refused.put("errorCode", "403");
+        refused.put("errorMessage", org.klkt.klktaccouting.portal.CatalogGuard.CHART_REFUSED);
+        refused.put("message", org.klkt.klktaccouting.portal.CatalogGuard.CHART_REFUSED);
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(refused);
+    }
+
     @PostMapping("/upsert")
     public ResponseEntity<?> upsert_cate(HttpServletRequest request, @RequestBody Map<String, Object> data) {
         try {
             Map<String, Object> user_info = (Map<String, Object>)request.getAttribute("user");
+            if (data.get("table_code") == null) return ResponseEntity.badRequest().build();
+            ResponseEntity<?> chart = chartRefused(user_info, data.get("table_code"));
+            if (chart != null) return chart;
             // G14: one active asset card per code in a unit; the legacy procedure accepted duplicates.
             if ("tbldmtaisan".equals(data.get("table_code")) && user_info != null
                 && catalogGuard.assetCodeTaken(String.valueOf(user_info.get("tax_code")), String.valueOf(data.get("ma_taisan")), data.get("id"))) {
@@ -152,6 +165,9 @@ public class CateController {
     public ResponseEntity<?> update_status(HttpServletRequest request, @RequestBody Map<String, Object> data) {
         try {
             Map<String, Object> user_info = (Map<String, Object>)request.getAttribute("user");
+            if (data.get("table_code") == null) return ResponseEntity.badRequest().build();
+            ResponseEntity<?> chart = chartRefused(user_info, data.get("table_code"));
+            if (chart != null) return chart;
             data.put("user", user_info);
             LOGGER.info("data: {}", data);
             Map<String, Object> rs = this.cateService.update_status(data);
@@ -173,6 +189,8 @@ public class CateController {
     public ResponseEntity<?> dmtaikhoan_update_balance(HttpServletRequest request, @RequestBody Map<String, Object> data) {
         try {
             Map<String, Object> user_info = (Map<String, Object>)request.getAttribute("user");
+            ResponseEntity<?> chart = chartRefused(user_info, null);
+            if (chart != null) return chart;
             data.put("user", user_info);
             LOGGER.info("data: {}", data);
             Map<String, Object> rs = this.cateService.dmtaikhoan_update_balance(data);

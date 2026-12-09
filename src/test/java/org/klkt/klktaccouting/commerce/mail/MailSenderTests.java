@@ -72,4 +72,19 @@ class MailSenderTests {
         assertEquals(java.util.Map.of("<logo>", "trustbook-logo.png", "<qr>", "ma-qr-chuyen-khoan.png"), images);
         assertTrue(((jakarta.mail.internet.MimeBodyPart) related.getBodyPart(0)).getContentType().startsWith("multipart/alternative"));
     }
+
+    /** Spec P1: the invoice PDF is a real attachment next to the related part with the images. */
+    @Test void invoicePdfIsAnAttachment() throws Exception {
+        var message = new jakarta.mail.internet.MimeMessage(jakarta.mail.Session.getInstance(new java.util.Properties()));
+        var rendered = new MailTemplates.Rendered("Tiêu đề", "Xem trước", "<img src=\"cid:logo\">", "Chữ thuần");
+        var pdf = new MailTemplates.Attachment("hoa-don.pdf", "application/pdf", new byte[]{'%', 'P', 'D', 'F', '-'});
+        MailSender.compose(message, "a@example.test", new jakarta.mail.internet.InternetAddress("tb@example.test", "TrustBook Cloud", "UTF-8"),
+            "", rendered, new byte[]{1, 2, 3}, null, pdf);
+        message.saveChanges();
+        var mixed = (jakarta.mail.internet.MimeMultipart) message.getContent();
+        assertTrue(mixed.getContentType().startsWith("multipart/mixed"), mixed.getContentType());
+        var names = new java.util.ArrayList<String>();
+        for (int i = 0; i < mixed.getCount(); i++) names.add(mixed.getBodyPart(i).getFileName());
+        assertTrue(names.contains("hoa-don.pdf"), names.toString());
+    }
 }

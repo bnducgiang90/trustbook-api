@@ -1,8 +1,8 @@
 <th:block th:fragment="content">
-<p style="margin:0 0 16px 0;">Có <b th:text="${vars.n}">0</b> khoản thanh toán đang chờ xử lý.</p>
+<p style="margin:0 0 16px 0;">Có <b th:text="${vars.n}">0</b> việc đang chờ xử lý trên bàn vận hành.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
 <th:block th:each="item : ${items}"><tr th:replace="~{parts :: row(${item.label}, ${item.detail})}"></tr></th:block>
 </table>
-<table th:replace="~{parts :: button('Mở tab Thanh toán', ${link})}"></table>
+<table th:replace="~{parts :: button('Mở bàn vận hành', ${link})}"></table>
 <p th:replace="~{parts :: link(${link})}"></p>
 </th:block>

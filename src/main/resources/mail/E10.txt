@@ -5,6 +5,8 @@ Mã giao dịch: [(${reference})][/][# th:if="${order.active}"]
 Thời hạn gói: [(${order.periodStart})] đến [(${order.periodEnd})][/]
 Hạn mức: [(${order.units})] đơn vị kế toán, [(${order.seats})] người dùng
 
-Bước tiếp theo là mở sổ cho đơn vị kế toán. Hóa đơn điện tử sẽ được gửi trong thư riêng sau khi phát hành.
+[# th:if="${hasBook}"]Sổ kế toán của bạn tiếp tục dùng bình thường. Hóa đơn điện tử sẽ được gửi trong thư riêng sau khi phát hành.
 
-Mở sổ cho đơn vị: [(${link})]
+Vào sổ kế toán: [(${bookLink})][/][# th:unless="${hasBook}"]Bước tiếp theo là mở sổ cho đơn vị kế toán. Hóa đơn điện tử sẽ được gửi trong thư riêng sau khi phát hành.
+
+Mở sổ cho đơn vị: [(${link})][/]

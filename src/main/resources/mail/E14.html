@@ -1,11 +1,15 @@
 <th:block th:fragment="content">
 <p style="margin:0 0 16px 0;">Hóa đơn điện tử cho đơn <b th:text="${order.code}">TB</b> đã được phát hành.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
-<tr th:replace="~{parts :: row('Số hóa đơn', ${invoice})}"></tr>
+<th:block th:if="${series != ''}"><tr th:replace="~{parts :: row('Ký hiệu', ${series})}"></tr>
+<tr th:replace="~{parts :: row('Số hóa đơn', ${number})}"></tr></th:block>
+<th:block th:if="${series == ''}"><tr th:replace="~{parts :: row('Số hóa đơn', ${invoice})}"></tr></th:block>
+<th:block th:if="${lookupCode != ''}"><tr th:replace="~{parts :: row('Mã tra cứu', ${lookupCode})}"></tr></th:block>
 <tr th:replace="~{parts :: row('Ngày phát hành', ${issued})}"></tr>
 <tr th:replace="~{parts :: row('Số tiền', ${order.total})}"></tr>
 <tr th:replace="~{parts :: row('Bên mua', ${order.buyer})}"></tr>
 </table>
+<p th:if="${hasFile}" style="margin:0 0 16px 0;">Bản PDF của hóa đơn nằm trong tệp đính kèm của thư này.</p>
 <table th:replace="~{parts :: button('Tra cứu hóa đơn', ${link})}"></table>
 <p th:replace="~{parts :: link(${link})}"></p>
 </th:block>

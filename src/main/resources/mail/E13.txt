@@ -1,6 +1,6 @@
 [# th:if="${approved}"]Sổ kế toán của [(${unit})] (MST [(${mst})]) đã sẵn sàng.
 
-Để vào sổ, bạn bấm "Áp dụng" ở mục Đơn vị kế toán, hoặc đăng nhập kế toán bằng MST của đơn vị.
+Mở đường dẫn bên dưới để vào sổ. Nếu chưa đăng nhập, bạn đăng nhập bằng email đã dùng để đăng ký TrustBook, hệ thống sẽ mở đúng sổ của đơn vị này.
 
 Vào sổ kế toán: [(${link})][/][# th:unless="${approved}"]Yêu cầu mở sổ cho [(${unit})] (MST [(${mst})]) chưa được duyệt.
 [# th:if="${reason != ''}"]

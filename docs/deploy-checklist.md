@@ -27,10 +27,12 @@ Chạy bằng tài khoản chủ database, mỗi tệp một lần theo đúng t
 5. `uat-workflow.sql`. Tên tệp dễ hiểu nhầm nhưng tệp này **bắt buộc chạy trên prod**: nó thêm các cột đang dùng thật như `replaces`, `handler`, `history`, `order_id`.
 6. `commerce-v2.sql`
 7. `commerce-v3.sql`: hàng đợi thư, mã xác thực 6 số, tài khoản nhận tiền, báo chuyển khoản, ghi nhận và duyệt tiền, hoàn tiền
-8. `grants.sql` (mục 3). Bản hiện tại có thêm quyền ghi 9 bảng danh mục `public.tbldm*`; thiếu quyền này thì thêm hoặc sửa danh mục báo lỗi máy chủ
+8. `product-v1.sql`: danh mục mẫu và hàm nạp danh mục cho đơn vị, ghi nhận hóa đơn dịch vụ thủ công, việc cần làm khi mở sổ, thông báo cho nhân viên vận hành
+9. `catalog-template-tt99.sql`: hệ thống tài khoản mẫu theo Thông tư 99 (sinh từ `tools/build-tt99-template.py`, kế toán trưởng duyệt theo `docs/tt99-template-review.md`)
+10. `grants.sql` (mục 3). Bản hiện tại có thêm quyền ghi 9 bảng danh mục `public.tbldm*`; thiếu quyền này thì thêm hoặc sửa danh mục báo lỗi máy chủ
 
 ```sh
-for f in portal-v2 commerce purchase-workflow purchase-ledger uat-workflow commerce-v2 commerce-v3; do
+for f in portal-v2 commerce purchase-workflow purchase-ledger uat-workflow commerce-v2 commerce-v3 product-v1 catalog-template-tt99; do
   psql -v ON_ERROR_STOP=1 -f src/main/resources/db/$f.sql || break
 done
 ```

@@ -1,5 +1,5 @@
-Có [(${vars.n})] khoản thanh toán đang chờ xử lý.
+Có [(${vars.n})] việc đang chờ xử lý trên bàn vận hành.
 [# th:each="item : ${items}"]
-[(${item.code})], [(${item.kind})]: [(${item.amount})], chờ [(${item.waiting})][/]
+[(${item.label})]: [(${item.detail})][/]
 
-Mở tab Thanh toán: [(${link})]
+Mở bàn vận hành: [(${link})]

@@ -1,0 +1,15 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Có yêu cầu mở sổ mới cần kiểm tra.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('Đơn vị', ${unit})}"></tr>
+<tr th:replace="~{parts :: row('Mã số thuế', ${mst})}"></tr>
+<tr th:replace="~{parts :: row('Loại sổ', ${mode})}"></tr>
+<tr th:replace="~{parts :: row('Ngày mở sổ', ${opened})}"></tr>
+<tr th:replace="~{parts :: row('Người gửi', ${applicant})}"></tr>
+<tr th:replace="~{parts :: row('Không gian', ${workspaceName})}"></tr>
+<tr th:replace="~{parts :: row('Gói', ${plan})}"></tr>
+</table>
+<p style="margin:0 0 16px 0;">Tra cứu mã số thuế, đối chiếu tên và địa chỉ, rồi duyệt hoặc ghi lý do không duyệt ở tab Mở sổ.</p>
+<table th:replace="~{parts :: button('Mở tab Mở sổ', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

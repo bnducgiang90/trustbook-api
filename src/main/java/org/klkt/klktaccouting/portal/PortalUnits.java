@@ -63,6 +63,10 @@ public class PortalUnits {
                 with scope(mst,uid) as (values(?::text,?::text))
                 select u.username,u.fullname,u.email,coalesce(a.role,'accountant') as role,
                   coalesce(k.tax_code=s.mst,false) as home,
+                  -- Spec P7: managers cannot change their own access or that of the subscription owner.
+                  u.u_id=s.uid as self,
+                  exists(select from commerce.unit c join commerce.membership o on o.workspace=c.workspace and o.role='owner'
+                    where c.mst=s.mst and o.user_id=u.u_id) as owner,
                   -- Voucher workflow: null when not assigned, false for a preparer, true for a reviewer who posts.
                   m.reviewer as reviewer,
                   exists(select from portal_v2.voucher_signer g where g.mst=s.mst and g.uid=u.u_id) as signer
@@ -87,6 +91,38 @@ public class PortalUnits {
                 """,p);
     }
 
+    static final String SELF_REFUSED="Bạn không thể tự thu hồi quyền của mình. Nhờ một quản trị khác, hoặc dùng Chuyển quyền quản trị.";
+    static final String OWNER_REFUSED="Người này là chủ gói dịch vụ của đơn vị. Không thể thu hồi hoặc hạ quyền của chủ gói.";
+
+    /**
+     * Spec P7: checks before a manager changes the access of someone else. Returns the target user id.
+     * Refuses changing oneself, and revoking or demoting the owner of the subscription the unit belongs to.
+     */
+    private String checkTarget(Map<String,Object> user,String username,boolean demote) throws SQLException {
+        var p=new LinkedHashMap<String,Object>();
+        p.put("username",Objects.toString(username,"").strip());
+        var target=database.executeQuery("select u_id from public.k_users where username=?",p);
+        if(target.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy người dùng này.");
+        String targetId=String.valueOf(target.get(0).get("u_id"));
+        if(targetId.equals(String.valueOf(user.get("uid")))) throw new ResponseStatusException(HttpStatus.CONFLICT,SELF_REFUSED);
+        var scope=PortalActor.from(user).parameters();
+        var manager=database.executeQuery("""
+                with s(mst,uid) as (values(?::text,?::text))
+                select 1 from s join portal_v2.unit_access a on a.mst=s.mst and a.user_id=s.uid and a.role='manager'
+                """,scope);
+        if(manager.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Chỉ quản trị đơn vị được cấp hoặc thu hồi quyền.");
+        if(demote){
+            var q=new LinkedHashMap<String,Object>();
+            q.put("mst",PortalActor.from(user).mst());q.put("target",targetId);
+            var owner=database.executeQuery("""
+                    select 1 from commerce.unit c join commerce.membership m on m.workspace=c.workspace and m.role='owner'
+                    where c.mst=? and m.user_id=?
+                    """,q);
+            if(!owner.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,OWNER_REFUSED);
+        }
+        return targetId;
+    }
+
     public record Grant(String username,String role) {}
     public record Profile(String mode) {}
     @PutMapping("/profile")
@@ -107,6 +143,7 @@ public class PortalUnits {
     public void grant(@RequestAttribute("user") Map<String,Object> user,@RequestBody Grant grant) throws SQLException {
         var p=PortalActor.from(user).parameters();
         if (grant.username()==null || !List.of("accountant","manager").contains(Objects.toString(grant.role(),""))) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        checkTarget(user,grant.username(),!"manager".equals(grant.role()));
         p.put("username",grant.username().strip());p.put("role",grant.role());
         int count=database.executeNonQuery("""
                 with s(mst,uid,username,role) as (values(?::text,?::text,?::text,?::text))
@@ -119,6 +156,7 @@ public class PortalUnits {
     }
     @DeleteMapping("/people")
     public void revoke(@RequestAttribute("user") Map<String,Object> user,@RequestParam String username) throws SQLException {
+        checkTarget(user,username,true);
         var p=PortalActor.from(user).parameters();p.put("username",username);
         // Someone who loses access to the unit also loses their voucher assignment there;
         // a user of the unit itself keeps it, since they stay an accountant of their own unit.
@@ -155,5 +193,15 @@ public class PortalUnits {
                 select tax_code from org
                 """,p);
         if(result.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Đơn vị đã tồn tại hoặc chưa có quyền tạo.");
+        // Spec P6: a new unit starts with the standard chart of accounts, currencies and a warehouse.
+        var seed=new LinkedHashMap<String,Object>();
+        seed.put("mst",input.mst());
+        database.executeNonQuery("insert into portal_v2.unit_profile(mst,mode) values(?,'sme') on conflict(mst) do nothing",seed);
+        seed.put("template",org.klkt.klktaccouting.commerce.BookEnrollment.CATALOG_TEMPLATE);
+        seed.put("check",org.klkt.klktaccouting.commerce.BookEnrollment.CATALOG_TEMPLATE);
+        database.executeQuery("""
+                select public.sp_seed_unit_catalog(?,?,'portal-create') as added
+                where exists(select from public.dm_template where code=? and state='published')
+                """,seed);
     }
 }

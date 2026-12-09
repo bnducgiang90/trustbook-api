@@ -6,7 +6,14 @@
 <th:block th:if="${order.active}"><tr th:replace="~{parts :: row('Thời hạn gói', ${order.period})}"></tr></th:block>
 <tr th:replace="~{parts :: row('Hạn mức', ${order.limits})}"></tr>
 </table>
+<th:block th:if="${hasBook}">
+<p style="margin:0 0 16px 0;">Sổ kế toán của bạn tiếp tục dùng bình thường. Hóa đơn điện tử sẽ được gửi trong thư riêng sau khi phát hành.</p>
+<table th:replace="~{parts :: button('Vào sổ kế toán', ${bookLink})}"></table>
+<p th:replace="~{parts :: link(${bookLink})}"></p>
+</th:block>
+<th:block th:unless="${hasBook}">
 <p style="margin:0 0 16px 0;">Bước tiếp theo là mở sổ cho đơn vị kế toán. Hóa đơn điện tử sẽ được gửi trong thư riêng sau khi phát hành.</p>
 <table th:replace="~{parts :: button('Mở sổ cho đơn vị', ${link})}"></table>
 <p th:replace="~{parts :: link(${link})}"></p>
+</th:block>
 </th:block>

@@ -379,6 +379,26 @@ public class OpsPayments {
             .body(out.toString().getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Minutes between two instants that fall on working time, Monday to Friday 08:00 to 17:30 in Vietnam. */
+    static long workingMinutes(Instant from, Instant to) {
+        if (!from.isBefore(to)) return 0;
+        long total = 0;
+        var day = from.atZone(ZONE).toLocalDate();
+        var last = to.atZone(ZONE).toLocalDate();
+        for (; !day.isAfter(last); day = day.plusDays(1)) {
+            var dow = day.getDayOfWeek();
+            if (dow == java.time.DayOfWeek.SATURDAY || dow == java.time.DayOfWeek.SUNDAY) continue;
+            Instant open = day.atTime(8, 0).atZone(ZONE).toInstant(), close = day.atTime(17, 30).atZone(ZONE).toInstant();
+            Instant a = from.isAfter(open) ? from : open, b = to.isBefore(close) ? to : close;
+            if (a.isBefore(b)) total += Duration.between(a, b).toMinutes();
+        }
+        return total;
+    }
+
+    private static String waiting(long minutes) {
+        return minutes < 60 ? minutes + " phút" : (minutes / 60) + " giờ " + (minutes % 60) + " phút";
+    }
+
     /** I01: at most one mail an hour to the shared operations inbox, listing reports and entries waiting. */
     @Scheduled(fixedDelayString = "${trustbook.ops-digest-ms:300000}", initialDelayString = "${trustbook.ops-digest-initial-ms:60000}")
     public void digest() {
@@ -392,14 +412,30 @@ public class OpsPayments {
             where e.state='proposed' and e.created_at<now()-interval '30 minutes'
             order by since limit 30
             """);
-        if (rows.isEmpty()) return;
         var items = new ArrayList<Map<String, Object>>();
+        Instant now = Instant.now();
         for (var r : rows) {
-            long minutes = Duration.between(((Timestamp) r.get("since")).toInstant(), Instant.now()).toMinutes();
-            String waiting = minutes < 60 ? minutes + " phút" : (minutes / 60) + " giờ " + (minutes % 60) + " phút";
-            items.add(MailModels.item(String.valueOf(r.get("code")), String.valueOf(r.get("kind")), CommerceService.number(r, "amount"), waiting));
+            long minutes = Duration.between(((Timestamp) r.get("since")).toInstant(), now).toMinutes();
+            items.add(MailModels.item(String.valueOf(r.get("code")), String.valueOf(r.get("kind")), CommerceService.number(r, "amount"), waiting(minutes)));
         }
-        String hour = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH").withZone(ZONE).format(Instant.now());
-        outbox.enqueue("ops-" + hour, "I01", opsMail, Map.of("items", items, "count", items.size()), 4, null, null);
+        boolean paymentsOnly = !items.isEmpty();
+        // Spec P5: book requests and customer requests left more than 4 working hours.
+        var tasks = db.queryForList("""
+            select mst as code,'Yêu cầu mở sổ' as kind,created_at as since from commerce.unit_request
+            where status='pending' and created_at<now()-interval '4 hours'
+            union all
+            select coalesce(nullif(email,''),'Khách hàng'),'Yêu cầu của khách',created_at from commerce.service_request
+            where state='open' and created_at<now()-interval '4 hours'
+            order by since limit 30
+            """);
+        for (var t : tasks) {
+            long minutes = workingMinutes(((Timestamp) t.get("since")).toInstant(), now);
+            if (minutes < 240) continue;
+            items.add(MailModels.task(String.valueOf(t.get("code")), String.valueOf(t.get("kind")), (minutes / 60) + " giờ làm việc"));
+            paymentsOnly = false;
+        }
+        if (items.isEmpty()) return;
+        String hour = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH").withZone(ZONE).format(now);
+        outbox.enqueue("ops-" + hour, "I01", opsMail, Map.of("items", items, "count", items.size(), "paymentsOnly", paymentsOnly), 4, null, null);
     }
 }

@@ -3,6 +3,7 @@ package org.klkt.klktaccouting.commerce;
 import org.junit.jupiter.api.Test;
 import org.klkt.klktaccouting.commerce.mail.MailModels;
 import org.klkt.klktaccouting.commerce.mail.MailTemplates;
+import org.klkt.klktaccouting.commerce.mail.MailModelsAccess;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import java.io.BufferedReader;
@@ -33,7 +34,7 @@ class MailTemplatesTests {
 
     @Test void everyTemplateRendersWithinTheRules() throws Exception {
         var banned = bannedWords();
-        assertEquals(20, MailTemplates.CATALOG.size());
+        assertEquals(21, MailTemplates.CATALOG.size());
         for (var info : MailTemplates.CATALOG) {
             var r = templates.render(info.code(), models.sample(info.code()));
             String code = info.code();
@@ -70,6 +71,47 @@ class MailTemplatesTests {
         assertEquals("Mã xác thực TrustBook của bạn: 482915", r.subject());
         assertTrue(r.text().contains("482915"));
         assertFalse(r.html().contains("cid:qr"));
+    }
+
+    /** Spec P2: the approval mail leads straight into the books of the unit. */
+    @Test void approvedBookMailOpensTheBooks() {
+        var r = templates.render("E13", models.sample("E13"));
+        assertTrue(r.html().contains("https://app.example.test/#/vao-so/0101234567"));
+        assertTrue(r.text().contains("Vào sổ kế toán: https://app.example.test/#/vao-so/0101234567"));
+        assertFalse(r.text().contains("Áp dụng"));
+    }
+
+    /** Spec P1: a manually recorded invoice shows its series, number and lookup code. */
+    @Test void invoiceMailShowsSeriesNumberAndLookupCode() {
+        var r = templates.render("E14", models.sample("E14"));
+        for (String s : List.of("Ký hiệu: 1C26TTB", "Số hóa đơn: 123", "Mã tra cứu: A1B2C3D4", "Ngày phát hành: 11/12/2026"))
+            assertTrue(r.text().contains(s), s);
+        assertFalse(r.text().contains("tệp đính kèm"));
+    }
+
+    /** Spec P5: the operations inbox hears about a book request at once. */
+    @Test void opsBookRequestMail() {
+        var r = templates.render("I02", models.sample("I02"));
+        assertEquals("Vận hành: yêu cầu mở sổ cho Công ty TNHH Minh An", r.subject());
+        for (String s : List.of("Mã số thuế: 0101234567", "Loại sổ: Doanh nghiệp nhỏ và vừa", "https://app.example.test/#/van-hanh?tab=books"))
+            assertTrue(r.text().contains(s), s);
+        var digest = templates.render("I01", models.sample("I01"));
+        assertTrue(digest.text().contains("0101234567, Yêu cầu mở sổ: chờ 5 giờ làm việc"), digest.text());
+    }
+
+    @Test void declineReasonUsesTheStandardTextOrTheNote() {
+        assertEquals(BookEnrollment.DECLINE_REASONS.get("inactive"), MailModelsAccess.declineReason("inactive", "ghi chú nội bộ"));
+        assertEquals("Thiếu giấy ủy quyền ký số.", MailModelsAccess.declineReason("other", "Thiếu giấy ủy quyền ký số."));
+        assertEquals("Ghi chú cũ", MailModelsAccess.declineReason(null, "Ghi chú cũ"));
+    }
+
+    /** Spec P5: four working hours, Monday to Friday 08:00 to 17:30 in Vietnam. */
+    @Test void workingMinutesSkipNightsAndWeekends() {
+        // Friday 16:30 to Monday 09:30 (Vietnam time) is one hour on Friday and one and a half on Monday.
+        var friday = java.time.Instant.parse("2026-12-11T09:30:00Z");
+        var monday = java.time.Instant.parse("2026-12-14T02:30:00Z");
+        assertEquals(150, OpsPayments.workingMinutes(friday, monday));
+        assertEquals(0, OpsPayments.workingMinutes(monday, friday));
     }
 
     @Test void moneyAndTimeUseVietnameseFormat() {

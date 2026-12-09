@@ -14,6 +14,8 @@ import java.util.Map;
 public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
     public ResponseEntity<Map<String,String>> httpStatus(org.springframework.web.server.ResponseStatusException ex) {
+        if (ex instanceof CodedStatusException coded)
+            return ResponseEntity.status(ex.getStatusCode()).body(Map.of("message", java.util.Objects.toString(ex.getReason(), ""), "code", coded.code()));
         return ResponseEntity.status(ex.getStatusCode()).body(Map.of("message", java.util.Objects.toString(ex.getReason(), "Yêu cầu không hợp lệ.")));
     }
 

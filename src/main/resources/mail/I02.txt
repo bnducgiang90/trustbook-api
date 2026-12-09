@@ -1,0 +1,13 @@
+Có yêu cầu mở sổ mới cần kiểm tra.
+
+Đơn vị: [(${unit})]
+Mã số thuế: [(${mst})]
+Loại sổ: [(${mode})]
+Ngày mở sổ: [(${opened})]
+Người gửi: [(${applicant})]
+Không gian: [(${workspaceName})]
+Gói: [(${plan})]
+
+Tra cứu mã số thuế, đối chiếu tên và địa chỉ, rồi duyệt hoặc ghi lý do không duyệt ở tab Mở sổ.
+
+Mở tab Mở sổ: [(${link})]

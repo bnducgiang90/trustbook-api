@@ -58,6 +58,11 @@ public class BrevoMail {
     /** Sends one mail and returns Brevo's message id. */
     public String send(String to, String from, String fromName, String replyTo, MailTemplates.Rendered rendered, byte[] qr)
             throws Failure {
+        return send(to, from, fromName, replyTo, rendered, qr, null);
+    }
+
+    public String send(String to, String from, String fromName, String replyTo, MailTemplates.Rendered rendered, byte[] qr,
+                       MailTemplates.Attachment file) throws Failure {
         HttpRequest request;
         try {
             request = HttpRequest.newBuilder(URI.create(url))
@@ -65,7 +70,7 @@ public class BrevoMail {
                 .header("api-key", key)
                 .header("accept", "application/json")
                 .header("content-type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload(to, from, fromName, replyTo, rendered, qr)), StandardCharsets.UTF_8))
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload(to, from, fromName, replyTo, rendered, qr, file)), StandardCharsets.UTF_8))
                 .build();
         } catch (IOException e) {
             throw new Failure(0, "payload " + e.getClass().getSimpleName());
@@ -91,6 +96,11 @@ public class BrevoMail {
     }
 
     Map<String, Object> payload(String to, String from, String fromName, String replyTo, MailTemplates.Rendered rendered, byte[] qr) {
+        return payload(to, from, fromName, replyTo, rendered, qr, null);
+    }
+
+    Map<String, Object> payload(String to, String from, String fromName, String replyTo, MailTemplates.Rendered rendered, byte[] qr,
+                                MailTemplates.Attachment file) {
         var body = new LinkedHashMap<String, Object>();
         body.put("sender", Map.of("name", fromName, "email", from));
         body.put("to", List.of(Map.of("email", to)));
@@ -98,7 +108,10 @@ public class BrevoMail {
         body.put("subject", rendered.subject());
         body.put("htmlContent", html(rendered.html(), qr != null));
         body.put("textContent", rendered.text());
-        if (qr != null) body.put("attachment", List.of(Map.of("name", QR_FILE, "content", Base64.getEncoder().encodeToString(qr))));
+        var files = new ArrayList<Map<String, Object>>();
+        if (qr != null) files.add(Map.of("name", QR_FILE, "content", Base64.getEncoder().encodeToString(qr)));
+        if (file != null) files.add(Map.of("name", file.name(), "content", Base64.getEncoder().encodeToString(file.content())));
+        if (!files.isEmpty()) body.put("attachment", files);
         return body;
     }
 
