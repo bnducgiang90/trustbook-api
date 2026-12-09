@@ -1,0 +1,10 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;" th:if="${removed}"><b th:text="${actor}">Quản trị hệ thống</b> đã gỡ bạn khỏi khu nội bộ TrustBook.</p>
+<p style="margin:0 0 16px 0;" th:unless="${removed}"><b th:text="${actor}">Quản trị hệ thống</b> đã cập nhật vai trò của bạn trong khu nội bộ TrustBook.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('Vai trò trước', ${before})}"></tr>
+<tr th:replace="~{parts :: row('Vai trò hiện tại', ${after})}"></tr>
+</table>
+<p style="margin:0 0 16px 0;">Nếu thay đổi này không đúng, hãy báo quản trị hệ thống.</p>
+<th:block th:unless="${removed}"><table th:replace="~{parts :: button('Vào khu nội bộ', ${link})}"></table></th:block>
+</th:block>

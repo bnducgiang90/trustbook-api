@@ -63,11 +63,7 @@ public class OpsPayments {
             throw new IllegalStateException(e);
         }
     }
-    private String operator(Map<String, Object> user) {
-        String uid = OpsAccess.uid(user);
-        ops.operator(uid);
-        return uid;
-    }
+    private String role(Map<String, Object> user, String... roles) { return ops.require(user, roles); }
     private static String text(String value, int max) {
         String v = value == null ? "" : value.strip();
         if (v.length() > max) throw CommerceService.bad("Nội dung quá dài, tối đa " + max + " ký tự.");
@@ -86,16 +82,20 @@ public class OpsPayments {
                b.bank_name,b.account_no,
                c.amount as claim_amount,c.paid_at as claim_paid_at,c.bank as claim_bank,c.file_id as claim_file,
                (select coalesce(json_agg(json_build_object('id',f.id,'name',f.name,'type',f.content_type,'size',f.size) order by f.created_at),'[]')::text
-                  from commerce.payment_entry_file ef join commerce.payment_file f on f.id=ef.file_id where ef.entry_id=e.id) as files
+                  from commerce.payment_entry_file ef join commerce.payment_file f on f.id=ef.file_id where ef.entry_id=e.id) as files,
+               (select json_build_object('id',r.id,'mst',r.mst,'name',r.name,'address',r.address,'mode',r.mode,'opened',r.opened,
+                    'status',r.status,'openNow',r.open_now,'note',r.open_note,'lookup',r.lookup,
+                    'exists',exists(select from public.k_orgs k where replace(k.tax_code,'-','')=replace(r.mst,'-','')))::text
+                  from commerce.unit_request r where r.order_id=e.order_id) as book
         from commerce.payment_entry e join commerce.orders o on o.id=e.order_id join commerce.bank_account b on b.id=e.bank_account_id
         left join commerce.payment_claim c on c.id=e.claim_id
-        left join commerce.operator p on p.user_id=e.proposed_by left join commerce.operator d on d.user_id=e.decided_by
+        left join commerce.staff p on p.user_id=e.proposed_by left join commerce.staff d on d.user_id=e.decided_by
         """;
 
     @GetMapping
     public Object queues(@RequestAttribute("user") Map<String, Object> user,
                          @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
-        operator(user);
+        role(user, "ops");
         var out = new LinkedHashMap<String, Object>();
         out.put("claims", db.queryForList("""
             select c.id,c.order_id,c.amount,c.paid_at,c.bank,c.file_id,c.created_at,
@@ -140,7 +140,7 @@ public class OpsPayments {
 
     @GetMapping("/orders")
     public Object order(@RequestAttribute("user") Map<String, Object> user, @RequestParam String code) {
-        operator(user);
+        role(user, "ops");
         return lookup(code);
     }
 
@@ -148,7 +148,7 @@ public class OpsPayments {
     private void duplicateReference(UUID account, String reference) {
         var prior = db.queryForList("""
             select e.created_at as at,coalesce(p.name,e.proposed_by) as who from commerce.payment_entry e
-            left join commerce.operator p on p.user_id=e.proposed_by
+            left join commerce.staff p on p.user_id=e.proposed_by
             where e.bank_account_id=? and lower(e.reference)=lower(?) and e.state in ('proposed','approved')
             union all
             select r.received_at,'hệ thống đối soát' from commerce.receipt r where r.source=? and lower(r.reference)=lower(?)
@@ -167,7 +167,7 @@ public class OpsPayments {
                          @RequestParam(required = false) String note, @RequestParam(required = false) String action,
                          @RequestParam(defaultValue = "false") boolean confirmDuplicateFile,
                          @RequestPart(name = "files", required = false) List<MultipartFile> files) {
-        String uid = operator(user);
+        String uid = role(user, "ops");
         String ref = text(reference, 80);
         if (ref.length() < 3) throw CommerceService.bad("Nhập mã giao dịch ngân hàng, ít nhất 3 ký tự.");
         String statement = text(memo, 500);
@@ -236,7 +236,8 @@ public class OpsPayments {
         return Map.of("id", id, "state", "proposed", "action", chosen);
     }
 
-    public record Decision(boolean approve, String note) {}
+    /** openBook: spec P3, R3.3. Null keeps what the signup decided; false sends the book request to the legal queue. */
+    public record Decision(boolean approve, String note, Boolean openBook) {}
 
     @Transactional
     @PostMapping("/{entryId}/decide")
@@ -282,6 +283,8 @@ public class OpsPayments {
         if ("allocate".equals(action) && amount > left)
             throw CommerceService.conflict("Số tiền nay lớn hơn số còn phải thu của đơn. Trả lại để ghi nhận lại với lựa chọn hoàn phần thừa.");
         long applied = Math.min(amount, left);
+        if (in.openBook() != null)
+            db.update("update commerce.unit_request set open_now=? where order_id=? and status='awaiting_payment'", in.openBook(), orderId);
         boolean paid = applied > 0 && commerce.applyManual(source, ref, orderId, applied);
         if (amount > applied) {
             db.update("insert into commerce.refund(id,source,reference,amount,order_id) values(?,?,?,?,?)", UUID.randomUUID(), source, ref, amount - applied, orderId);
@@ -314,7 +317,7 @@ public class OpsPayments {
     @Transactional
     @PostMapping("/claims/{claimId}/reject")
     public Object reject(@RequestAttribute("user") Map<String, Object> user, @PathVariable UUID claimId, @RequestBody Rejection in) {
-        String uid = operator(user);
+        String uid = role(user, "ops");
         if (in == null || !REJECT_CODES.contains(in.code())) throw CommerceService.bad("Chọn lý do từ chối.");
         String message = text(in.message(), 300);
         if ("other".equals(in.code()) && message.length() < 5) throw CommerceService.bad("Lý do khác cần câu giải thích cho khách, ít nhất 5 ký tự.");
@@ -362,7 +365,7 @@ public class OpsPayments {
     @GetMapping("/export")
     public ResponseEntity<byte[]> export(@RequestAttribute("user") Map<String, Object> user,
                                          @RequestParam LocalDate from, @RequestParam LocalDate to) {
-        String uid = operator(user);
+        String uid = role(user, "ops", "finance");
         var rows = db.queryForList(ENTRY + """
              where e.state in ('approved','returned') and e.decided_at>=? and e.decided_at<? order by e.paid_at
             """, Timestamp.from(from.atStartOfDay(ZONE).toInstant()), Timestamp.from(to.plusDays(1).atStartOfDay(ZONE).toInstant()));

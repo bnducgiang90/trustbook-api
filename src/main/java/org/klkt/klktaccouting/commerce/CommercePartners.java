@@ -32,14 +32,18 @@ public class CommercePartners {
     @GetMapping("/tax/{tax}")
     public Object lookup(@PathVariable String tax){
         if(!tax.matches("\\d{10}(-?\\d{3})?"))throw CommerceService.bad("MST cần 10 hoặc 13 chữ số.");
+        var record=find(tax);
+        return record==null?Map.of("found",false):Map.of("found",true,"record",record);
+    }
+    /** The registry record of an MST, or null when the registry is not connected, unavailable or has no record. */
+    public TaxRecord find(String tax){
         String normalized=tax.replace("-","");
         if(normalized.length()==13)normalized=normalized.substring(0,10)+"-"+normalized.substring(10);
         if(partner!=null)try {
             var record=partner.get().uri("/tax/{mst}",normalized).retrieve().body(TaxRecord.class);
-            if(record!=null && normalized.equals(record.taxCode()) && record.name()!=null)
-                return Map.of("found",true,"record",record);
+            if(record!=null && normalized.equals(record.taxCode()) && record.name()!=null)return record;
         } catch(RestClientException ignored) { /* An unavailable registry must allow manual entry. */ }
-        return Map.of("found",false);
+        return null;
     }
     @GetMapping("/channels")
     public Object channels(){return Map.of("gateway",partner!=null && !gatewayHost.isBlank());}

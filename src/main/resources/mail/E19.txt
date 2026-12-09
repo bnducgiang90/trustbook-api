@@ -1,0 +1,8 @@
+Để mở sổ cho [(${unit})], chúng tôi cần bạn bổ sung thông tin sau:
+
+MST: [(${mst})]
+Cần bổ sung: [(${request})]
+
+Mở đường dẫn dưới đây, trả lời và đính kèm giấy tờ nếu có. Yêu cầu mở sổ được xử lý tiếp ngay khi bạn gửi.
+
+Bổ sung hồ sơ: [(${link})]

@@ -3,7 +3,13 @@ package org.klkt.klktaccouting.commerce;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import javax.sql.DataSource;
@@ -20,6 +26,10 @@ public class BookEnrollment {
     private final String key;
     private final org.klkt.klktaccouting.commerce.mail.MailOutbox outbox;
     private final String opsMail;
+    private final TransactionTemplate tx;
+    private static final Logger LOG=LoggerFactory.getLogger(BookEnrollment.class);
+    /** Spec R5.2: papers sent with a book request. */
+    public static final int MAX_FILES=3, MAX_FILE_BYTES=5*1024*1024;
     /** Catalog template copied into a new unit (spec P6). Household books use the cash book and get none. */
     public static final String CATALOG_TEMPLATE="TT99-2026";
     /** Standard reasons for declining a book request (spec P5); "other" needs the operator's note, which the owner sees. */
@@ -32,8 +42,21 @@ public class BookEnrollment {
         DECLINE_REASONS.put("other","");
     }
     public BookEnrollment(DataSource source,CommerceService service,@Value("${TRUSTBOOK_ENROLLMENT_KEY:}") String key,
-                          org.klkt.klktaccouting.commerce.mail.MailOutbox outbox,@Value("${trustbook.mail.ops:}") String opsMail){
+                          org.klkt.klktaccouting.commerce.mail.MailOutbox outbox,@Value("${trustbook.mail.ops:}") String opsMail,
+                          PlatformTransactionManager transactions){
         db=new JdbcTemplate(source);this.service=service;this.key=key;this.outbox=outbox;this.opsMail=opsMail;
+        tx=new TransactionTemplate(transactions);
+    }
+    /** Appends one step to the history of a book request (spec R5.3). */
+    private void history(UUID id,String actor,String state,String note){
+        db.update("""
+            update commerce.unit_request set history=history||jsonb_build_object('at',now(),'actor',?::text,'state',?::text,'note',?::text)
+            where id=?
+            """,actor,state,note==null?"":note,id);
+    }
+    private void opsInbox(Object requestId,UUID wid){
+        if(outbox!=null && opsMail!=null && !opsMail.isBlank())
+            outbox.enqueue("ops-book-"+requestId+"-"+System.currentTimeMillis(),"I02",opsMail,Map.of("request",requestId.toString()),3,wid,null);
     }
     /** Copies the catalog template into a unit that has no accounts yet. Returns the number of accounts added. */
     public int seedCatalog(String mst,String actor){
@@ -101,7 +124,8 @@ public class BookEnrollment {
         var result=db.queryForList("""
             insert into commerce.unit_request(id,workspace,applicant,mst,name,mode,opened,email,address) values(?,?,?,?,?,?,?,?,?)
             on conflict(workspace,mst) do update set name=excluded.name,mode=excluded.mode,opened=excluded.opened,email=excluded.email,address=excluded.address,
-                status='pending',applicant=excluded.applicant,evidence=null,reviewed_at=null where commerce.unit_request.status<>'approved'
+                status='pending',applicant=excluded.applicant,evidence=null,reviewed_at=null,assignee=null,info_request=null,info_reply=null,
+                decline_code=null where commerce.unit_request.status not in ('approved','awaiting_payment')
             returning id,status
             """,id,wid,uid,mst,name,input.mode(),input.opened(),email,partial(input.address(),300));
         if(result.isEmpty())throw CommerceService.conflict("Đơn vị đã được thiết lập.");
@@ -112,10 +136,9 @@ public class BookEnrollment {
             if(draftVersion(wid,uid)!=input.draftVersion())throw CommerceService.conflict("Nháp đã thay đổi. Tải lại trước khi gửi.");
             db.update("delete from commerce.setup_draft where workspace=? and applicant=?",wid,uid);
         }
+        history((UUID)result.get(0).get("id"),uid,"pending","");
         // I02: the operations inbox learns about the request at once; the bell of the console gets it from a trigger.
-        if(outbox!=null && opsMail!=null && !opsMail.isBlank())
-            outbox.enqueue("ops-book-"+result.get(0).get("id")+"-"+System.currentTimeMillis(),"I02",opsMail,
-                Map.of("request",result.get(0).get("id").toString()),3,wid,null);
+        opsInbox(result.get(0).get("id"),wid);
         return result.get(0);
     }
     @Transactional
@@ -202,12 +225,15 @@ public class BookEnrollment {
         decide(id,input);
     }
     @Transactional
-    public void decide(UUID id,Review input){
+    public void decide(UUID id,Review input){decide(id,input,"enrollment-key",Set.of("pending","in_review"));}
+    /** Spec P5: a request is decided while pending or in review; P3 approves straight from awaiting_payment after payment. */
+    @Transactional
+    public void decide(UUID id,Review input,String actor,Set<String> from){
         String evidence=CommerceService.field(input.evidence(),300);
         var rows=db.queryForList("select * from commerce.unit_request where id=? for update",id);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var r=rows.get(0);
-        if(!"pending".equals(r.get("status")))return;
+        if(!from.contains(String.valueOf(r.get("status"))))return;
         if(input.approve()){
             String mst=(String)r.get("mst"),applicant=(String)r.get("applicant");
             LocalDate day=((java.sql.Date)r.get("opened")).toLocalDate();
@@ -228,9 +254,110 @@ public class BookEnrollment {
         }
         db.update("update commerce.unit_request set status=?,reviewed_at=now(),evidence=?,decline_code=? where id=?",
             input.approve()?"approved":"declined",evidence,decline,id);
+        history(id,actor,input.approve()?"approved":"declined",decline==null?"":decline);
         // E13: the owner learns the result.
         db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",r.get("workspace"),
             (input.approve()?"book-approved-":"book-declined-")+id+"-"+System.currentTimeMillis(),
             (input.approve()?"Sổ kế toán đã sẵn sàng: ":"Yêu cầu mở sổ chưa được duyệt: ")+r.get("name"));
+    }
+
+    // ---- Spec P5: the legal queue and the customer's answers ----
+
+    /** pending to in_review: one staff member takes the request. */
+    @Transactional
+    public void take(UUID id,String actor){
+        if(db.update("update commerce.unit_request set status='in_review',assignee=? where id=? and status='pending'",actor,id)!=1)
+            throw CommerceService.conflict("Yêu cầu không còn chờ nhận xử lý. Tải lại danh sách.");
+        history(id,actor,"in_review","");
+    }
+    /** pending or in_review to need_info: the customer gets E19 with what is missing. */
+    @Transactional
+    public void needInfo(UUID id,String actor,String message){
+        String text=Objects.toString(message,"").strip();
+        if(text.length()<10 || text.length()>1000)throw CommerceService.bad("Ghi rõ khách cần bổ sung gì, từ 10 đến 1000 ký tự.");
+        var rows=db.queryForList("""
+            update commerce.unit_request set status='need_info',info_request=?,info_reply=null,assignee=coalesce(assignee,?)
+            where id=? and status in ('pending','in_review') returning workspace,name
+            """,text,actor,id);
+        if(rows.isEmpty())throw CommerceService.conflict("Yêu cầu không còn ở trạng thái xử lý. Tải lại danh sách.");
+        history(id,actor,"need_info",text);
+        db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",
+            rows.get(0).get("workspace"),"book-info-"+id+"-"+System.currentTimeMillis(),"Cần bổ sung hồ sơ mở sổ: "+rows.get(0).get("name"));
+    }
+    private void requireOwner(UUID wid,UUID id,String uid){
+        if(db.queryForList("""
+            select 1 from commerce.unit_request r join commerce.membership m on m.workspace=r.workspace and m.user_id=? and m.role='owner'
+            where r.id=? and r.workspace=?
+            """,uid,id,wid).isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    public record Reply(String message){}
+    @Transactional
+    @PostMapping("/workspaces/{wid}/book-requests/{id}/reply")
+    public Object reply(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID wid,@PathVariable UUID id,@RequestBody Reply input){
+        String uid=user.get("uid").toString();
+        requireOwner(wid,id,uid);
+        String text=input==null?"":Objects.toString(input.message(),"").strip();
+        if(text.length()<5 || text.length()>2000)throw CommerceService.bad("Trả lời từ 5 đến 2000 ký tự.");
+        var rows=db.queryForList("""
+            update commerce.unit_request set status='in_review',info_reply=? where id=? and status='need_info' returning assignee,name,mst
+            """,text,id);
+        if(rows.isEmpty())throw CommerceService.conflict("Yêu cầu không còn chờ bổ sung. Tải lại trang.");
+        history(id,uid,"in_review",text);
+        var r=rows.get(0);
+        // Spec P5: the bell of the person handling it rings; without one, the legal role sees it.
+        db.update("""
+            insert into commerce.staff_notice(role,kind,ref,title,link,user_id) values('legal','book-reply',?,?,'/noi-bo?tab=books',?)
+            on conflict(kind,ref) do update set title=excluded.title,user_id=excluded.user_id,created_at=now()
+            """,id.toString(),"Khách đã bổ sung hồ sơ: "+r.get("name")+" (MST "+r.get("mst")+")",r.get("assignee"));
+        return Map.of("status","in_review");
+    }
+    @Transactional
+    @PostMapping(value="/workspaces/{wid}/book-requests/{id}/files",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Object attach(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID wid,@PathVariable UUID id,
+                         @RequestParam("file") MultipartFile file){
+        String uid=user.get("uid").toString();
+        requireOwner(wid,id,uid);
+        var rows=db.queryForList("select status from commerce.unit_request where id=? for update",id);
+        if(rows.isEmpty() || !Set.of("awaiting_payment","pending","in_review","need_info").contains(String.valueOf(rows.get(0).get("status"))))
+            throw CommerceService.conflict("Yêu cầu đã có kết quả, không nhận thêm giấy tờ.");
+        long count=db.queryForObject("select count(*) from commerce.unit_request_file where request_id=?",Long.class,id);
+        if(count>=MAX_FILES)throw CommerceService.conflict("Mỗi yêu cầu nhận tối đa "+MAX_FILES+" tệp.");
+        UUID fid=PaymentFiles.store(db,file,uid,"customer",wid,MAX_FILE_BYTES);
+        db.update("insert into commerce.unit_request_file(request_id,file_id) values(?,?)",id,fid);
+        history(id,uid,"file",PaymentFiles.cleanName(file.getOriginalFilename()));
+        return Map.of("id",fid);
+    }
+
+    // ---- Spec P3: a book request placed with an order ----
+
+    /**
+     * After the order of a short signup is paid and active: open the books when "open now" is set (R3.3),
+     * otherwise the request joins the legal queue. A failed opening also leaves it in the queue.
+     */
+    public void afterPayment(UUID order){
+        var rows=db.queryForList("""
+            select r.id,r.open_now,r.workspace,o.transfer_code from commerce.unit_request r join commerce.orders o on o.id=r.order_id
+            where r.order_id=? and r.status='awaiting_payment' and o.state='paid' and o.period_start is not null
+            """,order);
+        if(rows.isEmpty())return;
+        var r=rows.get(0);
+        UUID id=(UUID)r.get("id"),wid=(UUID)r.get("workspace");
+        if(Boolean.TRUE.equals(r.get("open_now"))){
+            try{
+                tx.executeWithoutResult(s->decide(id,new Review(true,"payment:"+r.get("transfer_code")),"payment",Set.of("awaiting_payment")));
+                if(!"awaiting_payment".equals(db.queryForObject("select status from commerce.unit_request where id=?",String.class,id)))return;
+            }catch(RuntimeException error){
+                LOG.warn("Book request {} could not open with its payment ({})",id,error.getClass().getSimpleName());
+                db.update("update commerce.unit_request set open_note=? where id=?","Mở sổ tự động không thành công: "+
+                    Objects.toString(error.getMessage(),error.getClass().getSimpleName()),id);
+            }
+        }
+        tx.executeWithoutResult(s->{
+            if(db.update("update commerce.unit_request set status='pending' where id=? and status='awaiting_payment'",id)!=1)return;
+            history(id,"payment","pending","");
+            db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",
+                wid,"book-request-"+id+"-"+System.currentTimeMillis(),"Đã nhận yêu cầu mở sổ");
+            opsInbox(id,wid);
+        });
     }
 }

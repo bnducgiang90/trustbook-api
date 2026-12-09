@@ -1,0 +1,10 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Để mở sổ cho <b th:text="${unit}">đơn vị</b>, chúng tôi cần bạn bổ sung thông tin sau:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 20px 0;border-top:1px solid #D5DAE5;">
+<tr th:replace="~{parts :: row('MST', ${mst})}"></tr>
+<tr th:replace="~{parts :: row('Cần bổ sung', ${request})}"></tr>
+</table>
+<p style="margin:0 0 16px 0;">Bấm nút dưới đây, trả lời và đính kèm giấy tờ nếu có. Yêu cầu mở sổ được xử lý tiếp ngay khi bạn gửi.</p>
+<table th:replace="~{parts :: button('Bổ sung hồ sơ', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>

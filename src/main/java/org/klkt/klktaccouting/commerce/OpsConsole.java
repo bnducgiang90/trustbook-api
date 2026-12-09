@@ -19,7 +19,7 @@ import java.time.ZoneId;
 import java.util.*;
 
 /**
- * BA spec G12: the internal operations console. Every route needs a signed-in operator (commerce.operator);
+ * BA spec G12: the internal operations console. Every route needs a signed-in operator (commerce.staff, spec P4);
  * steps that move money or ownership also need a second person with can_approve. Every action is written to ops_log.
  */
 @RestController
@@ -43,16 +43,9 @@ public class OpsConsole {
     private String write(Object value){
         try{return json.writeValueAsString(value);}catch(JsonProcessingException e){throw new IllegalStateException(e);}
     }
-    private String operator(Map<String,Object> user){
-        String uid=OpsAccess.uid(user);
-        ops.operator(uid);
-        return uid;
-    }
-    private String approver(Map<String,Object> user){
-        String uid=OpsAccess.uid(user);
-        ops.approver(uid);
-        return uid;
-    }
+    /** Spec P4: every staff role reads the overview, the bell and the log; each queue checks its own roles. */
+    static final String[] ANY={"admin","ops","sales","legal","finance"};
+    private String role(Map<String,Object> user,String... roles){return ops.require(user,roles);}
     private static String optional(String value,int max){
         if(value==null || value.isBlank())return "";
         return CommerceService.field(value,max);
@@ -63,16 +56,9 @@ public class OpsConsole {
         return text;
     }
 
-    @GetMapping("/me")
-    public Object me(@RequestAttribute("user") Map<String,Object> user){
-        String uid=OpsAccess.uid(user);
-        var row=ops.operator(uid);
-        return Map.of("uid",uid,"name",row.get("name"),"canApprove",Boolean.TRUE.equals(row.get("can_approve")));
-    }
-
     @GetMapping("/overview")
     public Object overview(@RequestAttribute("user") Map<String,Object> user){
-        operator(user);
+        role(user,ANY);
         var queues=new LinkedHashMap<String,String>();
         // R4.1: transfer reports without a recorded entry, and entries waiting for the second person.
         queues.put("payments","""
@@ -84,7 +70,7 @@ public class OpsConsole {
         queues.put("activations","select paid_at as at from commerce.orders where state='paid' and period_start is null and (effective_at is null or effective_at<=now())");
         queues.put("invoices","select created_at as at from commerce.invoice_request where state in ('pending','error')");
         queues.put("requests","select created_at as at from commerce.service_request where state<>'resolved'");
-        queues.put("books","select created_at as at from commerce.unit_request where status='pending'");
+        queues.put("books","select created_at as at from commerce.unit_request where status in ('pending','in_review')");
         var out=new ArrayList<Map<String,Object>>();
         for(var q:queues.entrySet()){
             int target=targets.get(q.getKey());
@@ -98,7 +84,7 @@ public class OpsConsole {
     // Reconciliation: receipts the matcher could not apply on its own.
     @GetMapping("/receipts")
     public Object receipts(@RequestAttribute("user") Map<String,Object> user){
-        operator(user);
+        role(user,"ops");
         return db.queryForList("""
             select r.source,r.reference,r.amount,r.memo,r.source_at,r.received_at,r.reason,r.order_id,
                    o.transfer_code,o.state as order_state,o.total-o.allocated as order_left,w.name as workspace_name,
@@ -114,7 +100,7 @@ public class OpsConsole {
     @Transactional
     @PostMapping("/receipts/propose")
     public Object propose(@RequestAttribute("user") Map<String,Object> user,@RequestBody Proposal in){
-        String uid=operator(user);
+        String uid=role(user,"ops");
         if(in==null || in.source()==null || in.reference()==null)throw CommerceService.bad("Chọn giao dịch cần xử lý.");
         String action=Objects.toString(in.action(),"");
         if(!Set.of("allocate","refund").contains(action))throw CommerceService.bad("Chọn ghi nhận vào đơn hoặc hoàn tiền.");
@@ -142,7 +128,7 @@ public class OpsConsole {
     @Transactional
     @PostMapping("/receipts/cases/{id}")
     public Object decideReceipt(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody Decision in){
-        String uid=approver(user);
+        String uid=role(user,"ops_approver");
         var rows=db.queryForList("select * from commerce.receipt_case where id=? for update",id);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var c=rows.get(0);
@@ -164,7 +150,7 @@ public class OpsConsole {
     // Activation: paid orders whose service period has not started.
     @GetMapping("/activations")
     public Object activations(@RequestAttribute("user") Map<String,Object> user){
-        operator(user);
+        role(user,"ops");
         return db.queryForList("""
             select o.id,o.transfer_code,o.kind,o.plan,o.months,o.total,o.paid_at,o.effective_at,w.name as workspace_name,w.id as workspace,
                    exists(select from commerce.service_request r where r.workspace=w.id and r.kind='retention' and r.state<>'resolved') as recovery_hold
@@ -174,13 +160,14 @@ public class OpsConsole {
     }
     @PostMapping("/activations/{id}/retry")
     public Object retry(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id){
-        String uid=operator(user);
+        String uid=role(user,"ops");
         String error=null;
         try{commerce.activate(id);}
         catch(ResponseStatusException e){error=e.getReason();}
         catch(RuntimeException e){error="Lỗi hệ thống khi kích hoạt ("+e.getClass().getSimpleName()+").";}
         var started=db.queryForList("select period_start from commerce.orders where id=? and period_start is not null",id);
         boolean done=!started.isEmpty();
+        if(done)books.afterPayment(id);
         ops.log(uid,"activation.retry",id.toString(),write(Map.of("done",done,"error",error==null?"":error)));
         var out=new HashMap<String,Object>();
         out.put("done",done);
@@ -191,13 +178,13 @@ public class OpsConsole {
     // Invoices: paid orders whose e-invoice is not issued yet, and those recorded by staff in the last 24 hours.
     @GetMapping("/invoices")
     public Object invoices(@RequestAttribute("user") Map<String,Object> user){
-        operator(user);
+        role(user,"finance","ops");
         return db.queryForList("""
             select i.order_id,i.state,i.created_at,o.transfer_code,o.buyer_name,o.buyer_tax,o.email,o.total,o.paid_at,w.name as workspace_name,
                    i.series,i.number,i.lookup_code,i.lookup_url,i.issued_at,i.recorded_at,i.file_id is not null as has_file,
                    coalesce(op.name,i.issued_by) as issued_by_name
             from commerce.invoice_request i join commerce.orders o on o.id=i.order_id join commerce.workspace w on w.id=o.workspace
-            left join commerce.operator op on op.user_id=i.issued_by
+            left join commerce.staff op on op.user_id=i.issued_by
             where i.state in ('pending','error') or (i.issued_by is not null and i.recorded_at>now()-interval '24 hours')
             order by i.state desc,i.created_at limit 200
             """);
@@ -215,7 +202,7 @@ public class OpsConsole {
                                @RequestParam String series,@RequestParam String number,@RequestParam String issuedOn,
                                @RequestParam String lookupUrl,@RequestParam(required=false) String lookupCode,
                                @RequestPart(name="file",required=false) MultipartFile file){
-        String uid=operator(user);
+        String uid=role(user,"finance","ops");
         var rows=db.queryForList("""
             select i.state,i.issued_by,i.recorded_at,i.file_id,o.paid_at from commerce.invoice_request i join commerce.orders o on o.id=i.order_id
             where i.order_id=? for update of i
@@ -271,7 +258,7 @@ public class OpsConsole {
     @Transactional
     @PostMapping("/invoices/{id}/requeue")
     public Object requeue(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id){
-        String uid=operator(user);
+        String uid=role(user,"finance","ops");
         if(db.update("update commerce.invoice_request set state='pending' where order_id=? and state='error'",id)!=1)
             throw CommerceService.conflict("Chỉ gửi lại được hóa đơn đang lỗi.");
         ops.log(uid,"invoice.requeue",id.toString(),null);
@@ -281,7 +268,7 @@ public class OpsConsole {
     // Service requests from buyers and the public consultation form.
     @GetMapping("/requests")
     public Object requests(@RequestAttribute("user") Map<String,Object> user){
-        operator(user);
+        role(user,"ops","sales","legal");
         return db.queryForList("""
             select r.id,r.kind,r.email,r.plan,r.description,r.state,r.handler,r.created_at,r.history::text as history,
                    r.workspace,w.name as workspace_name,w.plan as workspace_plan
@@ -293,7 +280,7 @@ public class OpsConsole {
     @Transactional
     @PostMapping("/requests/{id}")
     public Object step(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody CaseStep in){
-        String uid=operator(user);
+        String uid=role(user,"ops","sales","legal");
         String target=in==null?"":Objects.toString(in.state(),"");
         String before=switch(target){
             case "working" -> "open";
@@ -314,7 +301,7 @@ public class OpsConsole {
     @Transactional
     @PostMapping("/requests/{id}/recover")
     public Object recover(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody Recovery in){
-        String uid=approver(user);
+        String uid=role(user,"legal");
         String proof=evidence(in==null?null:in.evidence());
         books.recover(id,new BookEnrollment.Review(true,proof),uid);
         ops.log(uid,"retention.confirm",id.toString(),write(Map.of("evidence",proof)));
@@ -324,10 +311,10 @@ public class OpsConsole {
     @Transactional
     @PostMapping("/requests/{id}/handover")
     public Object handover(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody Transfer in){
-        String uid=approver(user);
+        String uid=role(user,"legal");
         if(in==null)throw CommerceService.bad("Thiếu thông tin bàn giao.");
         String proof=evidence(in.evidence());
-        String name=Objects.toString(ops.operator(uid).get("name"),uid);
+        String name=Objects.toString(ops.lookup(uid).get("name"),uid);
         books.transfer(id,new BookEnrollment.Handover(in.receivingCase(),in.mst(),proof,name));
         ops.log(uid,"handover",id.toString(),write(Map.of("receiving",String.valueOf(in.receivingCase()),"mst",String.valueOf(in.mst()),"evidence",proof)));
         return Map.of("state","resolved");
@@ -336,17 +323,24 @@ public class OpsConsole {
     // Book opening requests that need a check before the unit is created.
     @GetMapping("/book-reviews")
     public Object bookReviews(@RequestAttribute("user") Map<String,Object> user){
-        operator(user);
+        role(user,"legal");
+        // Spec R5.3: the lookup kept at submission, a warning when the MST already has books, papers and history.
         return db.queryForList("""
-            select r.id,r.mst,r.name,r.mode,r.opened,r.email,r.address,r.created_at,w.name as workspace_name,w.plan
+            select r.id,r.mst,r.name,r.mode,r.opened,r.email,r.address,r.created_at,r.status,r.assignee,r.info_request,r.info_reply,
+                   r.lookup::text as lookup,r.open_note,r.history::text as history,w.name as workspace_name,w.plan,
+                   coalesce(s.name,r.assignee) as assignee_name,o.transfer_code,o.state as order_state,
+                   exists(select from public.k_orgs k where replace(k.tax_code,'-','')=replace(r.mst,'-','')) as exists_in_books,
+                   (select coalesce(json_agg(json_build_object('id',f.id,'name',f.name,'type',f.content_type,'size',f.size) order by f.created_at),'[]')::text
+                      from commerce.unit_request_file rf join commerce.payment_file f on f.id=rf.file_id where rf.request_id=r.id) as files
             from commerce.unit_request r join commerce.workspace w on w.id=r.workspace
-            where r.status='pending' order by r.created_at limit 200
+            left join commerce.staff s on s.user_id=r.assignee left join commerce.orders o on o.id=r.order_id
+            where r.status in ('pending','in_review','need_info') order by r.created_at limit 200
             """);
     }
     /** Standard reasons for not approving a book request, in the order the console offers them. */
     @GetMapping("/book-reviews/reasons")
     public Object declineReasons(@RequestAttribute("user") Map<String,Object> user){
-        operator(user);
+        role(user,"legal");
         var labels=Map.of("inactive","MST không hoạt động","no_authority","Không chứng minh được quyền đại diện",
             "exists","Đơn vị đã có sổ trên TrustBook","mismatch","Thông tin không khớp tra cứu","other","Khác");
         var out=new ArrayList<Map<String,Object>>();
@@ -358,17 +352,36 @@ public class OpsConsole {
     @Transactional
     @PostMapping("/book-reviews/{id}")
     public Object decideBook(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody BookDecision in){
-        String uid=operator(user);
+        String uid=role(user,"legal");
         if(in==null)throw CommerceService.bad("Thiếu kết quả kiểm tra.");
         String proof=evidence(in.evidence());
         var before=db.queryForList("select status from commerce.unit_request where id=?",id);
         if(before.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if(!"pending".equals(before.get(0).get("status")))throw CommerceService.conflict("Yêu cầu mở sổ đã được xử lý.");
+        if(!Set.of("pending","in_review").contains(String.valueOf(before.get(0).get("status"))))
+            throw CommerceService.conflict(("need_info".equals(before.get(0).get("status"))?"Đang chờ khách bổ sung hồ sơ.":"Yêu cầu mở sổ đã được xử lý."));
         String reason=in.approve()?null:Objects.toString(in.declineCode(),"").strip();
         if(!in.approve() && !BookEnrollment.DECLINE_REASONS.containsKey(reason))throw CommerceService.bad("Chọn lý do không duyệt.");
-        books.decide(id,new BookEnrollment.Review(in.approve(),proof,reason));
+        books.decide(id,new BookEnrollment.Review(in.approve(),proof,reason),uid,Set.of("pending","in_review"));
         ops.log(uid,in.approve()?"book.approve":"book.decline",id.toString(),write(Map.of("evidence",proof,"reason",reason==null?"":reason)));
         return Map.of("status",in.approve()?"approved":"declined");
+    }
+
+    @Transactional
+    @PostMapping("/book-reviews/{id}/take")
+    public Object takeBook(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id){
+        String uid=role(user,"legal");
+        books.take(id,uid);
+        ops.log(uid,"book.take",id.toString(),"{}");
+        return Map.of("status","in_review");
+    }
+    public record InfoRequest(String message){}
+    @Transactional
+    @PostMapping("/book-reviews/{id}/need-info")
+    public Object needInfo(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody InfoRequest in){
+        String uid=role(user,"legal");
+        books.needInfo(id,uid,in==null?null:in.message());
+        ops.log(uid,"book.need_info",id.toString(),write(Map.of("message",in==null?"":Objects.toString(in.message(),""))));
+        return Map.of("status","need_info");
     }
 
     // First manager of a unit: a unit carried over from the older system has nobody who can grant access.
@@ -379,7 +392,7 @@ public class OpsConsole {
     }
     @GetMapping("/unit-admins")
     public Object unitAdmins(@RequestAttribute("user") Map<String,Object> user,@RequestParam String mst){
-        operator(user);
+        role(user,"legal");
         String code=unitCode(mst);
         var unit=db.queryForList("select tax_code as mst,k_name as name from public.k_orgs where tax_code=?",code);
         if(unit.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy đơn vị có mã số thuế này.");
@@ -396,7 +409,7 @@ public class OpsConsole {
     @Transactional
     @PostMapping("/unit-admins")
     public Object grantUnitAdmin(@RequestAttribute("user") Map<String,Object> user,@RequestBody UnitAdmin in){
-        String uid=operator(user);
+        String uid=role(user,"legal");
         if(in==null || in.username()==null || in.username().isBlank())throw CommerceService.bad("Chọn người dùng.");
         String code=unitCode(in.mst()),proof=evidence(in.evidence());
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select from public.k_users where username=? and u_id=?)",Boolean.class,in.username().strip(),uid)))
@@ -413,24 +426,26 @@ public class OpsConsole {
         return Map.of("mst",code,"username",in.username().strip(),"role","manager");
     }
 
-    // Spec P5: the bell of the console. Every operator sees the notices of role "ops" until finance and admin roles arrive.
+    // Spec P5: the bell of the staff area. Each person sees the notices of their roles and those addressed to them.
     @GetMapping("/notices")
     public Object notices(@RequestAttribute("user") Map<String,Object> user){
-        String uid=operator(user);
+        String uid=role(user,ANY);
+        @SuppressWarnings("unchecked") var roles=(Set<String>)ops.lookup(uid).get("roles");
+        String mine="{"+String.join(",",roles)+"}";
         var items=db.queryForList("""
             select n.id,n.kind,n.ref,n.title,n.link,n.created_at,n.created_at>coalesce(r.read_until,'-infinity') as unread
             from commerce.staff_notice n left join commerce.staff_notice_read r on r.user_id=?
-            where n.role='ops' order by n.created_at desc limit 30
-            """,uid);
+            where (n.user_id is null and n.role=any(?::text[])) or n.user_id=? order by n.created_at desc limit 30
+            """,uid,mine,uid);
         long unread=db.queryForObject("""
             select count(*) from commerce.staff_notice n left join commerce.staff_notice_read r on r.user_id=?
-            where n.role='ops' and n.created_at>coalesce(r.read_until,'-infinity')
-            """,Long.class,uid);
+            where ((n.user_id is null and n.role=any(?::text[])) or n.user_id=?) and n.created_at>coalesce(r.read_until,'-infinity')
+            """,Long.class,uid,mine,uid);
         return Map.of("items",items,"unread",unread);
     }
     @PostMapping("/notices/read")
     public Object readNotices(@RequestAttribute("user") Map<String,Object> user){
-        String uid=operator(user);
+        String uid=role(user,ANY);
         db.update("""
             insert into commerce.staff_notice_read(user_id,read_until) values(?,now())
             on conflict(user_id) do update set read_until=excluded.read_until
@@ -440,10 +455,10 @@ public class OpsConsole {
 
     @GetMapping("/log")
     public Object log(@RequestAttribute("user") Map<String,Object> user){
-        operator(user);
+        role(user,ANY);
         return db.queryForList("""
             select l.id,l.at,l.actor,coalesce(o.name,l.actor) as actor_name,l.action,l.ref,l.detail::text as detail
-            from commerce.ops_log l left join commerce.operator o on o.user_id=l.actor order by l.id desc limit 200
+            from commerce.ops_log l left join commerce.staff o on o.user_id=l.actor order by l.id desc limit 200
             """);
     }
 }

@@ -371,6 +371,26 @@ public class MailModels {
                 model.put("link", bookLink(unit.get("tax_code")));
                 v.put("unit", unit.get("k_name"));
             }
+            case "E19" -> {
+                String id = suffix(eventKey, "book-info-");
+                if (id.length() > 36) id = id.substring(0, 36);
+                var unit = row("select workspace,mst,name,status,info_request from commerce.unit_request where id=?::uuid", id);
+                if (unit == null || !"need_info".equals(unit.get("status"))) return null;
+                model.put("unit", unit.get("name"));
+                model.put("mst", unit.get("mst"));
+                model.put("request", Objects.toString(unit.get("info_request"), ""));
+                model.put("link", serviceLink(unit.get("workspace"), null, "units"));
+                v.put("unit", unit.get("name"));
+            }
+            case "I03" -> {
+                boolean removed = Boolean.TRUE.equals(data.get("removed"));
+                model.put("removed", removed);
+                model.put("actor", Objects.toString(data.get("actor"), "Quản trị hệ thống"));
+                String before = Objects.toString(data.get("before"), ""), after = Objects.toString(data.get("after"), "");
+                model.put("before", before.isBlank() ? "Chưa có" : before);
+                model.put("after", after.isBlank() ? "Không còn vai trò" : after);
+                model.put("link", origin + "/#/noi-bo");
+            }
             case "E22" -> {
                 Object code = data.get("code");
                 if (code == null) return null;
@@ -381,7 +401,7 @@ public class MailModels {
             case "I01" -> {
                 model.put("items", data.getOrDefault("items", List.of()));
                 v.put("n", data.getOrDefault("count", 0));
-                model.put("link", origin + "/#/van-hanh" + (Boolean.TRUE.equals(data.get("paymentsOnly")) ? "?tab=payments" : ""));
+                model.put("link", origin + "/#/noi-bo" + (Boolean.TRUE.equals(data.get("paymentsOnly")) ? "?tab=payments" : ""));
             }
             case "I02" -> {
                 var request = row("""
@@ -400,7 +420,7 @@ public class MailModels {
                 model.put("plan", request.get("plan"));
                 v.put("unit", request.get("name"));
                 v.put("mst", request.get("mst"));
-                model.put("link", origin + "/#/van-hanh?tab=books");
+                model.put("link", origin + "/#/noi-bo?tab=books");
             }
             case "G00" -> {
                 model.put("title", Objects.toString(data.get("title"), "Thông báo dịch vụ TrustBook"));
@@ -527,12 +547,21 @@ public class MailModels {
                 model.put("at", "10:30, 10/12/2026"); model.put("hasAccess", true); model.put("link", bookLink("0101234567"));
                 v.put("unit", "Công ty TNHH Minh An");
             }
+            case "E19" -> {
+                model.put("unit", "Công ty TNHH Minh An"); model.put("mst", "0101234567");
+                model.put("request", "Gửi giấy ủy quyền có chữ ký của giám đốc, vì người gửi yêu cầu không phải người đại diện theo pháp luật.");
+                model.put("link", serviceLink(order.get("workspace"), null, "units")); v.put("unit", "Công ty TNHH Minh An");
+            }
+            case "I03" -> {
+                model.put("removed", false); model.put("actor", "Nguyễn Văn A"); model.put("before", "Vận hành thanh toán");
+                model.put("after", "Vận hành thanh toán, Pháp chế"); model.put("link", origin + "/#/noi-bo");
+            }
             case "E22" -> { model.put("code", "482915"); model.put("action", "chuyển quyền quản trị đơn vị Công ty TNHH Minh An"); v.put("code", "482915"); }
             case "I02" -> {
                 model.put("unit", "Công ty TNHH Minh An"); model.put("mst", "0101234567"); model.put("mode", MODES.get("sme"));
                 model.put("opened", "01/01/2026"); model.put("applicant", "Nguyễn Văn A"); model.put("workspaceName", "Công ty Minh An");
                 model.put("plan", "Basic"); v.put("unit", "Công ty TNHH Minh An"); v.put("mst", "0101234567");
-                model.put("link", origin + "/#/van-hanh?tab=books");
+                model.put("link", origin + "/#/noi-bo?tab=books");
             }
             case "E15" -> { model.put("days", 7L); model.put("ends", "17/12/2026"); model.put("plan", "Basic"); v.put("headline", "còn 7 ngày"); }
             case "E16" -> {
@@ -545,7 +574,7 @@ public class MailModels {
                     item("TB654321", "Chờ duyệt", 499_000, "1 giờ 10 phút"),
                     task("0101234567", "Yêu cầu mở sổ", "5 giờ làm việc")));
                 v.put("n", 3);
-                model.put("link", origin + "/#/van-hanh");
+                model.put("link", origin + "/#/noi-bo");
             }
             case "G00" -> { model.put("title", "Đã nhận tiền, dịch vụ đang khởi tạo lâu hơn dự kiến"); v.put("title", model.get("title")); }
             default -> { }

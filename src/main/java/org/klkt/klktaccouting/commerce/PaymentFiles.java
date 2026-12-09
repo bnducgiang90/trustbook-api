@@ -92,7 +92,8 @@ public class PaymentFiles {
         var rows = db.queryForList("select name,content_type,content,workspace,uploader_kind from commerce.payment_file where id=?", id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var f = rows.get(0);
-        boolean operator = !db.queryForList("select 1 from commerce.operator where user_id=?", uid).isEmpty();
+        // Spec P4: staff with a valid pass of the staff area; a staff member without one is treated as a customer.
+        boolean operator = !db.queryForList("select 1 from commerce.staff where user_id=?", uid).isEmpty() && ops.verified(uid);
         if (!operator) {
             // Buyers see only their own receipts, in a workspace they own or pay for. Bank statements uploaded by
             // operations may show other customers' transfers and stay internal. Anything else looks missing.

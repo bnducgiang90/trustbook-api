@@ -34,7 +34,7 @@ class MailTemplatesTests {
 
     @Test void everyTemplateRendersWithinTheRules() throws Exception {
         var banned = bannedWords();
-        assertEquals(24, MailTemplates.CATALOG.size());
+        assertEquals(26, MailTemplates.CATALOG.size());
         for (var info : MailTemplates.CATALOG) {
             var r = templates.render(info.code(), models.sample(info.code()));
             String code = info.code();
@@ -87,6 +87,18 @@ class MailTemplatesTests {
         assertTrue(code.text().contains("chuyển quyền quản trị đơn vị Công ty TNHH Minh An"));
     }
 
+    /** Spec P5 and P4: the request for more papers quotes what is missing; the staff mail names old and new roles. */
+    @Test void bookInfoAndStaffMails() {
+        var info = templates.render("E19", models.sample("E19"));
+        assertEquals("Cần bổ sung hồ sơ mở sổ cho Công ty TNHH Minh An", info.subject());
+        assertTrue(info.text().contains("Cần bổ sung: Gửi giấy ủy quyền"));
+        assertTrue(info.text().contains("tab=units"));
+        var staff = templates.render("I03", models.sample("I03"));
+        assertTrue(staff.text().contains("Vai trò hiện tại: Vận hành thanh toán, Pháp chế"));
+        assertTrue(staff.text().contains("https://app.example.test/#/noi-bo"));
+        assertFalse(staff.text().contains("đã gỡ bạn"));
+    }
+
     /** Spec P2: the approval mail leads straight into the books of the unit. */
     @Test void approvedBookMailOpensTheBooks() {
         var r = templates.render("E13", models.sample("E13"));
@@ -107,7 +119,7 @@ class MailTemplatesTests {
     @Test void opsBookRequestMail() {
         var r = templates.render("I02", models.sample("I02"));
         assertEquals("Vận hành: yêu cầu mở sổ cho Công ty TNHH Minh An", r.subject());
-        for (String s : List.of("Mã số thuế: 0101234567", "Loại sổ: Doanh nghiệp nhỏ và vừa", "https://app.example.test/#/van-hanh?tab=books"))
+        for (String s : List.of("Mã số thuế: 0101234567", "Loại sổ: Doanh nghiệp nhỏ và vừa", "https://app.example.test/#/noi-bo?tab=books"))
             assertTrue(r.text().contains(s), s);
         var digest = templates.render("I01", models.sample("I01"));
         assertTrue(digest.text().contains("0101234567, Yêu cầu mở sổ: chờ 5 giờ làm việc"), digest.text());

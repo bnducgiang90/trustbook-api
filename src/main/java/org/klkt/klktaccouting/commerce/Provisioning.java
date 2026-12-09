@@ -16,9 +16,10 @@ public class Provisioning {
     private static final Logger LOG=LoggerFactory.getLogger(Provisioning.class);
     private final JdbcTemplate db;
     private final CommerceService commerce;
+    private final BookEnrollment books;
     private final int exportDays;
-    public Provisioning(DataSource source,CommerceService commerce,@Value("${TRUSTBOOK_EXPORT_DAYS:30}") int exportDays){
-        this.db=new JdbcTemplate(source);this.commerce=commerce;this.exportDays=exportDays;
+    public Provisioning(DataSource source,CommerceService commerce,BookEnrollment books,@Value("${TRUSTBOOK_EXPORT_DAYS:30}") int exportDays){
+        this.db=new JdbcTemplate(source);this.commerce=commerce;this.books=books;this.exportDays=exportDays;
     }
     @Scheduled(fixedDelayString="${trustbook.provisioning-delay-ms:30000}",initialDelayString="${trustbook.provisioning-initial-ms:30000}")
     public void retry(){
@@ -59,6 +60,14 @@ public class Provisioning {
         for(UUID id:db.queryForList("select id from commerce.orders where state='paid' and period_start is null order by paid_at limit 100",UUID.class)){
             tryActivate(id);
         }
+        // Spec P3: a paid and active order whose book request still waits, for example after a restart.
+        for(UUID id:db.queryForList("""
+            select r.order_id from commerce.unit_request r join commerce.orders o on o.id=r.order_id
+            where r.status='awaiting_payment' and o.state='paid' and o.period_start is not null limit 50
+            """,UUID.class)){
+            try {books.afterPayment(id);}
+            catch(RuntimeException error){LOG.warn("Book request after payment of order {} ({})",id,error.getClass().getSimpleName());}
+        }
     }
     public void afterReceipt(String source,String ref){
         var ids=db.queryForList("select order_id from commerce.receipt where source=? and reference=? and state='allocated'",UUID.class,source.strip(),ref.strip());
@@ -66,6 +75,9 @@ public class Provisioning {
     }
     private void tryActivate(UUID id){
         try {commerce.activate(id);}
-        catch(RuntimeException error){LOG.warn("Pending activation for paid order {} ({})",id,error.getClass().getSimpleName());}
+        catch(RuntimeException error){LOG.warn("Pending activation for paid order {} ({})",id,error.getClass().getSimpleName());return;}
+        // Spec P3: a book request placed with the order opens, or joins the legal queue, once the plan is active.
+        try {books.afterPayment(id);}
+        catch(RuntimeException error){LOG.warn("Book request after payment of order {} ({})",id,error.getClass().getSimpleName());}
     }
 }

@@ -47,12 +47,12 @@ public class BankAccounts {
     private static final String COLUMNS = """
         select b.id,b.bin,b.bank_name,b.account_no,b.holder,b.state,b.note,b.proposed_by,b.decided_by,b.decided_at,b.decision_note,b.created_at,
                coalesce(p.name,b.proposed_by) as proposed_name,coalesce(d.name,b.decided_by) as decided_name
-        from commerce.bank_account b left join commerce.operator p on p.user_id=b.proposed_by left join commerce.operator d on d.user_id=b.decided_by
+        from commerce.bank_account b left join commerce.staff p on p.user_id=b.proposed_by left join commerce.staff d on d.user_id=b.decided_by
         """;
 
     @GetMapping
     public Object overview(@RequestAttribute("user") Map<String, Object> user) {
-        ops.operator(OpsAccess.uid(user));
+        ops.require(user, "admin", "ops_approver");
         var active = db.queryForList(COLUMNS + " where b.state='active'");
         var proposed = db.queryForList(COLUMNS + " where b.state='proposed'");
         var out = new LinkedHashMap<String, Object>();
@@ -79,7 +79,7 @@ public class BankAccounts {
     @PostMapping
     public Object propose(@RequestAttribute("user") Map<String, Object> user, @RequestBody Proposal in) {
         String uid = OpsAccess.uid(user);
-        ops.operator(uid);
+        ops.require(uid, "admin");
         var v = validate(in);
         db.queryForList("select id from commerce.bank_account where state in ('active','proposed') for update");
         if (!db.queryForList("select 1 from commerce.bank_account where state='proposed'").isEmpty())
@@ -95,7 +95,7 @@ public class BankAccounts {
     @PostMapping("/{id}/decide")
     public Object decide(@RequestAttribute("user") Map<String, Object> user, @PathVariable UUID id, @RequestBody Decision in) {
         String uid = OpsAccess.uid(user);
-        ops.approver(uid);
+        ops.require(uid, "admin", "ops_approver");
         if (in == null) throw CommerceService.bad("Thiếu quyết định.");
         String note = Objects.toString(in.note(), "").strip();
         if (note.length() > 500) throw CommerceService.bad("Ghi chú tối đa 500 ký tự.");

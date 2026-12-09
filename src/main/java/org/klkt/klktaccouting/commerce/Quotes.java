@@ -49,7 +49,7 @@ public class Quotes {
     @PostMapping("/ops/quotes")
     public Object prepare(@RequestAttribute("user") Map<String,Object> user,@RequestBody Draft in){
         String uid=OpsAccess.uid(user);
-        ops.operator(uid);
+        ops.require(uid, "sales");
         if(in==null || in.workspace()==null)throw CommerceService.bad("Chọn không gian làm việc.");
         String kind=Objects.toString(in.kind(),"change");
         if(!Set.of("change","addon").contains(kind))throw CommerceService.bad("Loại báo giá không hợp lệ.");
@@ -102,7 +102,7 @@ public class Quotes {
     @PostMapping("/ops/quotes/{id}/approve")
     public Object approve(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id){
         String uid=OpsAccess.uid(user);
-        ops.approver(uid);
+        ops.require(uid, "sales_approver");
         var rows=db.queryForList("select workspace,prepared_by,state from commerce.quote where id=? for update",id);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var q=rows.get(0);
@@ -121,7 +121,7 @@ public class Quotes {
     @PostMapping("/ops/quotes/{id}/withdraw")
     public Object withdraw(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id){
         String uid=OpsAccess.uid(user);
-        ops.operator(uid);
+        ops.require(uid, "sales");
         if(db.update("update commerce.quote set state='withdrawn',history=history||?::jsonb where id=? and state in ('draft','sent')",
             event(uid,"withdrawn","Rút báo giá"),id)!=1)throw CommerceService.conflict("Báo giá đã được chấp thuận hoặc đã đóng.");
         ops.log(uid,"quote.withdraw",id.toString(),null);
@@ -130,7 +130,7 @@ public class Quotes {
 
     @GetMapping("/ops/quotes")
     public Object list(@RequestAttribute("user") Map<String,Object> user){
-        ops.operator(OpsAccess.uid(user));
+        ops.require(user, "sales", "admin");
         db.update("update commerce.quote set state='expired' where state='sent' and valid_until<=now()");
         return db.queryForList("""
             select q.id,q.workspace,w.name as workspace_name,q.kind,q.from_plan,q.to_plan,q.months,q.units,q.seats,q.effective_at,

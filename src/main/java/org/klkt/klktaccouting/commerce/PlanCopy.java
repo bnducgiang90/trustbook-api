@@ -63,18 +63,18 @@ public class PlanCopy {
 
     @GetMapping("/ops/plan-copy")
     public Object overview(@RequestAttribute("user") Map<String, Object> user) {
-        ops.operator(OpsAccess.uid(user));
+        ops.require(user, "admin", "sales");
         var current = db.queryForList("""
             select p.version,p.content::text as content,p.note,p.proposed_by,p.decided_by,p.decided_at,d.name as decided_name
-            from commerce.plan_copy p left join commerce.operator d on d.user_id=p.decided_by where p.state='published'
+            from commerce.plan_copy p left join commerce.staff d on d.user_id=p.decided_by where p.state='published'
             """);
         var proposed = db.queryForList("""
             select p.version,p.content::text as content,p.note,p.proposed_by,p.created_at,o.name as proposed_name
-            from commerce.plan_copy p left join commerce.operator o on o.user_id=p.proposed_by where p.state='proposed'
+            from commerce.plan_copy p left join commerce.staff o on o.user_id=p.proposed_by where p.state='proposed'
             """);
         var history = db.queryForList("""
             select p.version,p.state,p.note,p.decision_note,p.proposed_by,p.decided_by,p.created_at,p.decided_at,o.name as proposed_name,d.name as decided_name
-            from commerce.plan_copy p left join commerce.operator o on o.user_id=p.proposed_by left join commerce.operator d on d.user_id=p.decided_by
+            from commerce.plan_copy p left join commerce.staff o on o.user_id=p.proposed_by left join commerce.staff d on d.user_id=p.decided_by
             order by p.version desc limit 20
             """);
         var out = new LinkedHashMap<String, Object>();
@@ -88,7 +88,7 @@ public class PlanCopy {
     @PostMapping("/ops/plan-copy")
     public Object propose(@RequestAttribute("user") Map<String, Object> user, @RequestBody Proposal in) {
         String uid = OpsAccess.uid(user);
-        ops.operator(uid);
+        ops.require(uid, "admin", "sales");
         if (in == null) throw CommerceService.bad("Thiếu nội dung.");
         String note = in.note() == null ? "" : in.note().trim();
         if (note.length() < 5 || note.length() > 500) throw CommerceService.bad("Ghi lý do thay đổi, từ 5 đến 500 ký tự.");
@@ -110,7 +110,7 @@ public class PlanCopy {
     @PostMapping("/ops/plan-copy/{version}/decide")
     public Object decide(@RequestAttribute("user") Map<String, Object> user, @PathVariable int version, @RequestBody Decision in) {
         String uid = OpsAccess.uid(user);
-        ops.operator(uid);
+        ops.require(uid, "admin", "sales");
         if (in == null) throw CommerceService.bad("Thiếu quyết định.");
         String note = in.note() == null ? "" : in.note().trim();
         if (note.length() > 500) throw CommerceService.bad("Ghi chú tối đa 500 ký tự.");
@@ -121,7 +121,7 @@ public class PlanCopy {
         boolean own = uid.equals(rows.get(0).get("proposed_by"));
         if (in.approve()) {
             if (own) throw CommerceService.conflict("Người duyệt phải khác người đề xuất.");
-            ops.approver(uid);
+            ops.require(uid, "admin", "sales_approver");
             db.update("update commerce.plan_copy set state='superseded' where state='published'");
             db.update("update commerce.plan_copy set state='published',decided_by=?,decided_at=now(),decision_note=? where version=?",
                 uid, note, version);
@@ -130,7 +130,7 @@ public class PlanCopy {
         }
         // Rejecting needs approval rights; withdrawing your own proposal does not.
         if (!own) {
-            ops.approver(uid);
+            ops.require(uid, "admin", "sales_approver");
             if (note.length() < 5) throw CommerceService.bad("Ghi lý do từ chối, ít nhất 5 ký tự.");
         }
         db.update("update commerce.plan_copy set state='rejected',decided_by=?,decided_at=now(),decision_note=? where version=?",

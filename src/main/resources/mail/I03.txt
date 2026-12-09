@@ -1,0 +1,8 @@
+[# th:if="${removed}"][(${actor})] đã gỡ bạn khỏi khu nội bộ TrustBook.[/][# th:unless="${removed}"][(${actor})] đã cập nhật vai trò của bạn trong khu nội bộ TrustBook.[/]
+
+Vai trò trước: [(${before})]
+Vai trò hiện tại: [(${after})]
+
+Nếu thay đổi này không đúng, hãy báo quản trị hệ thống.
+[# th:unless="${removed}"]
+Vào khu nội bộ: [(${link})][/]

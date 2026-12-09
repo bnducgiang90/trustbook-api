@@ -42,11 +42,7 @@ public class OpsMail {
         this.dailyLimit = dailyLimit;
     }
 
-    private String operator(Map<String, Object> user) {
-        String uid = OpsAccess.uid(user);
-        ops.operator(uid);
-        return uid;
-    }
+    private String role(Map<String, Object> user, String... roles) { return ops.require(user, roles); }
     private String write(Object value) {
         try {
             return json.writeValueAsString(value);
@@ -62,13 +58,13 @@ public class OpsMail {
 
     @GetMapping("/templates")
     public Object list(@RequestAttribute("user") Map<String, Object> user) {
-        operator(user);
+        role(user, "admin");
         return MailTemplates.CATALOG;
     }
 
     @PostMapping("/preview")
     public Object preview(@RequestAttribute("user") Map<String, Object> user, @RequestBody Map<String, Object> in) {
-        operator(user);
+        role(user, "admin");
         var rendered = templates.render(template(in), models.sample(template(in)));
         var out = new LinkedHashMap<String, Object>();
         out.put("subject", rendered.subject());
@@ -85,7 +81,7 @@ public class OpsMail {
     @Transactional
     @PostMapping("/test")
     public Object test(@RequestAttribute("user") Map<String, Object> user, @RequestBody Map<String, Object> in) {
-        String uid = operator(user);
+        String uid = role(user, "admin");
         boolean all = in != null && Boolean.TRUE.equals(in.get("all"));
         List<String> codes = all ? MailTemplates.CATALOG.stream().map(MailTemplates.Info::code).toList() : List.of(template(in));
         String typed = in == null ? "" : Objects.toString(in.get("to"), "").strip();
@@ -104,7 +100,7 @@ public class OpsMail {
 
     @GetMapping("/status")
     public Object status(@RequestAttribute("user") Map<String, Object> user) {
-        operator(user);
+        role(user, "admin", "ops", "finance");
         var row = db.queryForMap("""
             select count(*) filter (where state='sent' and sent_at>now()-interval '24 hours') as sent,
                    count(*) filter (where state='queued') as queued,
@@ -125,7 +121,7 @@ public class OpsMail {
 
     @GetMapping("/orders/{orderId}")
     public Object history(@RequestAttribute("user") Map<String, Object> user, @PathVariable UUID orderId) {
-        operator(user);
+        role(user, "admin", "ops", "finance");
         return db.queryForList("""
             select id,template,recipient,state,attempts,created_at,sent_at,last_error,event_key like '%:resend:%' as resend
             from commerce.mail_outbox where order_id=? order by id
@@ -135,7 +131,7 @@ public class OpsMail {
     @Transactional
     @PostMapping("/orders/{orderId}/resend")
     public Object resend(@RequestAttribute("user") Map<String, Object> user, @PathVariable UUID orderId, @RequestBody Map<String, Object> in) {
-        String uid = operator(user);
+        String uid = role(user, "admin", "ops", "finance");
         String code = template(in);
         if (!RESENDABLE.contains(code)) throw CommerceService.bad("Chỉ gửi lại được thư đơn hàng, thanh toán thành công và hóa đơn.");
         var originals = db.queryForList("""

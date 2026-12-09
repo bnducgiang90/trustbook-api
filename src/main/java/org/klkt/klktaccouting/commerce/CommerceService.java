@@ -188,7 +188,14 @@ public class CommerceService {
             """,wid),"payments",db.queryForList("""
             select r.reference,r.source,r.amount,r.allocated,r.memo,r.source_at,r.received_at,r.order_id,r.state,r.reason,o.transfer_code
             from commerce.receipt r join commerce.orders o on o.id=r.order_id where o.workspace=? order by r.received_at desc
-            """,wid),"usage",usage(wid),"units",units,"requests",db.queryForList("select id,mst,name,address,opened,mode,status from commerce.unit_request where workspace=? and applicant=? order by name",wid,uid),
+            """,wid),"usage",usage(wid),"units",units,"requests",db.queryForList("""
+                select r.id,r.mst,r.name,r.address,r.opened,r.mode,r.status,r.info_request,r.info_reply,r.decline_code,r.created_at,r.reviewed_at,
+                       o.transfer_code,
+                       (select coalesce(json_agg(json_build_object('id',f.id,'name',f.name,'type',f.content_type,'size',f.size) order by f.created_at),'[]')::text
+                          from commerce.unit_request_file rf join commerce.payment_file f on f.id=rf.file_id where rf.request_id=r.id) as files
+                from commerce.unit_request r left join commerce.orders o on o.id=r.order_id
+                where r.workspace=? and r.applicant=? order by r.name
+                """,wid,uid),
             "amendments",db.queryForList("""
                 select a.case_id,a.order_id,a.reference,a.lookup_url,a.issued_at from commerce.invoice_amendment a
                 join commerce.orders o on o.id=a.order_id where o.workspace=? order by a.issued_at
