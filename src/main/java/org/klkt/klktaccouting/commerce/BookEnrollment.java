@@ -341,20 +341,29 @@ public class BookEnrollment {
             """,order);
         if(rows.isEmpty())return;
         var r=rows.get(0);
-        UUID id=(UUID)r.get("id"),wid=(UUID)r.get("workspace");
-        if(Boolean.TRUE.equals(r.get("open_now"))){
+        settle((UUID)r.get("id"),(UUID)r.get("workspace"),Boolean.TRUE.equals(r.get("open_now")),"payment:"+r.get("transfer_code"),"payment");
+    }
+    /** Spec R3.8: a trial opens its book at once under the same rules as a paid signup, or joins the legal queue. */
+    public void afterTrial(UUID requestId){
+        var rows=db.queryForList("select id,open_now,workspace,mst from commerce.unit_request where id=? and status='awaiting_payment'",requestId);
+        if(rows.isEmpty())return;
+        var r=rows.get(0);
+        settle(requestId,(UUID)r.get("workspace"),Boolean.TRUE.equals(r.get("open_now")),"trial:"+r.get("mst"),"trial");
+    }
+    private void settle(UUID id,UUID wid,boolean openNow,String evidence,String actor){
+        if(openNow){
             try{
-                tx.executeWithoutResult(s->decide(id,new Review(true,"payment:"+r.get("transfer_code")),"payment",Set.of("awaiting_payment")));
+                tx.executeWithoutResult(s->decide(id,new Review(true,evidence),actor,Set.of("awaiting_payment")));
                 if(!"awaiting_payment".equals(db.queryForObject("select status from commerce.unit_request where id=?",String.class,id)))return;
             }catch(RuntimeException error){
-                LOG.warn("Book request {} could not open with its payment ({})",id,error.getClass().getSimpleName());
+                LOG.warn("Book request {} could not open at once ({})",id,error.getClass().getSimpleName());
                 db.update("update commerce.unit_request set open_note=? where id=?","Mở sổ tự động không thành công: "+
                     Objects.toString(error.getMessage(),error.getClass().getSimpleName()),id);
             }
         }
         tx.executeWithoutResult(s->{
             if(db.update("update commerce.unit_request set status='pending' where id=? and status='awaiting_payment'",id)!=1)return;
-            history(id,"payment","pending","");
+            history(id,actor,"pending","");
             db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",
                 wid,"book-request-"+id+"-"+System.currentTimeMillis(),"Đã nhận yêu cầu mở sổ");
             opsInbox(id,wid);

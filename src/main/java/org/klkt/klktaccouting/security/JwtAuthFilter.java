@@ -120,6 +120,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     && !requestURI.startsWith("/api/commerce/") && !requestURI.startsWith("/api/account/")
                     && !requestURI.equals("/api/purchases") && !requestURI.startsWith("/api/purchases/")
                     && !requestURI.equals("/api/portal/access/units") && !requestURI.equals("/api/portal/access/workload")
+                    && !requestURI.equals("/api/portal/notices") && !requestURI.startsWith("/api/portal/notices/")
                     && !(request.getHeader("X-Portal-Unit") != null && scopedPath)) {
                 sendErrorResponse(response, HttpStatus.FORBIDDEN.value(), "Select an assigned accounting unit");
                 return;

@@ -41,6 +41,8 @@ public class VoucherReview {
         var row=rows.get(0);
         if(!Boolean.TRUE.equals(row.get("is_open")) || row.get("opened") instanceof java.sql.Date opened && day.isBefore(opened.toLocalDate()))
             throw bad("Kỳ đã khóa hoặc ngày chứng từ trước ngày mở sổ.");
+        if(!db.queryForList("select 1 from portal_v2.period_lock where mst=? and month=?",a.mst(),day.withDayOfMonth(1)).isEmpty())
+            throw bad("Kỳ đã khóa sổ. Nhờ quản trị đơn vị mở khóa kỳ.");
         return Boolean.TRUE.equals(row.get("reviewer"));
     }
     public record Submission(UUID id,String kind,LocalDate day,String title,ObjectNode payload){}
@@ -168,6 +170,12 @@ public class VoucherReview {
             on conflict(mst,month) do update set is_open=excluded.is_open
             """,input.month(),input.open(),a.mst(),input.month().getYear());
         if(count==0)throw bad("Chưa mở sổ hoặc năm tài chính.");
+        // Spec P12: closing the work period also locks the books for that month; reopening a locked month needs the reason on the lock screen.
+        if(!input.open()){
+            if(db.update("insert into portal_v2.period_lock(mst,month,locked_by) values(?,?,?) on conflict do nothing",a.mst(),input.month(),a.owner())==1)
+                db.update("insert into portal_v2.period_log(mst,month,action,reason,actor) values(?,?,'lock','',?)",a.mst(),input.month(),a.owner());
+        } else if(!db.queryForList("select 1 from portal_v2.period_lock where mst=? and month=?",a.mst(),input.month()).isEmpty())
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Kỳ này đã khóa sổ. Mở khóa ở màn Khóa sổ theo kỳ, kèm lý do.");
     }
     public record Decision(String action,int version,String reason){}
     @PostMapping("/api/portal/voucher-reviews/{id}")

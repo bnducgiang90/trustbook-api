@@ -47,8 +47,25 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(errorResponse, HttpStatus.FORBIDDEN);
     }
 
+    /** SQLSTATE raised by the TrustBook guards in the database (spec P10, P12): a rule the user can act on, never a fault. */
+    public static final String GUARD_STATE = "TBLCK";
+
+    public static String guardMessage(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause())
+            if (t instanceof java.sql.SQLException sql && GUARD_STATE.equals(sql.getSQLState())) {
+                String m = java.util.Objects.toString(sql.getMessage(), "");
+                int at = m.indexOf("ERROR: ");
+                if (at >= 0) m = m.substring(at + 7);
+                int end = m.indexOf('\n');
+                return end >= 0 ? m.substring(0, end).strip() : m.strip();
+            }
+        return null;
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleGlobalException(Exception ex) {
+        String guard = guardMessage(ex);
+        if (guard != null) return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", guard));
         Map<String, String> errorResponse = new HashMap<>();
         errorResponse.put("error", ex.getMessage());
         return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);

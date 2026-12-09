@@ -45,7 +45,9 @@ public class CommerceService {
     }
     public List<Map<String,Object>> spaces(String uid) {
         return db.queryForList("""
-            select w.*,m.role from commerce.workspace w join commerce.membership m on w.id=m.workspace
+            select w.*,m.role,
+              exists(select from commerce.trial t where t.workspace=w.id and w.ends<=t.ends) as trial
+            from commerce.workspace w join commerce.membership m on w.id=m.workspace
             where m.user_id=? order by w.name,w.id
             """,uid);
     }

@@ -20,12 +20,16 @@ public class SignupOrders {
     private final TransactionTemplate tx;
     private final CommerceService commerce;
     private final CommercePartners registry;
+    private final BookEnrollment books;
+    static final int TRIAL_DAYS = 14, TRIAL_UNITS = 1, TRIAL_SEATS = 2;
 
-    public SignupOrders(DataSource source, PlatformTransactionManager transactions, CommerceService commerce, CommercePartners registry) {
+    public SignupOrders(DataSource source, PlatformTransactionManager transactions, CommerceService commerce, CommercePartners registry,
+                        BookEnrollment books) {
         this.db = new JdbcTemplate(source);
         this.tx = new TransactionTemplate(transactions);
         this.commerce = commerce;
         this.registry = registry;
+        this.books = books;
     }
 
     public record Unit(String mst, String name, String address, String mode, LocalDate opened) {}
@@ -109,6 +113,82 @@ public class SignupOrders {
             out.put("request", saved.get(0).get("id"));
             return out;
         });
+    }
+
+    // ---- P14 (R3.8, PO decision Q2): free trial, 14 days, one unit, two users, once per tax code and per email ----
+
+    public record Trial(String plan, String termsVersion, boolean consent, String phone, Unit unit) {}
+
+    @PostMapping("/signup/trial")
+    public Map<String, Object> trial(@RequestAttribute("user") Map<String, Object> user, @RequestBody Trial in) {
+        String uid = OpsAccess.uid(user);
+        if (in == null || in.unit() == null) throw CommerceService.bad("Thiếu thông tin đơn vị.");
+        if (!Set.of("Mini", "Basic", "Pro").contains(Objects.toString(in.plan(), ""))) throw CommerceService.bad("Chọn gói Mini, Basic hoặc Pro để dùng thử.");
+        var offer = db.queryForList("select terms_version from commerce.offer where plan=? and enabled limit 1", in.plan());
+        if (offer.isEmpty()) throw CommerceService.bad("Gói này chưa mở bán.");
+        if (!in.consent() || !Objects.equals(offer.get(0).get("terms_version"), in.termsVersion()))
+            throw CommerceService.bad("Đọc và đồng ý hợp đồng phiên bản hiện hành trước khi dùng thử.");
+        var unit = in.unit();
+        String code = mst(unit.mst());
+        String name = CommerceService.field(unit.name(), 150);
+        String address = Objects.toString(unit.address(), "").strip();
+        if (address.isEmpty() || address.length() > 300) throw CommerceService.bad("Nhập địa chỉ đơn vị, tối đa 300 ký tự.");
+        if (unit.opened() == null || unit.opened().getYear() < 2000 || unit.opened().getYear() > 2100)
+            throw CommerceService.bad("Chọn ngày bắt đầu ghi sổ.");
+        CommerceService.checkMode(in.plan(), unit.mode(), true);
+        var emails = db.queryForList("select email from public.k_users where u_id=?", String.class, uid);
+        String email = emails.isEmpty() || emails.get(0) == null ? "" : emails.get(0).strip().toLowerCase(Locale.ROOT);
+        if (email.isEmpty()) throw CommerceService.conflict("Tài khoản cần có email để dùng thử.");
+        var record = registry.find(code);
+        var blockers = openBlockers(code, code, record);
+        var out = tx.execute(s -> {
+            db.queryForList("select pg_advisory_xact_lock(hashtext(?))", "signup:" + uid);
+            if (!db.queryForList("select 1 from public.k_orgs where replace(tax_code,'-','')=?", code.replace("-", "")).isEmpty())
+                throw CommerceService.conflict("Đơn vị này đã có sổ trên TrustBook. Nhờ quản trị đơn vị cấp quyền cho email của bạn.");
+            if (!db.queryForList("select 1 from commerce.trial where replace(mst,'-','')=?", code.replace("-", "")).isEmpty())
+                throw CommerceService.conflict("Mã số thuế này đã dùng thử. Đặt hàng để tiếp tục dùng TrustBook.");
+            if (!db.queryForList("select 1 from commerce.trial where lower(email)=?", email).isEmpty())
+                throw CommerceService.conflict("Email này đã dùng thử. Đặt hàng để tiếp tục dùng TrustBook.");
+            var spaces = db.queryForList("""
+                select w.id,w.plan from commerce.workspace w join commerce.membership m on m.workspace=w.id
+                where m.user_id=? and m.role='owner' order by (w.plan is null) desc,w.id limit 1
+                """, uid);
+            if (!spaces.isEmpty() && spaces.get(0).get("plan") != null)
+                throw CommerceService.conflict("Tài khoản đã có gói dịch vụ. Thêm đơn vị ở tab Đơn vị kế toán của trang Gói dịch vụ.");
+            if (!db.queryForList("""
+                select 1 from commerce.orders o join commerce.membership m on m.workspace=o.workspace and m.user_id=? and m.role='owner'
+                where o.state in ('pending','confirming')
+                """, uid).isEmpty())
+                throw CommerceService.conflict("Bạn đang có đơn chờ thanh toán. Hủy đơn đó trước khi dùng thử.");
+            UUID wid = spaces.isEmpty() ? commerce.createSpace(uid, name) : (UUID) spaces.get(0).get("id");
+            db.update("""
+                update commerce.workspace set plan=?,begins=now(),ends=now()+(? * interval '1 day'),anchor=extract(day from now() at time zone 'Asia/Ho_Chi_Minh')::int,
+                  unit_limit=?,seat_limit=? where id=?
+                """, in.plan(), TRIAL_DAYS, TRIAL_UNITS, TRIAL_SEATS, wid);
+            db.update("insert into commerce.trial(workspace,user_id,mst,email,plan,terms_version,ends) values(?,?,?,?,?,?,now()+(? * interval '1 day'))",
+                wid, uid, code, email, in.plan(), in.termsVersion(), TRIAL_DAYS);
+            String lookup = record == null ? null : "{\"name\":" + quote(record.name()) + ",\"address\":" + quote(record.address())
+                + ",\"status\":" + quote(record.status()) + "}";
+            var saved = db.queryForList("""
+                insert into commerce.unit_request(id,workspace,applicant,mst,name,mode,opened,email,address,status,lookup,open_now,open_note,history)
+                values(?,?,?,?,?,?,?,?,?,'awaiting_payment',?::jsonb,?,?,jsonb_build_array(jsonb_build_object('at',now(),'actor',?::text,'state','trial','note','')))
+                on conflict(workspace,mst) do update set status='awaiting_payment',lookup=excluded.lookup,open_now=excluded.open_now,open_note=excluded.open_note
+                  where commerce.unit_request.status in ('awaiting_payment','declined')
+                returning id
+                """, UUID.randomUUID(), wid, uid, code, name, unit.mode(), unit.opened(), email, address, lookup,
+                blockers.isEmpty(), String.join(" ", blockers), uid);
+            if (saved.isEmpty()) throw CommerceService.conflict("Đơn vị này đang có yêu cầu mở sổ khác. Xem ở tab Đơn vị kế toán.");
+            db.update("insert into commerce.notice(workspace,event_key,title) values(?,?,?) on conflict do nothing",
+                wid, "trial-" + wid, "Bắt đầu dùng thử " + TRIAL_DAYS + " ngày, gói " + in.plan());
+            var result = new LinkedHashMap<String, Object>();
+            result.put("workspace", wid);
+            result.put("request", saved.get(0).get("id"));
+            result.put("days", TRIAL_DAYS);
+            return result;
+        });
+        books.afterTrial((UUID) out.get("request"));
+        out.put("status", db.queryForObject("select status from commerce.unit_request where id=?", String.class, out.get("request")));
+        return out;
     }
 
     static String quote(String value) {

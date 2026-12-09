@@ -15,6 +15,9 @@ REVOKE UPDATE, DELETE ON commerce.ops_log, commerce.invoice_amendment, commerce.
 -- Money records change state but are never deleted by the application.
 REVOKE DELETE ON commerce.receipt, commerce.payment_entry, commerce.payment_claim, commerce.refund,
   commerce.bank_account FROM :"app_role";
+-- Product v4: lock logs and voucher history are evidence; a trial row is how one MST and one email get one trial.
+REVOKE UPDATE, DELETE ON portal_v2.period_log, portal_v2.opening_log, portal_v2.voucher_history FROM :"app_role";
+REVOKE DELETE ON commerce.trial FROM :"app_role";
 
 -- Legacy accounting schema: read everything, write only what the portal and posting procedures need.
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"app_role";

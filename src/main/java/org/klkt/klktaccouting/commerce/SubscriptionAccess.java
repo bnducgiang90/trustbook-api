@@ -36,6 +36,8 @@ public class SubscriptionAccess implements HandlerInterceptor {
         if(!(req.getAttribute("user") instanceof Map<?,?> user))return true;
         String path=req.getServletPath(),method=req.getMethod();
         if(path.equals("/api/portal/access/units") && method.equals("GET"))return true;
+        // Spec P13: the customer bell is about the person, not one unit.
+        if(path.equals("/api/portal/notices") || path.startsWith("/api/portal/notices/"))return true;
         Object mst=user.get("tax_code");
         if(req.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) instanceof Map<?,?> params && params.containsKey("mst"))mst=params.get("mst");
         if(path.startsWith("/api/purchases/") && mst!=null && !Objects.equals(mst,user.get("tax_code")) &&
