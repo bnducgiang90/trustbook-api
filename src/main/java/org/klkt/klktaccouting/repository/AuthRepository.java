@@ -17,15 +17,6 @@ public class AuthRepository {
         this.dbExecutor = dbExecutor;
     }
 
-    public void createUser(Map<String, Object> data) throws Exception {
-
-        String json = new ObjectMapper().writeValueAsString(data);
-
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("p_params", json);
-        dbExecutor.executeProcedureNonQuery("sp_users_insert", params);
-    }
-
     public Map<String, Object> getUserByUsername(Map<String, Object> data) throws Exception {
         String json = new ObjectMapper().writeValueAsString(data);
         Map<String, Object> params = new LinkedHashMap<>();

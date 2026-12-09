@@ -89,6 +89,9 @@ class PortalAccessTests {
                 "select hash_password from public.k_users where username in ('test.auth','test.portal')", String.class)) {
             assertTrue(passwords.matches("test-password-long", hash));
         }
+        // SEC SP-1: the legacy plain text column stays empty for users made through either route.
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from public.k_users where username in ('test.auth','test.portal') and coalesce(password,'')<>''", Integer.class));
         mvc.perform(post("/api/auth/register").requestAttr("user", manager)
                         .contentType("application/json").content(auth))
                 .andExpect(status().isConflict());

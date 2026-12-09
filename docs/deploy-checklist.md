@@ -32,10 +32,11 @@ Chạy bằng tài khoản chủ database, mỗi tệp một lần theo đúng t
 10. `product-v2.sql`: ảnh đại diện và chức danh, kết thúc phiên khi đổi mật khẩu, nhật ký phân quyền, mã xác nhận chuyển quyền quản trị, đếm đăng nhập sai
 11. `product-v3.sql`: vai trò nhân viên khu nội bộ (`commerce.staff`, chép từ `commerce.operator`, gán sẵn admin@openx.com và giangtd@openx.com nếu tài khoản đã có), mã vào khu nội bộ 12 giờ, trạng thái yêu cầu mở sổ (chờ thanh toán, đang xử lý, cần bổ sung), giấy tờ kèm yêu cầu, thư E19
 12. `product-v4.sql`: khóa sổ theo kỳ (trigger `period_guard` trên `tblchungtu_hdr` và các bảng `tblchungtu_dtl_*`, báo lỗi SQLSTATE `TBLCK`), lịch sử sửa chứng từ (`portal_v2.voucher_history`), chốt số dư đầu kỳ (trigger `opening_guard` trên tài khoản, chi tiết tài khoản, vật tư, tài sản), trạng thái chuông thông báo, dùng thử 14 ngày (`commerce.trial`). Chạy trên bản sao prod trước: tạo trigger cần khóa ngắn trên các bảng chứng từ, chạy lúc ít người dùng
-13. `grants.sql` (mục 3). Bản hiện tại có thêm quyền ghi 9 bảng danh mục `public.tbldm*`; thiếu quyền này thì thêm hoặc sửa danh mục báo lỗi máy chủ
+13. `product-v5.sql`: xóa mật khẩu thô còn sót trong `public.k_users.password` và bỏ 4 procedure không dùng (`sp_users_insert`, `sp_user_create_item`, `update_item`, `get_categories_by_id`). Sau khi chạy, báo các tài khoản có mật khẩu thô trước đó (đếm bằng `select count(*) from public.k_users where coalesce(password, '') <> ''` trước khi chạy) đổi mật khẩu. Cột `password` chưa bị bỏ
+14. `grants.sql` (mục 3). Bản hiện tại có thêm quyền ghi 9 bảng danh mục `public.tbldm*`; thiếu quyền này thì thêm hoặc sửa danh mục báo lỗi máy chủ
 
 ```sh
-for f in portal-v2 commerce purchase-workflow purchase-ledger uat-workflow commerce-v2 commerce-v3 product-v1 catalog-template-tt99 product-v2 product-v3 product-v4; do
+for f in portal-v2 commerce purchase-workflow purchase-ledger uat-workflow commerce-v2 commerce-v3 product-v1 catalog-template-tt99 product-v2 product-v3 product-v4 product-v5; do
   psql -v ON_ERROR_STOP=1 -f src/main/resources/db/$f.sql || break
 done
 ```

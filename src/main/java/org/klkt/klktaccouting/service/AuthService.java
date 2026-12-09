@@ -149,18 +149,6 @@ public class AuthService {
 
     }
 
-    public void register(Map<String, Object> data) {
-
-        // Hash the password
-        String hashedPassword = passwordEncoder.encode(data.get("password").toString());
-        data.put("hash_password", hashedPassword);
-        try {
-            authRepository.createUser(data);
-        } catch (Exception e) {
-            throw new RuntimeException("Error creating user: " + e.getMessage());
-        }
-    }
-
     public Map<String, Object> getUserByUsername(Map<String, Object> data) throws Exception {
         return authRepository.getUserByUsername(Map.of("username", data.get("username")));
     }
