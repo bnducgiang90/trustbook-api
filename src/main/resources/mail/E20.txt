@@ -1,0 +1,7 @@
+[(${actor})] đã cấp cho bạn quyền [(${role})] vào sổ kế toán của [(${unit})] (MST [(${mst})]).
+
+Mở đường dẫn bên dưới để vào sổ. Nếu chưa đăng nhập, bạn đăng nhập bằng email này, hệ thống sẽ mở đúng sổ của đơn vị.
+
+Vào sổ kế toán: [(${link})]
+
+Nếu bạn không biết đơn vị này, hãy báo cho chúng tôi.

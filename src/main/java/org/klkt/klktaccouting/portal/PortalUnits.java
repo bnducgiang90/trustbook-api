@@ -12,7 +12,8 @@ import java.util.*;
 @RequestMapping("/api/portal/access")
 public class PortalUnits {
     private final IDatabaseExecutor database;
-    public PortalUnits(IDatabaseExecutor database) { this.database=database; }
+    private final UnitAccessChanges changes;
+    public PortalUnits(IDatabaseExecutor database, UnitAccessChanges changes) { this.database=database; this.changes=changes; }
 
     @GetMapping("/units")
     public List<Map<String,Object>> units(@RequestAttribute("user") Map<String,Object> user) throws SQLException {
@@ -143,7 +144,8 @@ public class PortalUnits {
     public void grant(@RequestAttribute("user") Map<String,Object> user,@RequestBody Grant grant) throws SQLException {
         var p=PortalActor.from(user).parameters();
         if (grant.username()==null || !List.of("accountant","manager").contains(Objects.toString(grant.role(),""))) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        checkTarget(user,grant.username(),!"manager".equals(grant.role()));
+        String targetId=checkTarget(user,grant.username(),!"manager".equals(grant.role()));
+        String before=changes.roleOf(PortalActor.from(user).mst(),targetId);
         p.put("username",grant.username().strip());p.put("role",grant.role());
         int count=database.executeNonQuery("""
                 with s(mst,uid,username,role) as (values(?::text,?::text,?::text,?::text))
@@ -153,10 +155,14 @@ public class PortalUnits {
                 on conflict(mst,user_id) do update set role=excluded.role
                 """,p);
         if(count!=1) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        // R7.5, R7.6: history line and mail to the person, only when something changed.
+        if(!grant.role().equals(before))
+            changes.record(PortalActor.from(user).mst(),String.valueOf(user.get("uid")),targetId,before==null?"grant":"change",before,grant.role());
     }
     @DeleteMapping("/people")
     public void revoke(@RequestAttribute("user") Map<String,Object> user,@RequestParam String username) throws SQLException {
-        checkTarget(user,username,true);
+        String targetId=checkTarget(user,username,true);
+        String before=changes.roleOf(PortalActor.from(user).mst(),targetId);
         var p=PortalActor.from(user).parameters();p.put("username",username);
         // Someone who loses access to the unit also loses their voucher assignment there;
         // a user of the unit itself keeps it, since they stay an accountant of their own unit.
@@ -172,6 +178,7 @@ public class PortalUnits {
                 select count(*)::int as count from gone
                 """,p);
         if(rows.isEmpty() || ((Number)rows.get(0).get("count")).intValue()!=1) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        changes.record(PortalActor.from(user).mst(),String.valueOf(user.get("uid")),targetId,"revoke",before,null);
     }
 
     public record NewUnit(String mst,String name,String email,int year) {}

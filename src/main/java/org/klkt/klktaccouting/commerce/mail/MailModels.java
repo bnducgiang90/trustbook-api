@@ -358,6 +358,26 @@ public class MailModels {
             case "E18" -> {
                 if (order == null) return null;
             }
+            case "E20", "E21" -> {
+                var unit = row("select tax_code,k_name from public.k_orgs where tax_code=?", data.get("mst"));
+                if (unit == null) return null;
+                model.put("unit", unit.get("k_name"));
+                model.put("mst", unit.get("tax_code"));
+                model.put("actor", Objects.toString(data.get("actor"), "Quản trị đơn vị"));
+                model.put("role", UNIT_ROLES.getOrDefault(Objects.toString(data.get("role"), ""), "kế toán"));
+                model.put("change", Objects.toString(data.get("change"), ""));
+                model.put("at", time(data.getOrDefault("at", Instant.now().toString())));
+                model.put("hasAccess", !Boolean.FALSE.equals(data.get("hasAccess")));
+                model.put("link", bookLink(unit.get("tax_code")));
+                v.put("unit", unit.get("k_name"));
+            }
+            case "E22" -> {
+                Object code = data.get("code");
+                if (code == null) return null;
+                model.put("code", code);
+                model.put("action", Objects.toString(data.get("action"), "xác nhận một thao tác trên TrustBook"));
+                v.put("code", code);
+            }
             case "I01" -> {
                 model.put("items", data.getOrDefault("items", List.of()));
                 v.put("n", data.getOrDefault("count", 0));
@@ -392,6 +412,8 @@ public class MailModels {
         model.putIfAbsent("link", origin + "/#/portal/service");
         return model;
     }
+
+    static final Map<String, String> UNIT_ROLES = Map.of("manager", "quản trị đơn vị", "accountant", "kế toán");
 
     static final Map<String, String> MODES = Map.of("household", "Hộ kinh doanh", "sme", "Doanh nghiệp nhỏ và vừa",
         "enterprise", "Doanh nghiệp", "agency", "Đại lý kế toán");
@@ -499,6 +521,13 @@ public class MailModels {
                 model.put("invoice", "1C26TTB 123"); model.put("series", "1C26TTB"); model.put("number", "123");
                 model.put("lookupCode", "A1B2C3D4"); model.put("issued", "11/12/2026"); model.put("hasFile", false);
             }
+            case "E20", "E21" -> {
+                model.put("unit", "Công ty TNHH Minh An"); model.put("mst", "0101234567"); model.put("actor", "Nguyễn Văn A");
+                model.put("role", UNIT_ROLES.get("accountant")); model.put("change", "Đổi từ quản trị đơn vị sang kế toán");
+                model.put("at", "10:30, 10/12/2026"); model.put("hasAccess", true); model.put("link", bookLink("0101234567"));
+                v.put("unit", "Công ty TNHH Minh An");
+            }
+            case "E22" -> { model.put("code", "482915"); model.put("action", "chuyển quyền quản trị đơn vị Công ty TNHH Minh An"); v.put("code", "482915"); }
             case "I02" -> {
                 model.put("unit", "Công ty TNHH Minh An"); model.put("mst", "0101234567"); model.put("mode", MODES.get("sme"));
                 model.put("opened", "01/01/2026"); model.put("applicant", "Nguyễn Văn A"); model.put("workspaceName", "Công ty Minh An");

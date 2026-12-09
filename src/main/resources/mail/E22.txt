@@ -1,0 +1,5 @@
+Bạn đang [(${action})]. Mã xác nhận: [(${code})]
+
+Mã có hiệu lực trong 10 phút và chỉ dùng một lần.
+
+Nếu không phải bạn yêu cầu, hãy đổi mật khẩu ngay ở mục Hồ sơ của tôi và báo cho chúng tôi.

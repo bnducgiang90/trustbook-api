@@ -26,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DB = ROOT / 'src' / 'main' / 'resources' / 'db'
-ORDER = ['portal-v2', 'commerce', 'purchase-workflow', 'purchase-ledger', 'uat-workflow', 'commerce-v2', 'commerce-v3', 'product-v1', 'catalog-template-tt99']
+ORDER = ['portal-v2', 'commerce', 'purchase-workflow', 'purchase-ledger', 'uat-workflow', 'commerce-v2', 'commerce-v3', 'product-v1', 'catalog-template-tt99', 'product-v2']
 KEYS = ('PGHOST', 'PGPORT', 'PGDATABASE', 'PGUSER', 'PGPASSWORD', 'APP_ROLE')
 
 SEED_UAT = """

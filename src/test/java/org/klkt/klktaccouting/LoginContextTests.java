@@ -78,4 +78,17 @@ class LoginContextTests {
         assertThrows(AccessDeniedException.class, () -> service.login(Map.of(
                 "username", "tester", "password", "fixture", "mst", "2222222222")));
     }
+
+    /** Spec P9: the email of the account signs in too, and a session without a chosen year opens the latest one. */
+    @Test
+    void signsInWithEmailAndLatestYear() throws Exception {
+        when(repo.usernameForLogin("test@example.invalid")).thenReturn("tester");
+        when(repo.latestYear("MST01")).thenReturn(2026);
+        var session = service.login(Map.of("username", "test@example.invalid", "password", "fixture"));
+        var claims = jwt.extractUserDetails((String) session.get("accessToken"));
+        assertEquals("tester", claims.get("username"));
+        assertEquals(2026, claims.get("financialYear"));
+        @SuppressWarnings("unchecked") var user = (Map<String, Object>) session.get("user");
+        assertEquals(2026, user.get("financialYear"));
+    }
 }

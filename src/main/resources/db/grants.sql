@@ -11,7 +11,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA portal_v2, purchase, commerce TO 
 
 -- Evidence tables: insert and read only.
 REVOKE UPDATE, DELETE ON commerce.ops_log, commerce.invoice_amendment, commerce.handover,
-  commerce.payment_file, commerce.payment_entry_file, commerce.invoice_file FROM :"app_role";
+  commerce.payment_file, commerce.payment_entry_file, commerce.invoice_file, portal_v2.access_log FROM :"app_role";
 -- Money records change state but are never deleted by the application.
 REVOKE DELETE ON commerce.receipt, commerce.payment_entry, commerce.payment_claim, commerce.refund,
   commerce.bank_account FROM :"app_role";

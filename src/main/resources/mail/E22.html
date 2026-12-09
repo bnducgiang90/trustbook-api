@@ -1,0 +1,6 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Bạn đang <span th:text="${action}">thao tác</span>. Mã xác nhận:</p>
+<table th:replace="~{parts :: code(${code})}"></table>
+<p style="margin:0 0 16px 0;">Mã có hiệu lực trong 10 phút và chỉ dùng một lần.</p>
+<p style="margin:0 0 16px 0;"><b>Nếu không phải bạn yêu cầu</b>, hãy đổi mật khẩu ngay ở mục Hồ sơ của tôi và báo cho chúng tôi.</p>
+</th:block>

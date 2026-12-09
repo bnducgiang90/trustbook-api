@@ -35,13 +35,16 @@ public class Registration {
     private final String from, pepper, termsVersion;
     private final int ipLimit, globalLimit;
     private final PasswordEncoder encoder;
+    private final org.klkt.klktaccouting.security.SessionGuard sessions;
 
     public Registration(DataSource source, PlatformTransactionManager transactions, MailOutbox outbox, RateLimit limits, PasswordEncoder encoder,
                         @Value("${trustbook.mail.from:}") String from, @Value("${app.jwt.secret}") String pepper,
                         @Value("${trustbook.terms-version:2026-12-07}") String termsVersion,
                         @Value("${trustbook.code-ip-limit:20}") int ipLimit,
                         @Value("${trustbook.code-global-limit:200}") int globalLimit,
-                        @Value("${spring.mail.host:}") String smtpHost, BrevoMail brevo) {
+                        @Value("${spring.mail.host:}") String smtpHost, BrevoMail brevo,
+                        org.klkt.klktaccouting.security.SessionGuard sessions) {
+        this.sessions = sessions;
         db = new JdbcTemplate(source);
         tx = new TransactionTemplate(transactions);
         this.outbox = outbox;
@@ -104,7 +107,9 @@ public class Registration {
             limits.hit("code-all", "all", globalLimit, Duration.ofHours(1), "Hệ thống đang nhận quá nhiều yêu cầu mã. Thử lại sau ít phút.");
         });
         tx.executeWithoutResult(s -> {
-            boolean known = !db.queryForList("select 1 from commerce.identity where email=?", address).isEmpty();
+            // Spec P9: Quên mật khẩu also serves an accounting account whose email belongs to it alone.
+            boolean known = !db.queryForList("select 1 from commerce.identity where email=?", address).isEmpty()
+                || "reset".equals(purpose) && legacyUser(address) != null;
             // A reset for an unknown address sends nothing; the answer stays the same.
             if (!known && "reset".equals(purpose)) return;
             String code = newCode();
@@ -121,6 +126,15 @@ public class Registration {
 
     private enum Check { OK, WRONG, EXPIRED }
 
+    /** The accounting account (no buyer identity) that alone uses this email, or null. */
+    private String legacyUser(String address) {
+        var rows = db.queryForList("""
+            select u.u_id from public.k_users u where lower(u.email)=?
+            and not exists(select from commerce.identity i where i.email=?)
+            """, String.class, address, address);
+        return rows.size() == 1 ? rows.get(0) : null;
+    }
+
     @PostMapping("/confirm")
     public void confirm(@RequestBody Confirm input, HttpServletRequest request) {
         if (input == null) throw CommerceService.bad("Thiếu thông tin.");
@@ -129,6 +143,11 @@ public class Registration {
         if (!code.matches("[0-9]{6}")) throw CommerceService.bad("Mã xác thực gồm 6 chữ số.");
         password(input.password(), address);
         boolean known = !db.queryForList("select 1 from commerce.identity where email=?", address).isEmpty();
+        // An accounting account can only be reset, with a code that was asked for as a reset.
+        String legacy = known ? null : legacyUser(address);
+        if (legacy != null && db.queryForList("select 1 from commerce.email_challenge where email=? and purpose='reset'", address).isEmpty())
+            legacy = null;
+        if (legacy != null) known = true;
         String name = null, phone = null;
         if (!known) {
             if (!Boolean.TRUE.equals(input.terms())) throw CommerceService.bad("Cần đồng ý Điều khoản sử dụng và Chính sách dữ liệu.");
@@ -152,11 +171,19 @@ public class Registration {
         if (check == Check.EXPIRED) throw CommerceService.bad("Mã đã hết hiệu lực. Vui lòng xin mã mới.");
         if (check == Check.WRONG) throw CommerceService.bad("Mã xác thực không đúng.");
         String hash = encoder.encode(input.password());
-        String fullName = name, phoneNumber = phone, ip = RateLimit.ip(request);
+        String fullName = name, phoneNumber = phone, ip = RateLimit.ip(request), legacyId = legacy;
         tx.executeWithoutResult(s -> {
+            if (legacyId != null) {
+                db.update("update public.k_users set hash_password=?,updated_at=now() where u_id=?", hash, legacyId);
+                sessions.endAll(legacyId);
+                outbox.enqueue("E04:" + address + ":" + UUID.randomUUID(), "E04", address, Map.of("at", Instant.now().toString()), 2, null, null);
+                return;
+            }
             var rows = db.queryForList("select user_id from commerce.identity where email=? for update", address);
             if (!rows.isEmpty()) {
                 db.update("update public.k_users set hash_password=? where u_id=?", hash, rows.get(0).get("user_id"));
+                // A reset ends the sessions that were open with the old password.
+                sessions.endAll(rows.get(0).get("user_id"));
                 marketing(address, input.marketing());
                 outbox.enqueue("E04:" + address + ":" + UUID.randomUUID(), "E04", address, Map.of("at", Instant.now().toString()), 2, null, null);
                 return;

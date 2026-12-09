@@ -1,0 +1,8 @@
+Quyền của bạn vào sổ kế toán của [(${unit})] (MST [(${mst})]) đã thay đổi.
+
+Thay đổi: [(${change})]
+Người thực hiện: [(${actor})]
+Thời điểm: [(${at})]
+[# th:if="${hasAccess}"]
+Vào sổ kế toán: [(${link})][/][# th:unless="${hasAccess}"]
+Bạn không còn vào được sổ của đơn vị này. Nếu cần quyền lại, hãy liên hệ quản trị của đơn vị.[/]

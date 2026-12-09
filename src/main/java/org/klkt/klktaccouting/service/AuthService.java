@@ -29,15 +29,19 @@ public class AuthService {
 
     public Map<String, Object> login(Map<String, Object> data) throws Exception {
         try {
+            // Spec P9: one sign-in page takes a user name or the email of the account.
+            String identifier = data.get("username").toString().strip();
+            String username = authRepository.usernameForLogin(identifier);
+            if (username == null) username = identifier;
             // Authenticate the user
             Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(data.get("username").toString(), data.get("password").toString())
+                    new UsernamePasswordAuthenticationToken(username, data.get("password").toString())
             );
             // Get user details
             UserDetails userDetails = (UserDetails) authentication.getPrincipal();
 
             // Find user in database
-            Map<String, Object> userDB = this.getUserByUsername(data);
+            Map<String, Object> userDB = this.getUserByUsername(Map.of("username", username));
 
             if (userDB == null) {
                 throw new RuntimeException("User not found!!!");
@@ -45,11 +49,15 @@ public class AuthService {
             // The login form names the unit to open. Besides the home unit, accept a unit granted through
             // portal access (for example a buyer whose book was opened); the client then works in it via X-Portal-Unit.
             String home = String.valueOf(userDB.get("tax_code"));
-            String unit = data.get("mst") == null ? home : data.get("mst").toString().trim();
+            String unit = data.get("mst") == null || data.get("mst").toString().isBlank() ? home : data.get("mst").toString().trim();
             if (!unit.equals(home) && !authRepository.hasUnitAccess(userDB.get("u_id"), unit)) {
                 throw new AccessDeniedException("Tài khoản chưa có quyền vào đơn vị có mã số thuế này.");
             }
-            userDB.put("financialYear", data.get("financialYear"));
+            // Without a chosen year the session opens the latest fiscal year of the unit, or the current year.
+            Object year = data.get("financialYear");
+            if (year == null || year.toString().isBlank()) year = authRepository.latestYear(unit);
+            if (year == null) year = java.time.Year.now().getValue();
+            userDB.put("financialYear", year);
             SecurityContextHolder.getContext().setAuthentication(authentication);
 
             // Generate tokens
@@ -66,7 +74,8 @@ public class AuthService {
                             "orgId", userDB.get("org_u_id"),
                             "email", userDB.get("email"),
                             "taxCode", userDB.get("tax_code"),
-                            "unit", unit
+                            "unit", unit,
+                            "financialYear", year
                     )
             );
         } catch (BadCredentialsException e) {

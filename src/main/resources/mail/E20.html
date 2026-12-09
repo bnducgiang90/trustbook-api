@@ -1,0 +1,7 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;"><b th:text="${actor}">Người cấp</b> đã cấp cho bạn quyền <b th:text="${role}">vai trò</b> vào sổ kế toán của <b th:text="${unit}">đơn vị</b> (MST <span th:text="${mst}">MST</span>).</p>
+<p style="margin:0 0 16px 0;">Bấm nút bên dưới để vào sổ. Nếu chưa đăng nhập, bạn đăng nhập bằng email này, hệ thống sẽ mở đúng sổ của đơn vị.</p>
+<table th:replace="~{parts :: button('Vào sổ kế toán', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+<p style="margin:0 0 16px 0;">Nếu bạn không biết đơn vị này, hãy báo cho chúng tôi.</p>
+</th:block>

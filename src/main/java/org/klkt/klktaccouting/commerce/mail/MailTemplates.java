@@ -45,6 +45,9 @@ public class MailTemplates {
         new Info("E16", "Lời mời thành viên", "Chủ không gian mời thành viên"),
         new Info("E17", "Báo giá đổi gói", "Báo giá đã duyệt và gửi khách"),
         new Info("E18", "Giao dịch cần đối soát", "Đã thấy tiền nhưng cần kiểm tra"),
+        new Info("E20", "Được cấp quyền vào sổ", "Quản trị đơn vị cấp quyền cho người mới"),
+        new Info("E21", "Quyền vào sổ đã thay đổi", "Đổi vai trò, thu hồi, chuyển quyền quản trị"),
+        new Info("E22", "Mã xác nhận thao tác", "Chuyển quyền quản trị và các thao tác cần xác nhận"),
         new Info("I01", "Vận hành: việc chờ xử lý", "Gửi hộp thư vận hành, tối đa một thư mỗi giờ"),
         new Info("I02", "Vận hành: yêu cầu mở sổ mới", "Khách gửi yêu cầu mở sổ, gửi hộp thư vận hành"),
         new Info("G00", "Thông báo chung", "Thông báo dịch vụ khác"));

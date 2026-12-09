@@ -34,7 +34,7 @@ class MailTemplatesTests {
 
     @Test void everyTemplateRendersWithinTheRules() throws Exception {
         var banned = bannedWords();
-        assertEquals(21, MailTemplates.CATALOG.size());
+        assertEquals(24, MailTemplates.CATALOG.size());
         for (var info : MailTemplates.CATALOG) {
             var r = templates.render(info.code(), models.sample(info.code()));
             String code = info.code();
@@ -71,6 +71,20 @@ class MailTemplatesTests {
         assertEquals("Mã xác thực TrustBook của bạn: 482915", r.subject());
         assertTrue(r.text().contains("482915"));
         assertFalse(r.html().contains("cid:qr"));
+    }
+
+    /** Spec P7: a new grant opens the books; a change names what changed and who did it. */
+    @Test void accessMailsNameTheUnitAndTheChange() {
+        var granted = templates.render("E20", models.sample("E20"));
+        assertEquals("Bạn được cấp quyền vào sổ của Công ty TNHH Minh An", granted.subject());
+        assertTrue(granted.text().contains("Nguyễn Văn A đã cấp cho bạn quyền kế toán"));
+        assertTrue(granted.text().contains("https://app.example.test/#/vao-so/0101234567"));
+        var changed = templates.render("E21", models.sample("E21"));
+        assertTrue(changed.text().contains("Thay đổi: Đổi từ quản trị đơn vị sang kế toán"));
+        assertTrue(changed.text().contains("Người thực hiện: Nguyễn Văn A"));
+        var code = templates.render("E22", models.sample("E22"));
+        assertEquals("Mã xác nhận TrustBook: 482915", code.subject());
+        assertTrue(code.text().contains("chuyển quyền quản trị đơn vị Công ty TNHH Minh An"));
     }
 
     /** Spec P2: the approval mail leads straight into the books of the unit. */

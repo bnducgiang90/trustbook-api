@@ -28,6 +28,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtUtils jwtUtils;
     private final UserDetailsService userDetailsService;
+    private final SessionGuard sessions;
 
     public static final List<String> WEB_ASSETS = List.of("/", "/index.html", "/favicon.ico", "/static/**", "/brand/**");
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
@@ -107,11 +108,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
             // Sau khi validate token:
             Map<String, Object> userInfo = jwtUtils.extractUserDetails(token);
+            // Spec P8, P15: a password change or "log out all devices" ends sessions issued before it.
+            if (sessions.revoked(userInfo.get("uid"), jwtUtils.extractClaim(token, Claims::getIssuedAt))) {
+                sendErrorResponse(response, HttpStatus.UNAUTHORIZED.value(), "Session ended");
+                return;
+            }
             // A buyer's placeholder home unit opens no books. Allow commerce, unit discovery, and requests scoped to
             // a granted unit on the paths PortalUnitInterceptor checks (portal and catalogs).
             boolean scopedPath = requestURI.startsWith("/api/portal/") || requestURI.startsWith("/api/dm/");
             if (String.valueOf(userInfo.get("tax_code")).startsWith("TBUSR-")
-                    && !requestURI.startsWith("/api/commerce/")
+                    && !requestURI.startsWith("/api/commerce/") && !requestURI.startsWith("/api/account/")
                     && !requestURI.equals("/api/purchases") && !requestURI.startsWith("/api/purchases/")
                     && !requestURI.equals("/api/portal/access/units") && !requestURI.equals("/api/portal/access/workload")
                     && !(request.getHeader("X-Portal-Unit") != null && scopedPath)) {

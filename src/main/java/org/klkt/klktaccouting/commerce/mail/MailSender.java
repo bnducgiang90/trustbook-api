@@ -90,6 +90,8 @@ public class MailSender {
         if (lastCleanup.isBefore(Instant.now().minusSeconds(3600))) {
             lastCleanup = Instant.now();
             db.update("delete from commerce.rate_event where at<now()-interval '2 days'");
+            db.update("delete from portal_v2.login_failure where at<now()-interval '2 days'");
+            db.update("delete from portal_v2.action_code where expires<now()-interval '1 day'");
         }
     }
 

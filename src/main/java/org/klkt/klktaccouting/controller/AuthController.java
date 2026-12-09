@@ -3,7 +3,14 @@ package org.klkt.klktaccouting.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.hibernate.service.spi.ServiceException;
+import org.klkt.klktaccouting.commerce.RateLimit;
+import org.klkt.klktaccouting.security.JwtUtils;
+import org.klkt.klktaccouting.security.LoginGuard;
+import org.klkt.klktaccouting.security.SessionCookies;
+import org.klkt.klktaccouting.security.SessionGuard;
 import org.klkt.klktaccouting.service.AuthService;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.server.ResponseStatusException;
 import org.klkt.klktaccouting.portal.PortalUserService;
 import org.klkt.klktaccouting.service.CateService;
 import org.slf4j.Logger;
@@ -29,18 +36,26 @@ public class AuthController {
     private final AuthService authService;
     private final CateService cateService;
     private final PortalUserService users;
+    private final LoginGuard loginGuard;
+    private final SessionGuard sessions;
+    private final JwtUtils jwtUtils;
 
     private String sessionCookie(HttpServletRequest req,String token,boolean clear) {
-        var cookie=org.springframework.http.ResponseCookie.from("TrustBookSession",token)
-            .httpOnly(true).secure(req.isSecure() || !java.util.Set.of("127.0.0.1","localhost","::1").contains(req.getServerName()))
-            .sameSite("Strict").path("/api");
-        if(clear) cookie.maxAge(0);
-        return cookie.build().toString();
+        return SessionCookies.header(req,token,clear);
     }
     @PostMapping("/login")
     public ResponseEntity<Map<String, Object>> login(HttpServletRequest http,@RequestBody Map<String, Object> request) {
+        String ip = RateLimit.ip(http);
+        Object identifier = request.get("username");
+        try {
+            // Spec P15: too many wrong passwords from this address wait 15 minutes, checked before the password.
+            loginGuard.check(identifier, ip);
+        } catch (ResponseStatusException locked) {
+            return ResponseEntity.status(locked.getStatusCode()).body(Map.of("message", LoginGuard.LOCKED, "code", "login_locked"));
+        }
         try {
             Map<String, Object> rs = authService.login(request);
+            loginGuard.succeeded(identifier, ip);
             if ("1".equals(http.getHeader("X-TrustBook-Session"))) {
                 var identity=(Map<?,?>)rs.get("user");
                 if(request.get("expectedOwner")!=null && !request.get("expectedOwner").toString().equals(identity.get("uId").toString()))
@@ -53,6 +68,12 @@ public class AuthController {
         catch (AccessDeniedException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
                     "error", Map.of("message", e.getMessage()), "message", e.getMessage()));
+        }
+        catch (AuthenticationException e) {
+            loginGuard.failed(identifier, ip);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "error", Map.of("message", "Đăng nhập thất bại"),
+                    "message", "Tên đăng nhập, email hoặc mật khẩu chưa đúng."));
         }
         catch (Exception e) {
            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
@@ -111,6 +132,11 @@ public class AuthController {
     @PostMapping("/refresh-token")
     public ResponseEntity<Map<String, Object>> refreshToken(@RequestBody Map<String, Object> request) throws Exception {
         Map<String, Object> rs = authService.refreshToken(request);
+        // A refresh token issued before the sessions were ended cannot start a new one.
+        Object refresh = request.get("refreshToken");
+        if (refresh != null && sessions.revoked(((Map<?, ?>) rs.get("user")).get("uId"),
+                jwtUtils.extractClaim(refresh.toString(), io.jsonwebtoken.Claims::getIssuedAt)))
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Phiên đăng nhập đã kết thúc."));
         return ResponseEntity.ok(rs);
     }
 

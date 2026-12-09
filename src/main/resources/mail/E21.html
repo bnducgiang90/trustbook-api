@@ -1,0 +1,13 @@
+<th:block th:fragment="content">
+<p style="margin:0 0 16px 0;">Quyền của bạn vào sổ kế toán của <b th:text="${unit}">đơn vị</b> (MST <span th:text="${mst}">MST</span>) đã thay đổi.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;width:100%;border-collapse:collapse;">
+<tr th:replace="~{parts :: row('Thay đổi', ${change})}"></tr>
+<tr th:replace="~{parts :: row('Người thực hiện', ${actor})}"></tr>
+<tr th:replace="~{parts :: row('Thời điểm', ${at})}"></tr>
+</table>
+<th:block th:if="${hasAccess}">
+<table th:replace="~{parts :: button('Vào sổ kế toán', ${link})}"></table>
+<p th:replace="~{parts :: link(${link})}"></p>
+</th:block>
+<p th:unless="${hasAccess}" style="margin:0 0 16px 0;">Bạn không còn vào được sổ của đơn vị này. Nếu cần quyền lại, hãy liên hệ quản trị của đơn vị.</p>
+</th:block>
