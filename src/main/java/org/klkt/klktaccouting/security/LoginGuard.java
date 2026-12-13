@@ -1,11 +1,13 @@
 package org.klkt.klktaccouting.security;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.klkt.klktaccouting.service.auth.LoginService;
+import java.sql.SQLException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-import javax.sql.DataSource;
 import java.util.Locale;
 
 /**
@@ -17,31 +19,28 @@ import java.util.Locale;
 public class LoginGuard {
     static final int ACCOUNT_LIMIT = 5, ADDRESS_LIMIT = 30, MINUTES = 15;
     public static final String LOCKED = "Bạn đã nhập sai mật khẩu 5 lần. Thử lại sau 15 phút, hoặc dùng Quên mật khẩu.";
-    private final JdbcTemplate db;
+    private final LoginService service;
 
-    public LoginGuard(DataSource source) { db = new JdbcTemplate(source); }
-
-    static String account(Object identifier) {
-        return identifier == null ? "" : identifier.toString().strip().toLowerCase(Locale.ROOT);
+    public LoginGuard(LoginService service) {
+        this.service = service;
     }
 
-    public void check(Object identifier, String ip) {
-        Integer pair = db.queryForObject("""
-            select count(*)::int from portal_v2.login_failure where account=? and ip=? and at>now()-(? * interval '1 minute')
-            """, Integer.class, account(identifier), ip, MINUTES);
-        Integer address = db.queryForObject("""
-            select count(*)::int from portal_v2.login_failure where ip=? and at>now()-(? * interval '1 minute')
-            """, Integer.class, ip, MINUTES);
-        if ((pair != null && pair >= ACCOUNT_LIMIT) || (address != null && address >= ADDRESS_LIMIT))
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, LOCKED);
+    private ObjectNode scope(Object identifier, String ip) {
+        String account = identifier == null ? "" : identifier.toString().strip().toLowerCase(Locale.ROOT);
+        return JsonNodeFactory.instance.objectNode().put("account",account).put("ip",ip);
     }
 
-    public void failed(Object identifier, String ip) {
-        db.update("insert into portal_v2.login_failure(account,ip) values(?,?)", account(identifier), ip);
+    public void check(Object identifier, String ip) throws SQLException {
+        var counts = service.failures(scope(identifier,ip));
+        if (counts.required("pair").asLong()>=ACCOUNT_LIMIT || counts.required("address").asLong()>=ADDRESS_LIMIT)
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,LOCKED);
     }
 
-    /** A successful sign-in starts the count again for that account and address. */
-    public void succeeded(Object identifier, String ip) {
-        db.update("delete from portal_v2.login_failure where account=? and ip=?", account(identifier), ip);
+    public void failed(Object identifier, String ip) throws SQLException {
+        service.failed(scope(identifier,ip));
+    }
+
+    public void succeeded(Object identifier, String ip) throws SQLException {
+        service.succeeded(scope(identifier,ip));
     }
 }

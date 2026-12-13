@@ -4,8 +4,10 @@ package org.klkt.klktaccouting.config;
 import lombok.RequiredArgsConstructor;
 import org.klkt.klktaccouting.security.JwtAuthEntryPoint;
 import org.klkt.klktaccouting.security.JwtAuthFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -21,6 +23,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
 
 import java.util.List;
 
@@ -61,7 +64,6 @@ public class SecurityConfig {
         String[] webAssets = JwtAuthFilter.WEB_ASSETS.toArray(String[]::new);
         http.cors(cors -> cors.configurationSource(corsConfigurationSource())) // dùng style mới
                 .csrf(csrf -> csrf.disable())
-                .csrf(csrf -> csrf.disable())
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth ->
@@ -85,6 +87,14 @@ public class SecurityConfig {
         http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    // Schema validation can return 400 before the security chain runs.
+    @Bean
+    public FilterRegistrationBean<CorsFilter> corsFilterRegistration() {
+        var registration = new FilterRegistrationBean<>(new CorsFilter(corsConfigurationSource()));
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registration;
     }
 
     @Bean
