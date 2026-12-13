@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.SQLException;
 
 @Service
-@Transactional(rollbackFor = SQLException.class)
+@Transactional(rollbackFor = Exception.class)
 public class BookAccessService {
     private final BookAccessRepository repository;
     private final int exportDays;
@@ -40,11 +40,14 @@ public class BookAccessService {
         if (state.isEmpty()) return result;
         var unit = state.get(0);
         boolean write = context.required("write").booleanValue();
-        if (unit.path(write ? "expired" : "archived").asBoolean()) {
-            return result.put("error",write ? "Gói đã hết hạn." : "Đã hết thời gian truy cập sổ.");
+        if (unit.path("archived").asBoolean()) {
+            return result.put("code", "book_access_archived").put("error", "Đã hết thời gian truy cập sổ.");
+        }
+        if (write && unit.path("expired").asBoolean()) {
+            return result.put("code", "book_subscription_expired").put("error", "Gói đã hết hạn.");
         }
         if (write && unit.path("read_only").asBoolean()) {
-            return result.put("error","Đơn vị đang ở chế độ chỉ đọc vì vượt hạn mức của gói hiện tại.");
+            return result.put("code", "book_read_only").put("error", "Đơn vị đang ở chế độ chỉ đọc vì vượt hạn mức của gói hiện tại.");
         }
         return result;
     }

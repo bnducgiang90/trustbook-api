@@ -1,6 +1,11 @@
 package org.klkt.klktaccouting.portal;
 
 import java.util.Map;
+import java.util.UUID;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.klkt.klktaccouting.exception.CodedStatusException;
+import org.klkt.klktaccouting.security.SubscriptionAccess;
+import org.springframework.test.context.TestPropertySource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -14,6 +19,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @ScratchDatabaseTest
+@TestPropertySource(properties = "TRUSTBOOK_EXPORT_DAYS=7")
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @Sql(statements = {
@@ -28,6 +34,53 @@ class PortalAccessTests {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwords;
     private final Map<String, Object> home = Map.of("tax_code", "test-home", "uid", "manager", "financialYear", 2024);
+
+    @Autowired SubscriptionAccess subscription;
+    @Autowired ObjectMapper mapper;
+
+    @Test void discoveryAndLiveCheckAgreeAsAccessChanges() throws Exception {
+        var workspace = UUID.randomUUID();
+        jdbc.update("insert into commerce.workspace(id,name) values(?,'Access test')", workspace);
+        jdbc.update("insert into commerce.unit(mst,workspace,opened,mode,name) values('test-client',?,current_date,'household','Client')",
+                workspace);
+        assertBook("active", false, false, false, null, null);
+        jdbc.update("update commerce.unit set read_only=true where mst='test-client'");
+        assertBook("read_only", false, false, true, "Đơn vị đang ở chế độ chỉ đọc vì vượt hạn mức của gói hiện tại.", "book_read_only");
+        jdbc.update("update commerce.workspace set ends=now()-interval '1 day' where id=?", workspace);
+        assertBook("expired", true, false, true, "Gói đã hết hạn. Chỉ xem và xuất dữ liệu trong thời hạn lưu sổ.", "book_subscription_expired");
+        jdbc.update("update commerce.workspace set ends=now()-interval '7 days' where id=?", workspace);
+        assertBook("archived", true, true, true, "Đã hết thời gian truy cập sổ.", "book_access_archived");
+    }
+
+    private void assertBook(String statusName, boolean expired, boolean archived, boolean readOnly,
+                            String reason, String deniedCode) throws Exception {
+        var response = mvc.perform(get("/api/portal/access/units").requestAttr("user", home))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var units = mapper.readTree(response.getContentAsByteArray());
+        assertEquals(2, units.size());
+        var client = units.get(0); // ORDER BY name: Client, Home
+        assertEquals("test-client", client.path("mst").asText());
+        assertEquals("manager", client.path("role").asText());
+        assertEquals(statusName, client.path("book_status").asText());
+        assertEquals(!archived, client.required("can_enter").booleanValue());
+        assertEquals(expired, client.required("expired").booleanValue());
+        assertEquals(archived, client.required("archived").booleanValue());
+        assertEquals(readOnly, client.required("read_only").booleanValue());
+        assertEquals(reason, client.required("book_reason").asText(null));
+        var legacy = units.get(1);
+        assertEquals("active", legacy.path("book_status").asText());
+        assertTrue(legacy.path("can_enter").asBoolean());
+        assertTrue(legacy.required("book_reason").isNull());
+        for (boolean write : new boolean[]{false, true}) {
+            if (archived || (write && deniedCode != null)) {
+                var error = assertThrows(CodedStatusException.class, () -> subscription.check("test-client", write));
+                assertEquals(403, error.getStatusCode().value());
+                assertEquals(deniedCode, error.code());
+            } else {
+                subscription.check("test-client", write);
+            }
+        }
+    }
 
     @Test void selectedUnitAndYearAreScopedToOneRequest() throws Exception {
         var result = mvc.perform(get("/api/portal/access/units").requestAttr("user", home)

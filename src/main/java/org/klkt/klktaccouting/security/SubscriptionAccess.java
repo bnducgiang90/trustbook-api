@@ -1,5 +1,6 @@
 package org.klkt.klktaccouting.security;
 
+import org.klkt.klktaccouting.exception.CodedStatusException;
 import org.klkt.klktaccouting.service.portal.BookAccessService;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.sql.SQLException;
@@ -25,7 +26,10 @@ public class SubscriptionAccess implements HandlerInterceptor {
     public void check(String mst, boolean write) {
         try {
             var result = access.book(JsonNodeFactory.instance.objectNode().put("mst",mst).put("write",write));
-            if (result.has("error")) throw new ResponseStatusException(HttpStatus.FORBIDDEN,result.get("error").asText());
+            if (result.has("error")) {
+                throw new CodedStatusException(HttpStatus.FORBIDDEN,
+                        result.path("code").asText("book_access_denied"), result.get("error").asText());
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Subscription lookup failed", e);
         }

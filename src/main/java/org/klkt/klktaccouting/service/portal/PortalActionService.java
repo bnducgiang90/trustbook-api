@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.klkt.klktaccouting.repository.portal.PortalActionRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,12 +16,16 @@ import java.util.Locale;
 import java.util.UUID;
 
 @Service
-@Transactional(rollbackFor = SQLException.class)
+@Transactional(rollbackFor = Exception.class)
 public class PortalActionService {
     private final PortalActionRepository repository;
     private final ObjectMapper mapper;
+    private final int exportDays;
 
-    public PortalActionService(PortalActionRepository repository, ObjectMapper mapper) {
+    public PortalActionService(PortalActionRepository repository, ObjectMapper mapper,
+                               @Value("${TRUSTBOOK_EXPORT_DAYS:30}") int exportDays) {
+        if (exportDays < 0) throw new IllegalArgumentException("TRUSTBOOK_EXPORT_DAYS must be non-negative");
+        this.exportDays = exportDays;
         this.repository = repository;
         this.mapper = mapper;
     }
@@ -40,7 +45,9 @@ public class PortalActionService {
 
     public JsonNode units(JsonNode context) throws SQLException {
         // Discovery intentionally uses the home MST even when working in a delegated unit.
-        return repository.units(context);
+        ObjectNode params = context.deepCopy();
+        params.put("exportDays", exportDays);
+        return repository.units(params);
     }
 
     public JsonNode people(JsonNode context) throws SQLException {

@@ -13,7 +13,7 @@ import java.sql.SQLException;
 
 @Service
 @RequiredArgsConstructor
-@Transactional(rollbackFor = SQLException.class)
+@Transactional(rollbackFor = Exception.class)
 public class CateService {
     private final CateRepository repository;
     private final CatalogGuard guard;
@@ -34,11 +34,32 @@ public class CateService {
         return params.set("user",user);
     }
 
+    private int bounded(String raw, int fallback, int maximum) {
+        String digits = raw.trim();
+        if (!digits.matches("[0-9]+")) return fallback;
+        try {
+            return Math.max(1, Math.min(Integer.parseInt(digits), maximum));
+        } catch (NumberFormatException overflow) {
+            return maximum;
+        }
+    }
+
     public JsonNode read(JsonNode user,JsonNode input,JsonNode operation) throws SQLException {
         var params = scoped(user,input);
         var rows = switch (operation.asText()) {
             case "list" -> repository.list(params);
-            case "search" -> repository.search(params);
+            case "search" -> {
+                String table = params.path("table_code").asText();
+                if (!"tbldmnhacungcap".equals(table) && !"tbldmkhachhang".equals(table)) {
+                    yield repository.search(params);
+                }
+                params.remove("mst");
+                String size = params.path("pageSize").asText("").trim();
+                if (size.isEmpty()) size = params.path("size").asText("");
+                params.put("page", bounded(params.path("page").asText(), 1, Integer.MAX_VALUE));
+                params.put("pageSize", bounded(size, 10, 500));
+                yield repository.partnerSearch(params);
+            }
             case "balance" -> repository.balance(params);
             default -> throw new IllegalArgumentException("Unknown catalog read");
         };

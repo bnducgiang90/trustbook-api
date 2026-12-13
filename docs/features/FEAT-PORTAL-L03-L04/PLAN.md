@@ -65,7 +65,7 @@
 ## 4. Theo dõi Tiến độ Thực thi (Sẽ cập nhật trực tiếp trong PR để Git là SSOT)
 
 - [x] `TASK-B1-00`: Design Review Antigravity (`approved`) & Human Gate 1 phê duyệt
-- [ ] `TASK-B1-BE`: `spec_commit` + đồng bộ `PLAN-PHASE-B.md` & bảng `BE-04`/`L03`/`L04`/`BE-NV1` + implement L03/L04 BE + mở PR `trustbook-api`
+- [x] `TASK-B1-BE`: `spec_commit` + đồng bộ `PLAN-PHASE-B.md` & bảng `BE-04`/`L03`/`L04`/`BE-NV1` + implement L03/L04 BE + mở PR `trustbook-api`
 - [ ] `TASK-B1-FE`: `spec_commit` + đồng bộ `FEAT-VOUCHER-UX-01/PLAN.md` (`COMPLETED`) + implement L03/L04 FE + mở PR `trustbook-fe`
 - [ ] `TASK-B1-REV`: Antigravity Independent Code Review (`approved` trên cả 2 PR)
 - [ ] `Gate 2`: Human UAT (L03 + L04 trên local `D:\Personal\Projects\2025\qn\`) & Merge PR BE + FE
