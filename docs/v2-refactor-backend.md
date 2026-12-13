@@ -1,5 +1,9 @@
 # TrustBook Cloud v2 | Đặc tả và kế hoạch refactor backend
 
+**12/12/2026 · Codex · Đang triển khai, chưa nghiệm thu.** Kế hoạch cũ và kết quả ngày 02/12 được giữ bên dưới. [Tiến độ chung](v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao) · [Bằng chứng và bước tiếp](be-compatibility.md).
+
+**BE-04 · 12/12/2026 · Codex.** Đã triển khai đến migration 38. Maven 143/143, kiểm tra kiến trúc 0/188 file vi phạm, Python 3/3. [Đường gọi sau chuyển đổi](be-call-paths.md) và [ma trận v38r](be-compatibility.md#be-04b). Chưa nghiệm thu toàn bộ. BE-04a đã tái hiện L01–L04 trong bốn pha Chrome, gồm biến thể L01. BE-04b đã kiểm tra retry đồng thời, callback sau commit và [51 tuyến qua Node](be-http-evidence.md). Tiếp tục đối chiếu dữ liệu khác giữa clone, quyền nội bộ, đăng ký và tích hợp. Giữ BE-NV ở trạng thái chờ cổng tương thích.
+
 ## Hành vi cần bảo toàn
 
 - Các endpoint, trường JSON, mã HTTP và quy tắc cấp quyền hiện hành là hợp đồng với FE. Hai đường tạo người dùng dùng cùng quy tắc kiểm tra, mã hóa mật khẩu và kiểm tra quyền quản lý.

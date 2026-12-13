@@ -1,0 +1,35 @@
+name: TrustBook backend
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  architecture:
+    name: Backend architecture
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test architecture rules
+        run: python3 tools/test_architecture.py
+      - name: Check production Java against the target revision
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$BASE_SHA" == "0000000000000000000000000000000000000000" ]]; then
+            BASE_SHA=$(git merge-base HEAD "origin/$DEFAULT_BRANCH")
+          fi
+          java tools/ArchitectureCheck.java --base "$BASE_SHA"
