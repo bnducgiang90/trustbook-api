@@ -10,5 +10,5 @@ import java.lang.annotation.*;
         "database.connections[0].name=businessdb", "database.connections[0].initializePool=true",
         "database.connections[0].url=${TB_TEST_JDBC_URL}", "database.connections[0].username=${TB_TEST_DB_USER}",
         "database.connections[0].password=${TB_TEST_DB_PASSWORD}"})
-@EnabledIfEnvironmentVariable(named = "TB_TEST_JDBC_URL", matches = ".+/trustbook_test")
-@interface ScratchDatabaseTest {}
+@EnabledIfEnvironmentVariable(named = "TB_TEST_JDBC_URL", matches = ".+/(trustbook_test|trustbook_agent_test)")
+public @interface ScratchDatabaseTest {}

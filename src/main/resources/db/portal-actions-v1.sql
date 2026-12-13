@@ -2,15 +2,29 @@
 begin;
 create or replace procedure portal_v2.units_v1(in p_params text, inout p_result refcursor)
 language plpgsql as $$
-declare p_input jsonb := p_params::jsonb;
+declare
+    p_input jsonb := p_params::jsonb;
+    v_export_days integer := greatest(0, coalesce((p_input->>'exportDays')::integer, 30));
 begin
     open p_result for
     select k.tax_code as mst,k.k_name as name,coalesce(a.role,'accountant') as role,coalesce(a.may_create_unit,false) as create_unit,
       (select string_agg(y.namtc::text,',' order by y.namtc desc) from public.tbldmnamtaichinh y where y.mst=k.tax_code) as years, coalesce(c.mode,p.mode) mode,
       exists(select from portal_v2.unit_access m where m.mst=k.tax_code and m.role='manager') as has_manager,
       -- Vouchers of the unit go through preparer and reviewer once the unit is in the workflow.
-      exists(select from commerce.unit w where w.mst=k.tax_code) or exists(select from purchase.unit w where w.mst=k.tax_code) as uses_review
+      exists(select from commerce.unit w where w.mst=k.tax_code) or exists(select from purchase.unit w where w.mst=k.tax_code) as uses_review,
+      case when b.archived then 'archived' when b.expired then 'expired'
+           when b.read_only then 'read_only' else 'active' end as book_status,
+      not b.archived as can_enter, b.expired, b.archived, b.read_only,
+      case when b.archived then 'Đã hết thời gian truy cập sổ.'
+           when b.expired then 'Gói đã hết hạn. Chỉ xem và xuất dữ liệu trong thời hạn lưu sổ.'
+           when b.read_only then 'Đơn vị đang ở chế độ chỉ đọc vì vượt hạn mức của gói hiện tại.' end as book_reason
     from public.k_orgs k left join portal_v2.unit_profile p on p.mst=k.tax_code left join commerce.unit c on c.mst=k.tax_code
+    left join commerce.workspace w on w.id = c.workspace
+    cross join lateral (
+        select coalesce(w.ends <= now(), false) as expired,
+               coalesce(w.ends + v_export_days * interval '1 day' <= now(), false) as archived,
+               coalesce(c.read_only, false) as read_only
+    ) b
     left join portal_v2.unit_access a on a.mst=k.tax_code and a.user_id=p_input->>'uid'
     where (k.tax_code=p_input->>'home' or a.user_id is not null) and k.tax_code not like 'TBUSR-%'
     order by k.k_name,k.tax_code;

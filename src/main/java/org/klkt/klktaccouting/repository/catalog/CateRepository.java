@@ -27,6 +27,10 @@ public class CateRepository {
         return database.executeProcedureToJson("portal_v2.lookup_details_v1", Map.of("p_params",params.toString()));
     }
 
+    public JsonNode partnerSearch(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.partner_search_v1", Map.of("p_params", params.toString()));
+    }
+
     public JsonNode search(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("public.sp_cate_search",Map.of("p_params",params.toString()));
     }

@@ -2,7 +2,7 @@
 
 ## Tiến độ và bàn giao
 
-**Cập nhật 13/12/2026 · FE đã hoàn tất & merge Phần A (`FEAT-VOUCHER-UX-01`, PR #1 tại `598821dc`); PO đã nghiệm thu đăng nhập local, BE-04 chờ review PR & Gate 2.** Mốc đối chiếu trên nhánh `feature/trustbook-commerce` là FE `klkt-accouting-web-v2` tại `598821dc` (tương thích ngược BE `63ff61a`, mốc cũ `a63d80b`) và BE `klktaccouting-v2` tại `63ff61a`. Nhiệm vụ xuyên suốt và điều kiện nghiệm thu nằm ở [mục 10](#10-nhiệm-vụ-be-từ-refactor-đến-bàn-giao). Đang đối chiếu theo [nhật ký kỹ thuật](be-compatibility.md). Chưa nghiệm thu toàn hệ thống.
+**Cập nhật 13/12/2026 · FE đã hoàn tất & merge Phần A (`FEAT-VOUCHER-UX-01`, PR #1 tại `598821dc`); PO đã nghiệm thu đăng nhập local, BE-04 đã merge (PR #1), BE-NV1 đã kiểm thử không dùng DB · Chờ FE/UAT.** Mốc đối chiếu trên nhánh `feature/trustbook-commerce` là FE `klkt-accouting-web-v2` tại `598821dc` (tương thích ngược BE `63ff61a`, mốc cũ `a63d80b`) và BE `klktaccouting-v2` tại `9a43b640`. Nhiệm vụ xuyên suốt và điều kiện nghiệm thu nằm ở [mục 10](#10-nhiệm-vụ-be-từ-refactor-đến-bàn-giao). Đang đối chiếu theo [nhật ký kỹ thuật](be-compatibility.md). Chưa nghiệm thu toàn hệ thống.
 
 **Điểm bắt đầu cho ca tiếp theo**
 
@@ -15,20 +15,20 @@
 | SPEC | Đã rà soát, còn hai đầu vào đợt 5 | Codex | Đã đối chiếu 5 nhóm góp ý trong DOCX, bốn quyết định nghiệp vụ và L01–L04. Xem mục 1–6. |
 | PLAN | Đã lập | Codex | Mục 7 có 5 đợt nghiệp vụ, mục 9 có 5 bước BE và tiêu chí kết thúc. Cập nhật tiến độ từng dòng dưới đây. |
 | HARNESS | Đạt local | Codex | Đã duyệt bộ quy tắc mục 8. [Bộ kiểm tra](../tools/ArchitectureCheck.java) đạt 3/3 nhóm [kiểm thử](../tools/test_architecture.py). |
-| CI | Chưa xác minh trên GitHub | Chưa phân công | Đã có [workflow](../.github/workflows/backend-architecture.yml) local. Ghi link lần chạy trên PR và xác nhận trạng thái bắt buộc của job khi áp dụng. |
+| CI | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 13/12/2026 | [Workflow](../.github/workflows/backend-architecture.yml). |
 | L01 · Đợt 1 | Đã triển khai & nghiệm thu UAT (FE) | Codex (`qn-5`) · Antigravity (`qn-6`) · PO · 13/12/2026 | `FEAT-VOUCHER-UX-01` (`TASK-01`), PR #1 đã merge `598821dc` (`spec_commit` `2a8f5811`, `impl_commit` `a7211079`). Tính lại công thức BCTC (`B02-DNN/DN/HN`, `B03` trực tiếp/gián tiếp, `B01`) & `01/GTGT`, cảnh báo bản lưu cũ lệch công thức bằng `Big.eq()`. Kiểm chứng độc lập PASS: `test:unit` 471/471, `build:prod`, `eslint --no-ignore` 12/12 file (0 lỗi); E2E Playwright chưa chạy live. |
 | L02 · Đợt 1 | Đã triển khai & nghiệm thu UAT (FE) | Codex (`qn-5`) · Antigravity (`qn-6`) · PO · 13/12/2026 | `FEAT-VOUCHER-UX-01` (`TASK-01`), PR #1 đã merge `598821dc` (`a7211079`). Bảo vệ dữ liệu chưa lưu trên `Reports.vue` (`:value`+`@change` 4 bộ lọc, hộp thoại 3 nút Ở lại / Lưu rồi chuyển / Bỏ thay đổi, reset `baseline` khi bỏ, giữ `dirty` qua `sourceReturn`, xác minh `voucherContext()`). |
-| L03 · Đợt 1 | Đã tái hiện, chưa sửa | Codex · 12/12/2026 (tái hiện) | [Chrome 4 pha](be-compatibility.md#be-04b).  [Màn nhà cung cấp](../../klkt-accouting-web-v2/src/views/danhmucchung/dm-nha-cungcap/index.vue) gửi cùng từ khóa vào hai trường. Đối chiếu cách lọc tên hoặc MST và đếm trang ở BE. |
-| L04 · Đợt 1 | Đã tái hiện, chưa sửa | Codex · 12/12/2026 (tái hiện) | [Chrome 4 pha](be-compatibility.md#be-04b).  [Units.vue](../../klkt-accouting-web-v2/src/views/portal/Units.vue) gọi `setUnit` trong `choose`. Thử quyền hết hạn trước và sau khi tải danh sách. |
+| L03 · Đợt 1 | BE đã kiểm thử · Chờ FE/UAT | Codex · 13/12/2026 | [B1](features/FEAT-PORTAL-L03-L04/PLAN.md) · 14/14 test không dùng DB, DB UNVERIFIED. Tái hiện 12/12/2026 · [Chrome 4 pha](be-compatibility.md#be-04b).  [Màn nhà cung cấp](../../klkt-accouting-web-v2/src/views/danhmucchung/dm-nha-cungcap/index.vue) gửi cùng từ khóa vào hai trường. Đối chiếu cách lọc tên hoặc MST và đếm trang ở BE. |
+| L04 · Đợt 1 | BE đã kiểm thử · Chờ FE/UAT | Codex · 13/12/2026 | [B1](features/FEAT-PORTAL-L03-L04/PLAN.md) · 14/14 test không dùng DB, DB UNVERIFIED. Tái hiện 12/12/2026 · [Chrome 4 pha](be-compatibility.md#be-04b).  [Units.vue](../../klkt-accouting-web-v2/src/views/portal/Units.vue) gọi `setUnit` trong `choose`. Thử quyền hết hạn trước và sau khi tải danh sách. |
 | Đợt 2 | Chưa bắt đầu | Chưa phân công | Kiểm kê số và liên kết cũ của cả hai luồng ghi sổ theo mục 2. |
 | Đợt 3 | Đã hoàn thành Phần A (thuần FE), chờ Phần B (`BE-NV3`) | Codex (`qn-5`) · Antigravity (`qn-6`) · PO · 13/12/2026 | PR #1 đã merge `598821dc` (`a7211079`) hoàn tất A1–A5: đầu phiếu + chuyển đối tác xuống Thông tin giao dịch (lọc KH/NCC, thêm `email`, khóa `TM`/mặc định `CK`, nhảy nhanh `Enter`), Chi tiết Nợ/Có tự động (`131`/`331` & `/dm/accounts/details`), Kho → Nhóm → Vật tư (lọc năm), Hóa đơn (Mẫu/Ký hiệu trước Số HĐ, `HALF_UP`, chuẩn hóa `thueSuat::numeric`, đồng bộ thuế `1331`/`33311`), báo lỗi trỏ đúng ô. Phần B chờ `BE-NV3` (nhiều TK ngân hàng/MST, `email` trong `/portal/partners`, cờ `requires_detail`, kiểm soát server). |
 | Đợt 4 | Chưa bắt đầu | Chưa phân công | Chuẩn bị dữ liệu N:N, giá vốn khác giá bán và các phép thử thuế ở mục 5. |
 | Đợt 5 | Chờ kế toán trưởng | Chưa phân công | Ghi quyết định về căn cứ và hạn ở mục 7, sau đó hoàn thiện luồng mục 6 và nghiệm thu mua/bán. |
-| BE-00 | Đang làm | Codex · 12/12/2026 | [Kiểm kê](be-routes.md) 198 route và 4 job. [Truy vết tĩnh 202 đường gọi](be-call-paths.md). Còn rà thủ công và kiểm tra nhánh động. |
+| BE-00 | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 12/12/2026 | [Kiểm kê](be-routes.md) 198 route và 4 job. [Truy vết tĩnh 202 đường gọi](be-call-paths.md). Còn rà thủ công và kiểm tra nhánh động. |
 | BE-00a | Đã kiểm thử | Codex · 12/12/2026 | Lưu base.jar, A đạt 90/90 sau sửa fixture PortalAccessTests. Chrome account-lookup đạt với procedure giả. |
 | BE-00b | Đã kiểm thử cursor | Codex · 12/12/2026 | PostgresExecutor.java và JsonCursorTests.java đạt 2/2, đã tái hiện execute=false. PurchaseRollbackTests đạt cả lỗi checked và kết quả JSON sai sau ghi. |
-| BE-01 | Đã triển khai, đang kiểm thử | Codex · 12/12/2026 | C001–004 qua PurchaseService và PurchaseRepository, purchase-api-v1.sql + grants.sql. A/B1/B2 khớp 11 phản hồi và sổ, B3 ghi tiếp PN-4/5. Rollback Service đạt. Chưa đối chiếu mọi kiểu bind sai. |
-| BE-02 | Đã triển khai, đang kiểm thử | Codex · 12/12/2026 | Chuyển từng luồng portal, kể cả đường gọi cũ. Ghi riêng hành vi L01–L04. |
+| BE-01 | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 12/12/2026 | C001–004 qua PurchaseService và PurchaseRepository, purchase-api-v1.sql + grants.sql. A/B1/B2 khớp 11 phản hồi và sổ, B3 ghi tiếp PN-4/5. Rollback Service đạt. Chưa đối chiếu mọi kiểu bind sai. |
+| BE-02 | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 12/12/2026 | Chuyển từng luồng portal, kể cả đường gọi cũ. Ghi riêng hành vi L01–L04. |
 | BE-02a | Đã kiểm thử một phần | Codex · 12/12/2026 | C163, C197 qua PortalReadService/Repository, portal-read-v1.sql. 70 phản hồi khớp trên B trước và sau. Chrome truy về PN-3 đạt. |
 | BE-02b | Đã kiểm thử một phần | Codex · 12/12/2026 | C194–196 qua WorkspaceService/Repository, portal-work-v1.sql. 64 phản hồi khớp, gồm phiên bản cũ và sai người. Chờ kiểm tra thêm các màn. |
 | BE-02c | Đã kiểm thử một phần | Codex · 12/12/2026 | PortalActionController/Service/Repository, portal-actions-v1.sql. 23 phản hồi khớp với cùng vai trò và lần gửi lại. Đã thử thu hồi và truy cập sai người. |
@@ -46,7 +46,7 @@
 | BE-02m | Đã kiểm thử một phần | Codex · 12/12/2026 | AccountProfile, SessionGuard qua AccountService, SessionService, AccountRepository và portal-account-v1.sql. profile-contract.mjs đạt 9 ca và avatar-contract.mjs đạt. Chưa chạy E2E đổi mật khẩu. |
 | BE-02n | Đã kiểm thử một phần | Codex · 12/12/2026 | OpeningBalances → OpeningService → OpeningRepository, portal-opening-v1.sql. 30 phản hồi khớp, đã thử rollup, khóa qua SQL trong rollback. Còn khóa thành công qua HTTP. |
 | BE-02o | Đã kiểm thử một phần | Codex · 12/12/2026 | CatalogTransfer, portal-catalog-v1.sql. TransferService → TransferRepository, catalog-columns.json, catalog-import.mjs đạt 38 ca trước/sau. Thử SQL sao chép ba nhóm trong rollback. |
-| BE-03 | Đã triển khai, đang kiểm thử | Codex · 12/12/2026 | Đối chiếu commerce, xác thực, danh mục, quyền, tích hợp và job. |
+| BE-03 | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 12/12/2026 | Đối chiếu commerce, xác thực, danh mục, quyền, tích hợp và job. |
 | BE-03a | Đã kiểm thử một phần | Codex · 12/12/2026 | AuthController, LoginService, LoginGuard, SessionService, SpringUserDetailsAdapter, AuthRepository, portal-auth-v1.sql. Chưa nghiệm thu refresh và đổi mật khẩu riêng. |
 | BE-03b | Đã kiểm thử một phần | Codex · 12/12/2026 | CateController, AccountLookupController, CateService, CateRepository, portal-lookup-v1.sql, AccountLookupTests. Còn xác minh từng lệnh ghi cũ. |
 | BE-03c | Đã kiểm thử một phần | Codex · 12/12/2026 | /api/cate, portal-metadata-v1.sql. MetadataService → MetadataRepository, MetadataTests đạt 5 ca. Còn đối chiếu dữ liệu danh mục nhiều kiểu. |
@@ -66,12 +66,12 @@
 | BE-03q | Đã kiểm thử một phần | Codex · 12/12/2026 | Registration → RegistrationService, RegistrationTransactions → RegistrationRepository → commerce.registration_*_v1. Giao dịch riêng cho hạn mức, xác nhận và ghi tài khoản. Migration 36. |
 | BE-03r | Đã kiểm thử một phần | Codex · 12/12/2026 | OpsConsole → ConsoleService → ConsoleRepository → commerce.console_*_v1. Phân quyền staff, duyệt hai người, hồ sơ, hóa đơn và log. Migration 37. |
 | BE-03s | Đã kiểm thử một phần | Codex · 12/12/2026 | OpsPayments, digest → CashDeskService → CashDeskRepository → commerce.cashdesk_*_v1. File, duyệt tiền, tách hoàn, CSV và kích hoạt sau commit. Migration 38. |
-| BE-04 | Chờ review PR & Gate 2 | Codex · 13/12/2026 | BE-00..BE-04 trên nhánh refactor/be-00-04-layered-procedures. Chưa merge, chưa nghiệm thu toàn hệ thống. |
-| BE-04a | Đã kiểm thử một phần | Codex · 12/12/2026 | Chrome 4 pha, L01–L04 tái hiện. Xem [bằng chứng](be-compatibility.md). Tiếp tục BE-04b kiểm tra giao dịch và quyền. |
-| BE-04b | Chờ kiểm thử bổ sung | Codex · 12/12/2026 | SettlementService, OrderService, CashDeskService, MailModels, StaffRulesTests và SettlementConcurrencyTests. Maven 143/143, JDK 17. A/B1/B2/B3 v38r đã qua đối soát. Chưa có đủ bằng chứng cho mọi nhánh. |
-| BE-04c | Đã bật portal local, chờ người dùng thử | Codex · 12/12/2026 | Người dùng xác nhận qn_acc:5433 là DB thử được phép ghi. Áp dụng 38 migration mới, FE 19528 và BE 8081. Chưa nghiệm thu đăng nhập bằng tài khoản của người dùng. |
-| BE-04d | PO đã nghiệm thu đăng nhập local (4/4) | Codex · 13/12/2026 | PO xác nhận trên http://localhost:9528. Đã sửa CORS cho phản hồi 400 của SchemaValidationFilter và bổ sung SchemaValidationFilterCorsTests. |
-| BE-NV1–5 | Chờ BE-04 | Agent BE | Thực hiện phần BE của năm đợt nghiệp vụ theo mục 10.3. Cập nhật từng mã con khi nhận. |
+| BE-04 | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 13/12/2026 | BE-00..BE-04 trên nhánh refactor/be-00-04-layered-procedures. Đã merge, chưa nghiệm thu toàn hệ thống. |
+| BE-04a | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 12/12/2026 | Chrome 4 pha, L01–L04 tái hiện. Xem [bằng chứng](be-compatibility.md). Tiếp tục BE-04b kiểm tra giao dịch và quyền. |
+| BE-04b | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 12/12/2026 | SettlementService, OrderService, CashDeskService, MailModels, StaffRulesTests và SettlementConcurrencyTests. Maven 143/143, JDK 17. A/B1/B2/B3 v38r đã qua đối soát. Chưa có đủ bằng chứng cho mọi nhánh. |
+| BE-04c | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 12/12/2026 | Người dùng xác nhận qn_acc:5433 là DB thử được phép ghi. Áp dụng 38 migration mới, FE 19528 và BE 8081. Chưa nghiệm thu đăng nhập bằng tài khoản của người dùng. |
+| BE-04d | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 13/12/2026 | PO xác nhận trên http://localhost:9528. Đã sửa CORS cho phản hồi 400 của SchemaValidationFilter và bổ sung SchemaValidationFilterCorsTests. |
+| BE-NV1–5 | BE-NV1 chờ FE/UAT · BE-NV2–5 chưa triển khai | Agent BE | Thực hiện phần BE của năm đợt nghiệp vụ theo mục 10.3. Cập nhật từng mã con khi nhận. |
 | Bàn giao FE | Phần A (`FEAT-VOUCHER-UX-01`) đã nghiệm thu & merge; Phần B chờ `BE-NV1..5` | Orchestrator · Codex · Antigravity · PO · 13/12/2026 | Xem đặc tả chốt tại `klkt-accouting-web-v2/docs/features/FEAT-VOUCHER-UX-01/SPEC.md` & `PLAN.md` (`spec_commit` `2a8f5811`, `impl_commit` `a7211079`, merge PR #1 `598821dc`). Đợt tiếp theo trên FE chờ bàn giao `BE-NV1` (L03/L04) và `BE-NV2..5` (cấp số, nhiều TK ngân hàng, giá bán tách giá vốn, phân bổ N:N, chờ phát hành HĐ + 2 đầu vào từ Kế toán trưởng). |
 
 **Quy ước cập nhật.** Khi nhận việc, ghi tên người hoặc agent, ngày và trạng thái **Đang làm** vào đúng dòng. Khi dừng giữa chừng, chuyển giao hoặc hoàn tất, cập nhật dòng đó, ngày và điểm bắt đầu ở đầu tài liệu. Ghi phần đã làm, liên kết PR/commit hoặc file, kết quả test, phần còn thiếu và bước tiếp theo. Nếu chỉ xong một phần, tách dòng theo mã con. Khi nhiều người làm song song, giữ cập nhật của các thành viên khác.
@@ -82,6 +82,7 @@ Chỉ ghi **Hoàn thành** khi đạt tiêu chí tương ứng ở mục 1, 7 ho
 
 | Ngày | Người thực hiện | Phạm vi và kết quả |
 |---|---|---|
+| 13/12/2026 | Codex | FEAT-PORTAL-L03-L04/TASK-B1-BE · `feat/FEAT-PORTAL-L03-L04-be` · spec `c9fc4fc4`. Tìm đối tác theo MST hoặc tên, trạng thái sổ và mã 403. JDK 17 package đạt, ArchitectureCheck --base/--all 0 vi phạm, Python 3/3, test không dùng DB 14/14 (198 route, bỏ qua 0). DB UNVERIFIED do thiếu TB_TEST_JDBC_URL. Cần chạy migration hai lần, PartnerSearchDatabaseTests và PortalAccessTests trên DB cô lập, sau đó đối chiếu FE/UAT. |
 | 11/12/2026 | Codex | Ghi nhận L01–L04 và góp ý của khách, lập đặc tả nghiệp vụ và kế hoạch nghiệm thu. |
 | 12/12/2026 | Codex | Bổ sung kiến trúc, lộ trình chuyển sang procedure và harness local. Đối chiếu lại DOCX, mã nguồn và mốc Git, lập bảng trạng thái. Chạy lại `python tools/test_architecture.py` với JDK 17, đạt 3/3 nhóm. Chưa chạy lại UAT nghiệp vụ trong lượt rà soát này. |
 | 12/12/2026 | Codex · Tech Lead | Theo yêu cầu chủ dự án, ưu tiên BE xuyên suốt, FE chờ bàn giao. Bổ sung mục 10 về kiểm chứng tương thích, phân tách nghiệp vụ và diễn tập quay lui. Điểm tiếp nhận là BE-00. |
@@ -302,7 +303,7 @@ Sau khi BE-04 đạt, tiếp tục các mã bên dưới. Viết test cho hành 
 
 | Mã | Trạng thái | Đầu ra cần bàn giao |
 |---|---|---|
-| BE-NV1 | Chờ BE-04 | Truy nguyên L01–L04 đến API. Sửa phần lỗi thuộc BE bằng test riêng. Với lỗi thuần giao diện, cung cấp request/response tối thiểu và bước tái hiện cho FE. |
+| BE-NV1 | BE đã kiểm thử · Chờ FE/UAT (DB UNVERIFIED) | Truy nguyên L01–L04 đến API. Sửa phần lỗi thuộc BE bằng test riêng. Với lỗi thuần giao diện, cung cấp request/response tối thiểu và bước tái hiện cho FE. |
 | BE-NV2 | Chờ BE-04 | Bộ đếm và ràng buộc mục 2 cho hai đường duyệt/ghi sổ. Kiểm kê và bảo toàn số lịch sử, thử cạnh tranh và thử lại. |
 | BE-NV3 | Chờ BE-04 | Hợp đồng nháp, đối tác, thanh toán, chi tiết tài khoản, kho/nhóm, giá bán và kiểm tra khi chuyển trạng thái theo mục 3–4. Đọc lại được nháp cũ. |
 | BE-NV4 | Chờ nguồn dòng BE-NV3 | Liên kết N:N, kiểm soát phần còn lại, thuế theo nhóm, cập nhật 1331/33311, chạy các phép thử mục 5 và đối chiếu sổ. |

@@ -441,3 +441,5 @@ GRANT EXECUTE ON PROCEDURE commerce.cashdesk_claims_v1(text,refcursor),
     commerce.cashdesk_entries_v1(text,refcursor),
     commerce.cashdesk_history_v1(text,refcursor),
     commerce.cashdesk_export_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.partner_search_v1(text,refcursor) TO :"app_role";
