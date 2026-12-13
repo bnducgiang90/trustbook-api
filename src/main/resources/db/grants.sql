@@ -34,4 +34,412 @@ GRANT INSERT, UPDATE ON public.tbldmkhachhang, public.tbldmnhacungcap, public.tb
   public.tbldmvattu_hanghoa, public.tbldmkhohang, public.tbldmnhomhang, public.tbldmtaikhoan, public.tbldmtaikhoan_chitiet TO :"app_role";
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO :"app_role";
 
+GRANT EXECUTE ON PROCEDURE purchase.assignments_v1(text,refcursor), purchase.workspace_v1(text,refcursor),
+    purchase.change_v1(text,refcursor), purchase.pay_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.read_view_v1(text,refcursor), portal_v2.workload_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.work_list_v1(text,refcursor), portal_v2.work_save_v1(text,refcursor),
+    portal_v2.work_remove_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.units_v1(text,refcursor),
+    portal_v2.people_v1(text,refcursor),
+    portal_v2.periods_v1(text,refcursor),
+    portal_v2.invoice_draft_v1(text,refcursor),
+    portal_v2.share_create_v1(text,refcursor),
+    portal_v2.share_list_v1(text,refcursor),
+    portal_v2.share_read_v1(text,refcursor),
+    portal_v2.share_revoke_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.access_unit_v1(text,refcursor), portal_v2.access_year_v1(text,refcursor),
+    portal_v2.access_purchase_v1(text,refcursor), portal_v2.access_book_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.connection_list_v1(text,refcursor), portal_v2.connection_create_v1(text,refcursor),
+    portal_v2.connection_revoke_v1(text,refcursor), portal_v2.connection_lock_v1(text,refcursor),
+    portal_v2.invoice_receive_v1(text,refcursor), portal_v2.connection_count_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.unit_create_v1(text,refcursor), portal_v2.unit_profile_v1(text,refcursor),
+    portal_v2.unit_role_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.user_create_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.period_months_v1(text,refcursor), portal_v2.period_log_v1(text,refcursor),
+    portal_v2.period_change_v1(text,refcursor), portal_v2.voucher_history_v1(text,refcursor) TO :"app_role";
+
 COMMIT;
+
+GRANT EXECUTE ON PROCEDURE portal_v2.notice_list_v1(text,refcursor), portal_v2.notice_read_v1(text,refcursor),
+    portal_v2.notice_mute_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.onboarding_state_v1(text,refcursor), portal_v2.onboarding_mark_v1(text,refcursor),
+    portal_v2.onboarding_seed_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.review_queue_v1(text,refcursor),
+    portal_v2.review_assign_v1(text,refcursor),
+    portal_v2.review_period_v1(text,refcursor),
+    portal_v2.review_enabled_v1(text,refcursor),
+    portal_v2.review_decide_v1(text,refcursor),
+    portal_v2.review_submit_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.chart_access_v1(text,refcursor), portal_v2.asset_taken_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.membership_scope_v1(text,refcursor),
+    portal_v2.membership_history_v1(text,refcursor),
+    portal_v2.membership_issue_v1(text,refcursor),
+    portal_v2.membership_attempt_v1(text,refcursor),
+    portal_v2.membership_leave_v1(text,refcursor),
+    portal_v2.membership_transfer_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.account_profile_v1(text,refcursor),
+    portal_v2.account_update_v1(text,refcursor),
+    portal_v2.account_picture_v1(text,refcursor),
+    portal_v2.account_avatar_v1(text,refcursor),
+    portal_v2.account_revoked_v1(text,refcursor),
+    portal_v2.account_end_v1(text,refcursor),
+    portal_v2.account_attempt_v1(text,refcursor),
+    portal_v2.account_change_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.opening_state_v1(text,refcursor),
+    portal_v2.opening_rows_v1(text,refcursor),
+    portal_v2.opening_counts_v1(text,refcursor),
+    portal_v2.opening_rollup_v1(text,refcursor),
+    portal_v2.opening_save_v1(text,refcursor),
+    portal_v2.opening_change_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.catalog_export_v1(text,refcursor),
+    portal_v2.catalog_existing_v1(text,refcursor),
+    portal_v2.catalog_references_v1(text,refcursor),
+    portal_v2.catalog_write_v1(text,refcursor),
+    portal_v2.catalog_sources_v1(text,refcursor),
+    portal_v2.catalog_copy_v1(text,refcursor),
+    portal_v2.catalog_template_v1(text,refcursor),
+    portal_v2.catalog_missing_v1(text,refcursor),
+    portal_v2.catalog_add_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.auth_identifier_v1(text,refcursor),
+    portal_v2.auth_latest_v1(text,refcursor),
+    portal_v2.auth_failures_v1(text,refcursor),
+    portal_v2.auth_failed_v1(text,refcursor),
+    portal_v2.auth_succeeded_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.lookup_accounts_v1(text,refcursor),
+    portal_v2.lookup_details_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.metadata_tables_v1(text,refcursor),
+    portal_v2.metadata_read_v1(text,refcursor),
+    portal_v2.metadata_write_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.mail_recipient_v1(text,refcursor),
+    commerce.mail_order_v1(text,refcursor),
+    commerce.mail_claim_v1(text,refcursor),
+    commerce.mail_entry_v1(text,refcursor),
+    commerce.mail_ready_v1(text,refcursor),
+    commerce.mail_receipt_v1(text,refcursor),
+    commerce.mail_books_v1(text,refcursor),
+    commerce.mail_rejection_v1(text,refcursor),
+    commerce.mail_unit_v1(text,refcursor),
+    commerce.mail_invoice_v1(text,refcursor),
+    commerce.mail_workspace_v1(text,refcursor),
+    commerce.mail_invite_v1(text,refcursor),
+    commerce.mail_quote_v1(text,refcursor),
+    commerce.mail_organization_v1(text,refcursor),
+    commerce.mail_request_v1(text,refcursor),
+    commerce.mail_applicant_v1(text,refcursor),
+    commerce.mail_claimed_v1(text,refcursor),
+    commerce.mail_enqueue_v1(text,refcursor),
+    commerce.rate_hit_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.payment_scope_v1(text,refcursor),
+    commerce.payment_order_v1(text,refcursor),
+    commerce.payment_buyer_v1(text,refcursor),
+    commerce.payment_receipts_v1(text,refcursor),
+    commerce.payment_store_v1(text,refcursor),
+    commerce.payment_claim_v1(text,refcursor),
+    commerce.payment_download_v1(text,refcursor),
+    commerce.payment_audit_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.queue_cleanup_v1(text,refcursor),
+    commerce.queue_quota_v1(text,refcursor),
+    commerce.queue_next_v1(text,refcursor),
+    commerce.queue_finish_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.staff_identity_v1(text,refcursor),
+    commerce.staff_verified_v1(text,refcursor),
+    commerce.staff_log_v1(text,refcursor),
+    commerce.staff_list_v1(text,refcursor),
+    commerce.staff_people_v1(text,refcursor),
+    commerce.staff_prior_v1(text,refcursor),
+    commerce.staff_others_v1(text,refcursor),
+    commerce.staff_save_v1(text,refcursor),
+    commerce.staff_remove_v1(text,refcursor),
+    commerce.staff_actor_v1(text,refcursor),
+    commerce.staff_customers_v1(text,refcursor),
+    commerce.staff_orders_v1(text,refcursor),
+    commerce.staff_units_v1(text,refcursor),
+    commerce.staff_requests_v1(text,refcursor),
+    commerce.staff_issue_v1(text,refcursor),
+    commerce.staff_attempt_v1(text,refcursor),
+    commerce.staff_clear_v1(text,refcursor),
+    commerce.staff_enter_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.book_manager_v1(text,refcursor),
+    commerce.book_export_v1(text,refcursor),
+    commerce.book_manage_v1(text,refcursor),
+    commerce.book_target_v1(text,refcursor),
+    commerce.book_assign_v1(text,refcursor),
+    commerce.book_period_v1(text,refcursor),
+    commerce.book_access_v1(text,refcursor),
+    commerce.book_list_v1(text,refcursor),
+    commerce.book_dues_v1(text,refcursor),
+    commerce.book_lock_v1(text,refcursor),
+    commerce.book_remaining_v1(text,refcursor),
+    commerce.book_entry_v1(text,refcursor),
+    commerce.book_due_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.approval_active_v1(text,refcursor),
+    commerce.approval_pending_v1(text,refcursor),
+    commerce.approval_banks_v1(text,refcursor),
+    commerce.approval_published_v1(text,refcursor),
+    commerce.approval_current_v1(text,refcursor),
+    commerce.approval_proposed_v1(text,refcursor),
+    commerce.approval_versions_v1(text,refcursor),
+    commerce.approval_lockbank_v1(text,refcursor),
+    commerce.approval_lockplan_v1(text,refcursor),
+    commerce.approval_newbank_v1(text,refcursor),
+    commerce.approval_newplan_v1(text,refcursor),
+    commerce.approval_decidebank_v1(text,refcursor),
+    commerce.approval_decideplan_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.billing_member_v1(text,refcursor),
+    commerce.billing_units_v1(text,refcursor),
+    commerce.billing_orders_v1(text,refcursor),
+    commerce.billing_payments_v1(text,refcursor),
+    commerce.billing_requests_v1(text,refcursor),
+    commerce.billing_amendments_v1(text,refcursor),
+    commerce.billing_cases_v1(text,refcursor),
+    commerce.billing_notices_v1(text,refcursor),
+    commerce.billing_seen_v1(text,refcursor),
+    commerce.billing_claims_v1(text,refcursor),
+    commerce.billing_mails_v1(text,refcursor),
+    commerce.billing_catalog_v1(text,refcursor),
+    commerce.billing_spaces_v1(text,refcursor),
+    commerce.billing_profile_v1(text,refcursor),
+    commerce.billing_usage_v1(text,refcursor),
+    commerce.billing_pending_v1(text,refcursor),
+    commerce.billing_status_v1(text,refcursor),
+    commerce.billing_terms_v1(text,refcursor),
+    commerce.billing_quotes_v1(text,refcursor),
+    commerce.billing_expire_v1(text,refcursor),
+    commerce.billing_mark_v1(text,refcursor),
+    commerce.billing_create_v1(text,refcursor),
+    commerce.billing_cancel_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.order_scope_v1(text,refcursor),
+    commerce.order_prior_v1(text,refcursor),
+    commerce.order_recovery_v1(text,refcursor),
+    commerce.order_offer_v1(text,refcursor),
+    commerce.order_pending_v1(text,refcursor),
+    commerce.order_insertorder_v1(text,refcursor),
+    commerce.order_stamp_v1(text,refcursor),
+    commerce.order_finish_v1(text,refcursor),
+    commerce.order_parent_v1(text,refcursor),
+    commerce.order_books_v1(text,refcursor),
+    commerce.order_count_v1(text,refcursor),
+    commerce.order_setup_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.settlement_register_v1(text,refcursor),
+    commerce.settlement_held_v1(text,refcursor),
+    commerce.settlement_link_v1(text,refcursor),
+    commerce.settlement_workspace_v1(text,refcursor),
+    commerce.settlement_order_v1(text,refcursor),
+    commerce.settlement_review_v1(text,refcursor),
+    commerce.settlement_apply_v1(text,refcursor),
+    commerce.settlement_clock_v1(text,refcursor),
+    commerce.settlement_activate_v1(text,refcursor),
+    commerce.settlement_notices_v1(text,refcursor),
+    commerce.settlement_pending_v1(text,refcursor),
+    commerce.settlement_books_v1(text,refcursor),
+    commerce.settlement_allocated_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.signup_gateway_v1(text,refcursor),
+    commerce.signup_offer_v1(text,refcursor),
+    commerce.signup_email_v1(text,refcursor),
+    commerce.signup_lock_v1(text,refcursor),
+    commerce.signup_checks_v1(text,refcursor),
+    commerce.signup_spaces_v1(text,refcursor),
+    commerce.signup_pending_v1(text,refcursor),
+    commerce.signup_trial_v1(text,refcursor),
+    commerce.signup_savepaid_v1(text,refcursor),
+    commerce.signup_savetrial_v1(text,refcursor),
+    commerce.signup_notice_v1(text,refcursor),
+    commerce.signup_status_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.invitation_owner_v1(text,refcursor),
+    commerce.invitation_manager_v1(text,refcursor),
+    commerce.invitation_member_v1(text,refcursor),
+    commerce.invitation_prior_v1(text,refcursor),
+    commerce.invitation_usage_v1(text,refcursor),
+    commerce.invitation_create_v1(text,refcursor),
+    commerce.invitation_lock_v1(text,refcursor),
+    commerce.invitation_accept_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.enrollment_history_v1(text,refcursor),
+    commerce.enrollment_seed_v1(text,refcursor),
+    commerce.enrollment_owner_v1(text,refcursor),
+    commerce.enrollment_draft_v1(text,refcursor),
+    commerce.enrollment_save_v1(text,refcursor),
+    commerce.enrollment_apply_v1(text,refcursor),
+    commerce.enrollment_notice_v1(text,refcursor),
+    commerce.enrollment_clear_v1(text,refcursor),
+    commerce.enrollment_recover_v1(text,refcursor),
+    commerce.enrollment_cases_v1(text,refcursor),
+    commerce.enrollment_prior_v1(text,refcursor),
+    commerce.enrollment_unit_v1(text,refcursor),
+    commerce.enrollment_usage_v1(text,refcursor),
+    commerce.enrollment_linked_v1(text,refcursor),
+    commerce.enrollment_transfer_v1(text,refcursor),
+    commerce.enrollment_lock_v1(text,refcursor),
+    commerce.enrollment_existing_v1(text,refcursor),
+    commerce.enrollment_register_v1(text,refcursor),
+    commerce.enrollment_year_v1(text,refcursor),
+    commerce.enrollment_profile_v1(text,refcursor),
+    commerce.enrollment_decision_v1(text,refcursor),
+    commerce.enrollment_take_v1(text,refcursor),
+    commerce.enrollment_info_v1(text,refcursor),
+    commerce.enrollment_access_v1(text,refcursor),
+    commerce.enrollment_reply_v1(text,refcursor),
+    commerce.enrollment_alert_v1(text,refcursor),
+    commerce.enrollment_files_v1(text,refcursor),
+    commerce.enrollment_attach_v1(text,refcursor),
+    commerce.enrollment_paid_v1(text,refcursor),
+    commerce.enrollment_trial_v1(text,refcursor),
+    commerce.enrollment_pending_v1(text,refcursor),
+    commerce.enrollment_failure_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.opsmail_email_v1(text,refcursor),
+    commerce.opsmail_status_v1(text,refcursor),
+    commerce.opsmail_last_v1(text,refcursor),
+    commerce.opsmail_history_v1(text,refcursor),
+    commerce.opsmail_originals_v1(text,refcursor),
+    commerce.opsmail_count_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.provider_member_v1(text,refcursor),
+    commerce.provider_expired_v1(text,refcursor),
+    commerce.provider_invoice_v1(text,refcursor),
+    commerce.provider_lockmember_v1(text,refcursor),
+    commerce.provider_transition_v1(text,refcursor),
+    commerce.provider_create_v1(text,refcursor),
+    commerce.provider_feed_v1(text,refcursor),
+    commerce.provider_cases_v1(text,refcursor),
+    commerce.provider_prior_v1(text,refcursor),
+    commerce.provider_replace_v1(text,refcursor),
+    commerce.provider_lock_v1(text,refcursor),
+    commerce.provider_failed_v1(text,refcursor),
+    commerce.provider_issue_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.proposal_space_v1(text,refcursor),
+    commerce.proposal_ticket_v1(text,refcursor),
+    commerce.proposal_limits_v1(text,refcursor),
+    commerce.proposal_prepare_v1(text,refcursor),
+    commerce.proposal_lock_v1(text,refcursor),
+    commerce.proposal_approve_v1(text,refcursor),
+    commerce.proposal_withdraw_v1(text,refcursor),
+    commerce.proposal_list_v1(text,refcursor),
+    commerce.proposal_member_v1(text,refcursor),
+    commerce.proposal_quote_v1(text,refcursor),
+    commerce.proposal_units_v1(text,refcursor),
+    commerce.proposal_pending_v1(text,refcursor),
+    commerce.proposal_offer_v1(text,refcursor),
+    commerce.proposal_buyer_v1(text,refcursor),
+    commerce.proposal_place_v1(text,refcursor),
+    commerce.proposal_contact_v1(text,refcursor),
+    commerce.proposal_accept_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.registration_known_v1(text,refcursor),
+    commerce.registration_issue_v1(text,refcursor),
+    commerce.registration_legacy_v1(text,refcursor),
+    commerce.registration_reset_v1(text,refcursor),
+    commerce.registration_attempt_v1(text,refcursor),
+    commerce.registration_consume_v1(text,refcursor),
+    commerce.registration_legacychange_v1(text,refcursor),
+    commerce.registration_lock_v1(text,refcursor),
+    commerce.registration_change_v1(text,refcursor),
+    commerce.registration_used_v1(text,refcursor),
+    commerce.registration_reserve_v1(text,refcursor),
+    commerce.registration_create_v1(text,refcursor),
+    commerce.registration_marketing_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.console_overview_v1(text,refcursor),
+    commerce.console_receipts_v1(text,refcursor),
+    commerce.console_receipt_v1(text,refcursor),
+    commerce.console_order_v1(text,refcursor),
+    commerce.console_propose_v1(text,refcursor),
+    commerce.console_proposal_v1(text,refcursor),
+    commerce.console_refund_v1(text,refcursor),
+    commerce.console_decide_v1(text,refcursor),
+    commerce.console_activations_v1(text,refcursor),
+    commerce.console_started_v1(text,refcursor),
+    commerce.console_invoices_v1(text,refcursor),
+    commerce.console_current_v1(text,refcursor),
+    commerce.console_pdf_v1(text,refcursor),
+    commerce.console_issue_v1(text,refcursor),
+    commerce.console_notice_v1(text,refcursor),
+    commerce.console_requeue_v1(text,refcursor),
+    commerce.console_requests_v1(text,refcursor),
+    commerce.console_step_v1(text,refcursor),
+    commerce.console_books_v1(text,refcursor),
+    commerce.console_later_v1(text,refcursor),
+    commerce.console_verify_v1(text,refcursor),
+    commerce.console_alert_v1(text,refcursor),
+    commerce.console_status_v1(text,refcursor),
+    commerce.console_unit_v1(text,refcursor),
+    commerce.console_users_v1(text,refcursor),
+    commerce.console_self_v1(text,refcursor),
+    commerce.console_grantmanager_v1(text,refcursor),
+    commerce.console_purchase_v1(text,refcursor),
+    commerce.console_items_v1(text,refcursor),
+    commerce.console_unread_v1(text,refcursor),
+    commerce.console_mark_v1(text,refcursor),
+    commerce.console_log_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE commerce.cashdesk_claims_v1(text,refcursor),
+    commerce.cashdesk_refunds_v1(text,refcursor),
+    commerce.cashdesk_accounts_v1(text,refcursor),
+    commerce.cashdesk_lookup_v1(text,refcursor),
+    commerce.cashdesk_prior_v1(text,refcursor),
+    commerce.cashdesk_account_v1(text,refcursor),
+    commerce.cashdesk_lockid_v1(text,refcursor),
+    commerce.cashdesk_claim_v1(text,refcursor),
+    commerce.cashdesk_duplicate_v1(text,refcursor),
+    commerce.cashdesk_record_v1(text,refcursor),
+    commerce.cashdesk_workspace_v1(text,refcursor),
+    commerce.cashdesk_file_v1(text,refcursor),
+    commerce.cashdesk_entry_v1(text,refcursor),
+    commerce.cashdesk_lockspace_v1(text,refcursor),
+    commerce.cashdesk_lockorder_v1(text,refcursor),
+    commerce.cashdesk_sendback_v1(text,refcursor),
+    commerce.cashdesk_received_v1(text,refcursor),
+    commerce.cashdesk_receipt_v1(text,refcursor),
+    commerce.cashdesk_active_v1(text,refcursor),
+    commerce.cashdesk_reopen_v1(text,refcursor),
+    commerce.cashdesk_opening_v1(text,refcursor),
+    commerce.cashdesk_refund_v1(text,refcursor),
+    commerce.cashdesk_fullrefund_v1(text,refcursor),
+    commerce.cashdesk_used_v1(text,refcursor),
+    commerce.cashdesk_approve_v1(text,refcursor),
+    commerce.cashdesk_settled_v1(text,refcursor),
+    commerce.cashdesk_extend_v1(text,refcursor),
+    commerce.cashdesk_notice_v1(text,refcursor),
+    commerce.cashdesk_report_v1(text,refcursor),
+    commerce.cashdesk_proposed_v1(text,refcursor),
+    commerce.cashdesk_reject_v1(text,refcursor),
+    commerce.cashdesk_restore_v1(text,refcursor),
+    commerce.cashdesk_alert_v1(text,refcursor),
+    commerce.cashdesk_done_v1(text,refcursor),
+    commerce.cashdesk_waiting_v1(text,refcursor),
+    commerce.cashdesk_tasks_v1(text,refcursor),
+    commerce.cashdesk_entries_v1(text,refcursor),
+    commerce.cashdesk_history_v1(text,refcursor),
+    commerce.cashdesk_export_v1(text,refcursor) TO :"app_role";
+
+GRANT EXECUTE ON PROCEDURE portal_v2.partner_search_v1(text,refcursor) TO :"app_role";

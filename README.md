@@ -1,5 +1,9 @@
 # TrustBook Cloud v2 · Backend
 
+**Tiếp quản công việc** · Xem [tiến độ, người phụ trách và bước tiếp theo của kế hoạch chứng từ, hóa đơn và kiến trúc BE](docs/v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao). Cập nhật đúng mã việc khi nhận và bàn giao.
+
+Trước khi sửa hoặc review BE, đọc [quy tắc kiến trúc và hướng dẫn cho agent](AGENTS.md). Chạy `java tools/ArchitectureCheck.java` tại gốc repo với JDK 17 và Git để kiểm tra thay đổi Java mà không cần kết nối DB.
+
 Spring Boot 3.3.4, Java 17, Maven và PostgreSQL. API phát triển dùng cổng 8081. Source bao gồm danh mục, nhập chứng từ hiện có và bản test luồng mua hàng nhập kho có duyệt.
 
 Portal v2 có tổng quan, sổ chứng từ, danh mục, báo cáo, chia sẻ và quản trị theo MST. Trên bản clone mới, chạy [migration bổ sung](src/main/resources/db/portal-v2.sql) trước khi chạy BE và kiểm thử. [Plan toàn portal và nghiệm thu một lượt](docs/v2-portal.md)

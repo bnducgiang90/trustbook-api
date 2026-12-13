@@ -3,7 +3,7 @@ package org.klkt.klktaccouting;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.klkt.klktaccouting.controller.AccountLookupController;
+import org.klkt.klktaccouting.controller.catalog.AccountLookupController;
 import org.klkt.klktaccouting.core.database.rdbms.IDatabaseExecutor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

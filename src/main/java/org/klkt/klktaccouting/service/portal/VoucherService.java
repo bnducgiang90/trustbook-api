@@ -1,0 +1,163 @@
+package org.klkt.klktaccouting.service.portal;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.klkt.klktaccouting.repository.portal.VoucherRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+@Service
+@Transactional(rollbackFor = SQLException.class)
+public class VoucherService {
+    private final ObjectMapper json;
+    private final VoucherRepository vouchers;
+    private static final Set<String> KINDS=Set.of("phieuthutienmat","phieuchitienmat","banhangthutiensau","phieunhapvattucongcu",
+        "phieuxuatvattucongcu","chungtunganhang","chungtughiso","chungtuluuchuyennoibo","tangtaisan","giamtaisan","khauhaotaisan");
+
+    public VoucherService(ObjectMapper json, VoucherRepository vouchers) {
+        this.json = json;
+        this.vouchers = vouchers;
+    }
+
+    private static IllegalArgumentException bad(String message) {
+        return new IllegalArgumentException(message);
+    }
+
+    private static LocalDate date(String value){
+        try {
+            if(value.matches("[0-9]{2}/[0-9]{2}/[0-9]{4}"))return LocalDate.parse(value,DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            if(value.contains("T"))return Instant.parse(value).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate();
+            return LocalDate.parse(value);
+        } catch(DateTimeException e){throw bad("Kiểm tra ngày chứng từ.");}
+    }
+    private void validate(JsonNode s){
+        String title = s.path("title").asText(null);
+        String kind = s.path("kind").asText("");
+        var payload = s.path("payload");
+        if (!s.hasNonNull("id") || !s.hasNonNull("day") || !KINDS.contains(kind) || !payload.isObject() ||
+           title==null || title.isBlank() || title.length()>150 || payload.toString().length()>500000)
+            throw bad("Thiếu thông tin chứng từ.");
+        // A foreign currency voucher carries its amounts in that currency (2 decimals) and the rate to VND.
+        String currency=payload.path("currency").asText("VND").strip().toUpperCase(java.util.Locale.ROOT);
+        if(currency.isEmpty())currency="VND";
+        if(!currency.matches("[A-Z]{3}"))throw bad("Mã tiền tệ không hợp lệ.");
+        boolean foreign=!currency.equals("VND");
+        if(foreign){
+            if(Set.of("tangtaisan","giamtaisan","khauhaotaisan").contains(kind))throw bad("Chứng từ tài sản ghi bằng VND.");
+            try{
+                BigDecimal rate=new BigDecimal(payload.path("rate").asText(""));
+                if(rate.signum()<=0 || rate.stripTrailingZeros().scale()>4 || rate.precision()>18)throw bad("Kiểm tra tỷ giá quy đổi sang VND.");
+            }catch(NumberFormatException ex){throw bad("Nhập tỷ giá quy đổi "+currency+" sang VND.");}
+        }
+        int places=foreign?2:0;
+        JsonNode lines=payload.path("entries");
+        if(!lines.isArray() || lines.isEmpty() || lines.size()>1000)throw bad("Cần ít nhất một dòng hạch toán.");
+        boolean cashDebit=false,cashCredit=false,bank=false;
+        for(var line:lines){
+            String debit=line.path("debit").asText(),credit=line.path("credit").asText();
+            cashDebit|=debit.startsWith("111");
+            cashCredit|=credit.startsWith("111");
+            bank|=debit.startsWith("112") || credit.startsWith("112");
+            try {
+                BigDecimal amount=new BigDecimal(line.path("amount").asText());
+                if(amount.signum()<=0 || amount.stripTrailingZeros().scale()>places || amount.precision()>18 ||
+                    !line.path("debit").asText().matches("[0-9A-Za-z.]{1,10}") || !line.path("credit").asText().matches("[0-9A-Za-z.]{1,10}"))
+                    throw bad(foreign?"Kiểm tra tài khoản Nợ, Có và số tiền "+currency+", tối đa 2 chữ số thập phân.":"Kiểm tra tài khoản Nợ, Có và số tiền VND.");
+            }catch(NumberFormatException ex){throw bad("Số tiền hạch toán không hợp lệ.");}
+        }
+        if(("phieuthutienmat".equals(kind) && !cashDebit) || ("phieuchitienmat".equals(kind) && !cashCredit))
+            throw bad("Phiếu thu cần ghi Nợ tài khoản 111. Phiếu chi cần ghi Có tài khoản 111.");
+        if("chungtunganhang".equals(kind) && !bank)throw bad("Chứng từ ngân hàng cần tài khoản 112.");
+    }
+
+    private ObjectNode scope(JsonNode context) throws SQLException {
+        if (!context.path("mst").isTextual() || context.get("mst").asText().isBlank() || !context.hasNonNull("uid")) {
+            throw new SQLException("Yêu cầu không hợp lệ.","V0403");
+        }
+        return context.deepCopy();
+    }
+
+    public JsonNode queue(JsonNode context) throws SQLException {
+        return vouchers.queue(scope(context));
+    }
+
+    private <T> T scalar(JsonNode input, String key, Class<T> type) {
+        try {
+            return input.hasNonNull(key) ? json.convertValue(input.get(key),type) : null;
+        } catch (IllegalArgumentException invalid) {
+            throw bad("Yêu cầu không hợp lệ.");
+        }
+    }
+
+    public JsonNode assign(JsonNode context, JsonNode input) throws SQLException {
+        var params = scope(context).put("username",scalar(input,"username",String.class))
+                .put("reviewer",Boolean.TRUE.equals(scalar(input,"reviewer",Boolean.class)))
+                .put("signer",Boolean.TRUE.equals(scalar(input,"signer",Boolean.class)));
+        return vouchers.assign(params).required(0);
+    }
+
+    public JsonNode period(JsonNode context, JsonNode input) throws SQLException {
+        var month = scalar(input,"month",LocalDate.class);
+        var params = scope(context).put("month",Objects.toString(month,null))
+                .put("open",Boolean.TRUE.equals(scalar(input,"open",Boolean.class)));
+        return vouchers.period(params).required(0);
+    }
+
+    public JsonNode decide(JsonNode context, JsonNode input) throws SQLException {
+        var reason = scalar(input,"reason",String.class);
+        var params = scope(context).put("reason",reason).put("action",scalar(input,"action",String.class))
+                .put("validReason",reason != null && !reason.isBlank() && reason.length() <= 500)
+                .put("version",Objects.requireNonNullElse(scalar(input,"version",Integer.class),0));
+        return vouchers.decide(params).required(0);
+    }
+
+    public JsonNode submit(JsonNode context, JsonNode input) throws SQLException {
+        validate(input);
+        var params = scope(context).put("id",Objects.toString(scalar(input,"id",UUID.class),null))
+                .put("kind",scalar(input,"kind",String.class)).put("title",scalar(input,"title",String.class))
+                .put("day",Objects.toString(scalar(input,"day",LocalDate.class),null));
+        params.set("payload",input.required("payload"));
+        return vouchers.submit(params).required(0);
+    }
+
+    public JsonNode enabled(JsonNode context) throws SQLException {
+        return vouchers.enabled(scope(context)).required(0).required("enabled");
+    }
+
+    public JsonNode legacy(JsonNode context, JsonNode raw) throws SQLException {
+        var head=raw.path("nhatKyChung").path("chungTu");
+        UUID id;
+        String request=raw.path("requestId").asText("");
+        if(request.isBlank())request=head.path("hdr_id").asText("");
+        try{id=request.isBlank()?UUID.nameUUIDFromBytes((context.get("uid").asText()+"|"+raw).getBytes(java.nio.charset.StandardCharsets.UTF_8)):UUID.fromString(request);}
+        catch(IllegalArgumentException ex){throw bad("Lập chứng từ điều chỉnh cho chứng từ đã ghi sổ.");}
+        if(!head.path("hdr_id").asText("").isBlank() && !id.toString().equals(head.path("hdr_id").asText()))
+            throw bad("Chứng từ đã ghi sổ. Lập chứng từ điều chỉnh để giữ lịch sử.");
+        ObjectNode payload=json.createObjectNode();
+        payload.set("header",raw.path("nhatKyChung").path("thongTinKhachHang"));payload.put("currency","VND");payload.put("partner",head.path("khachHang").asText(""));
+        ArrayNode entries=payload.putArray("entries");
+        for(var l:raw.path("hachToanData")){
+            if(!l.isObject())throw bad("Dòng hạch toán không hợp lệ.");
+            var entry=((ObjectNode)l).deepCopy();entry.set("debit",l.path("tkNo"));entry.set("credit",l.path("tkCo"));entry.set("amount",l.path("soTien"));entries.add(entry);
+        }
+        Map.of("stockIn","nhapVatTuData","stockOut","xuatVatTuData","invoiceIn","hoaDonMuaVaoData","invoiceOut","hoaDonBanRaData")
+            .forEach((k,v)->{if(raw.has(v))payload.set(k,raw.get(v));});
+        String title=head.path("noiDung").asText("").trim();
+        if(title.isEmpty())title=raw.path("loaiChungTu").asText();
+        var input = json.createObjectNode().put("id",id.toString()).put("kind",raw.path("loaiChungTu").asText(""))
+                .put("day",date(head.path("ngay").asText()).toString()).put("title",title);
+        input.set("payload",payload);
+        var result = submit(context,input);
+        var response = json.createObjectNode().put("errorCode","000");
+        response.putObject("data").put("hdr_id",id.toString()).set("state",result.required("state"));
+        return response;
+    }
+}

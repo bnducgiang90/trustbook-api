@@ -1,6 +1,8 @@
 package org.klkt.klktaccouting.portal;
 
 import java.util.Map;
+import org.klkt.klktaccouting.controller.portal.PortalController;
+import org.klkt.klktaccouting.service.portal.PortalView;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,8 +26,8 @@ class PortalTests {
         var fixture=expected.get(0);
         var actual=portal.read(Map.of("tax_code",fixture.get("tax_code")), "documents",
                 LocalDate.of(2026,1,1),LocalDate.of(2026,12,31),"","",1,5);
-        assertEquals(((Number)fixture.get("documents")).longValue(),actual.total());
-        assertEquals(Math.min(5,actual.total()),actual.rows().size());
+        assertEquals(((Number)fixture.get("documents")).longValue(),actual.required("total").longValue());
+        assertEquals(Math.min(5,actual.required("total").longValue()),actual.required("rows").size());
     }
 
     @Test void everyViewRunsAgainstPostgresAndScopesAnEmptyTenant() throws Exception {
@@ -33,12 +35,12 @@ class PortalTests {
         for (PortalView view : PortalView.values()) {
             if (view == PortalView.PAYMENT_METHODS) continue; // shared list, not scoped to a unit
             var result = portal.read(user, view.name(), null, null, "", "", 1, 10);
-            assertEquals(2025, result.from().getYear());
-            assertEquals(view == PortalView.DASHBOARD ? 1 : 0, result.total(), view.name());
+            assertEquals(2025, LocalDate.parse(result.required("from").asText()).getYear());
+            assertEquals(view == PortalView.DASHBOARD ? 1 : 0, result.required("total").longValue(), view.name());
             if (view == PortalView.DASHBOARD) {
-                assertTrue(result.rows().get(0).values().stream().allMatch(v -> v==null || ((Number)v).longValue() == 0));
+                result.required("rows").get(0).forEach(v -> assertTrue(v.isNull() || (v.isNumber() && v.longValue()==0)));
             } else {
-                assertTrue(result.rows().isEmpty());
+                assertTrue(result.required("rows").isEmpty());
             }
         }
     }

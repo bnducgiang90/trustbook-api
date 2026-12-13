@@ -1,0 +1,508 @@
+{
+  "accounts": {
+    "key": "accounts",
+    "title": "Hệ thống tài khoản",
+    "keys": [
+      "sohieutk"
+    ],
+    "chart": true,
+    "accountField": null,
+    "needsWarehouse": false,
+    "example": {
+      "sohieutk": "1121",
+      "ten_tk": "Tiền Việt Nam gửi ngân hàng",
+      "ten_tk_ta": "",
+      "du_no_dau_ky": 0,
+      "du_co_dau_ky": 0
+    },
+    "columns": [
+      {
+        "field": "sohieutk",
+        "label": "Số hiệu tài khoản",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ten_tk",
+        "label": "Tên tài khoản",
+        "kind": "text",
+        "required": true,
+        "max": 255
+      },
+      {
+        "field": "ten_tk_ta",
+        "label": "Tên tiếng Anh",
+        "kind": "text",
+        "required": false,
+        "max": 255
+      },
+      {
+        "field": "du_no_dau_ky",
+        "label": "Dư Nợ đầu kỳ",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      },
+      {
+        "field": "du_co_dau_ky",
+        "label": "Dư Có đầu kỳ",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      }
+    ]
+  },
+  "account-details": {
+    "key": "account-details",
+    "title": "Tài khoản chi tiết",
+    "keys": [
+      "sohieutk",
+      "ma_chitiet"
+    ],
+    "chart": true,
+    "accountField": "sohieutk",
+    "needsWarehouse": false,
+    "example": {
+      "sohieutk": "1121",
+      "ma_chitiet": "VCB",
+      "ten_chitiet": "Vietcombank chi nhánh Hà Nội",
+      "du_no_dau_ky": 0,
+      "du_co_dau_ky": 0
+    },
+    "columns": [
+      {
+        "field": "sohieutk",
+        "label": "Số hiệu tài khoản",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ma_chitiet",
+        "label": "Mã chi tiết",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ten_chitiet",
+        "label": "Tên chi tiết",
+        "kind": "text",
+        "required": true,
+        "max": 255
+      },
+      {
+        "field": "du_no_dau_ky",
+        "label": "Dư Nợ đầu kỳ",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      },
+      {
+        "field": "du_co_dau_ky",
+        "label": "Dư Có đầu kỳ",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      }
+    ]
+  },
+  "customers": {
+    "key": "customers",
+    "title": "Khách hàng",
+    "keys": [
+      "id"
+    ],
+    "chart": false,
+    "accountField": null,
+    "needsWarehouse": false,
+    "example": {
+      "id": "KH001",
+      "mst_kh_ncc": "0101234567",
+      "ten_congty": "Công ty TNHH Minh An",
+      "dia_chi": "12 Láng Hạ, Đống Đa",
+      "tinh": "Hà Nội",
+      "dien_thoai": "0900000000",
+      "ten_giamdoc": "Nguyễn Văn A",
+      "tai_khoan": "",
+      "ngan_hang": ""
+    },
+    "columns": [
+      {
+        "field": "id",
+        "label": "Mã đối tác",
+        "kind": "code",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "mst_kh_ncc",
+        "label": "Mã số thuế",
+        "kind": "mst",
+        "required": false,
+        "max": 14
+      },
+      {
+        "field": "ten_congty",
+        "label": "Tên đối tác",
+        "kind": "text",
+        "required": true,
+        "max": 255
+      },
+      {
+        "field": "dia_chi",
+        "label": "Địa chỉ",
+        "kind": "text",
+        "required": false,
+        "max": 255
+      },
+      {
+        "field": "tinh",
+        "label": "Tỉnh, thành phố",
+        "kind": "text",
+        "required": false,
+        "max": 100
+      },
+      {
+        "field": "dien_thoai",
+        "label": "Điện thoại",
+        "kind": "text",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "ten_giamdoc",
+        "label": "Người đại diện",
+        "kind": "text",
+        "required": false,
+        "max": 100
+      },
+      {
+        "field": "tai_khoan",
+        "label": "Số tài khoản ngân hàng",
+        "kind": "text",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "ngan_hang",
+        "label": "Ngân hàng",
+        "kind": "text",
+        "required": false,
+        "max": 150
+      }
+    ]
+  },
+  "suppliers": {
+    "key": "suppliers",
+    "title": "Nhà cung cấp",
+    "keys": [
+      "id"
+    ],
+    "chart": false,
+    "accountField": null,
+    "needsWarehouse": false,
+    "example": {
+      "id": "NCC001",
+      "mst_kh_ncc": "0109876543",
+      "ten_congty": "Công ty CP Vật tư Bình Minh",
+      "dia_chi": "5 Nguyễn Trãi, Thanh Xuân",
+      "tinh": "Hà Nội",
+      "dien_thoai": "",
+      "ten_giamdoc": "",
+      "tai_khoan": "",
+      "ngan_hang": ""
+    },
+    "columns": [
+      {
+        "field": "id",
+        "label": "Mã đối tác",
+        "kind": "code",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "mst_kh_ncc",
+        "label": "Mã số thuế",
+        "kind": "mst",
+        "required": false,
+        "max": 14
+      },
+      {
+        "field": "ten_congty",
+        "label": "Tên đối tác",
+        "kind": "text",
+        "required": true,
+        "max": 255
+      },
+      {
+        "field": "dia_chi",
+        "label": "Địa chỉ",
+        "kind": "text",
+        "required": false,
+        "max": 255
+      },
+      {
+        "field": "tinh",
+        "label": "Tỉnh, thành phố",
+        "kind": "text",
+        "required": false,
+        "max": 100
+      },
+      {
+        "field": "dien_thoai",
+        "label": "Điện thoại",
+        "kind": "text",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "ten_giamdoc",
+        "label": "Người đại diện",
+        "kind": "text",
+        "required": false,
+        "max": 100
+      },
+      {
+        "field": "tai_khoan",
+        "label": "Số tài khoản ngân hàng",
+        "kind": "text",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "ngan_hang",
+        "label": "Ngân hàng",
+        "kind": "text",
+        "required": false,
+        "max": 150
+      }
+    ]
+  },
+  "warehouses": {
+    "key": "warehouses",
+    "title": "Kho hàng",
+    "keys": [
+      "sohieutk",
+      "ma_kho"
+    ],
+    "chart": false,
+    "accountField": "sohieutk",
+    "needsWarehouse": false,
+    "example": {
+      "sohieutk": "156",
+      "ma_kho": "KHO2",
+      "ten_kho": "Kho chi nhánh"
+    },
+    "columns": [
+      {
+        "field": "sohieutk",
+        "label": "Tài khoản kho",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ma_kho",
+        "label": "Mã kho",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ten_kho",
+        "label": "Tên kho",
+        "kind": "text",
+        "required": true,
+        "max": 255
+      }
+    ]
+  },
+  "materials": {
+    "key": "materials",
+    "title": "Vật tư hàng hóa",
+    "keys": [
+      "sohieutk",
+      "ma_kho",
+      "ma_nhom",
+      "ma_vattu"
+    ],
+    "chart": false,
+    "accountField": "sohieutk",
+    "needsWarehouse": true,
+    "example": {
+      "sohieutk": "156",
+      "ma_kho": "KHO",
+      "ma_nhom": "HH",
+      "ma_vattu": "VT001",
+      "ten_vattu": "Giấy in A4",
+      "dvt": "Ram",
+      "luong_dau_ky": 0,
+      "gia_tri_dau_ky": 0
+    },
+    "columns": [
+      {
+        "field": "sohieutk",
+        "label": "Tài khoản kho",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ma_kho",
+        "label": "Mã kho",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ma_nhom",
+        "label": "Mã nhóm hàng",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ma_vattu",
+        "label": "Mã vật tư",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ten_vattu",
+        "label": "Tên vật tư hàng hóa",
+        "kind": "text",
+        "required": true,
+        "max": 255
+      },
+      {
+        "field": "dvt",
+        "label": "Đơn vị tính",
+        "kind": "text",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "luong_dau_ky",
+        "label": "Số lượng đầu kỳ",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      },
+      {
+        "field": "gia_tri_dau_ky",
+        "label": "Giá trị đầu kỳ",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      }
+    ]
+  },
+  "assets": {
+    "key": "assets",
+    "title": "Tài sản cố định",
+    "keys": [
+      "sohieutk",
+      "ma_kho",
+      "ma_nhom",
+      "ma_taisan"
+    ],
+    "chart": false,
+    "accountField": "sohieutk",
+    "needsWarehouse": true,
+    "example": {
+      "sohieutk": "2112",
+      "ma_kho": "KHO",
+      "ma_nhom": "TS",
+      "ma_taisan": "TS001",
+      "ten_taisan": "Máy tính xách tay",
+      "dvt": "Chiếc",
+      "ngaylap_the": "2026-01-15",
+      "nguyengia": 25000000,
+      "haomon_luyke": 0,
+      "so_nam_phanbo": 3,
+      "taikhoan_phanbo": "6422"
+    },
+    "columns": [
+      {
+        "field": "sohieutk",
+        "label": "Tài khoản tài sản",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ma_kho",
+        "label": "Mã kho",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ma_nhom",
+        "label": "Mã nhóm",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ma_taisan",
+        "label": "Mã tài sản",
+        "kind": "code",
+        "required": true,
+        "max": 30
+      },
+      {
+        "field": "ten_taisan",
+        "label": "Tên tài sản",
+        "kind": "text",
+        "required": true,
+        "max": 255
+      },
+      {
+        "field": "dvt",
+        "label": "Đơn vị tính",
+        "kind": "text",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "ngaylap_the",
+        "label": "Ngày ghi tăng",
+        "kind": "date",
+        "required": false,
+        "max": 0
+      },
+      {
+        "field": "nguyengia",
+        "label": "Nguyên giá",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      },
+      {
+        "field": "haomon_luyke",
+        "label": "Hao mòn lũy kế",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      },
+      {
+        "field": "so_nam_phanbo",
+        "label": "Số năm khấu hao",
+        "kind": "number",
+        "required": false,
+        "max": 0
+      },
+      {
+        "field": "taikhoan_phanbo",
+        "label": "Tài khoản chi phí khấu hao",
+        "kind": "code",
+        "required": false,
+        "max": 30
+      }
+    ]
+  }
+}

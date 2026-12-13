@@ -12,6 +12,8 @@ import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.klkt.klktaccouting.controller.portal.PortalController;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
@@ -39,17 +41,17 @@ class PeriodReviewTests {
                 output.write(String.join(",", fields));
                 output.newLine();
                 int page = 1;
-                PortalController.Page result;
+                JsonNode result;
                 do {
                     result = portal.read(Map.of("tax_code",mst),report.getKey(),month.atDay(1),month.atEndOfMonth(),"","",page++,500);
-                    for (var row : result.rows()) {
-                        blanks += fields.stream().filter(f -> row.get(f)==null).count();
-                        output.write(fields.stream().map(f -> csv(row.get(f))).collect(Collectors.joining(",")));
+                    for (var row : result.required("rows")) {
+                        blanks += fields.stream().filter(f -> !row.hasNonNull(f)).count();
+                        output.write(fields.stream().map(f -> csv(row.path(f).asText(""))).collect(Collectors.joining(",")));
                         output.newLine();
                         rows++;
                     }
-                } while (!result.rows().isEmpty() && rows < result.total());
-                assertEquals(result.total(), rows);
+                } while (!result.required("rows").isEmpty() && rows < result.required("total").longValue());
+                assertEquals(result.required("total").longValue(), rows);
             }
             System.out.printf("REVIEW %s %s rows=%d null_fields=%d%n",month,report.getKey(),rows,blanks);
         }
