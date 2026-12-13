@@ -1,4 +1,4 @@
-package org.klkt.klktaccouting.commerce;
+package org.klkt.klktaccouting.web.security;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;

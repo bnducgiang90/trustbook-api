@@ -17,6 +17,12 @@ SELECT 'NCC01',mst,'9900000003','Công ty Vật liệu Đông Bắc',true FROM p
 INSERT INTO tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,nam)
 SELECT mst,'152','K01','VL',sku,title,unit,2026 FROM purchase.unit CROSS JOIN
 (VALUES('VT01','Thép hộp 40 × 40','Cây'),('VT02','Tấm nhôm 2 mm','Tấm')) v(sku,title,unit);
+-- Only the archived fixture needs a fiscal-year shim. Keep the current procedure intact.
+\if :{?use_stub}
+\else
+\set use_stub true
+\endif
+\if :use_stub
 -- The archived schema predates the fiscal-year lookup used by the current login page.
 ALTER PROCEDURE sp_cate_search(text,refcursor) RENAME TO archived_cate_search;
 CREATE PROCEDURE sp_cate_search(IN p_params text, INOUT result_cursor refcursor) LANGUAGE plpgsql AS $$
@@ -26,4 +32,5 @@ BEGIN
  FROM purchase.period WHERE mst=p_params::json->>'tax_code';
  ELSE CALL archived_cate_search(p_params,result_cursor); END IF;
 END $$;
+\endif
 COMMIT;

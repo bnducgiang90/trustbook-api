@@ -1,4 +1,4 @@
-package org.klkt.klktaccouting.commerce.mail;
+package org.klkt.klktaccouting.integration.mail;
 
 /** Opens package-private helpers of MailModels to tests in other packages. */
 public final class MailModelsAccess {

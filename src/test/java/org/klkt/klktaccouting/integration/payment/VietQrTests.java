@@ -1,4 +1,4 @@
-package org.klkt.klktaccouting.commerce;
+package org.klkt.klktaccouting.integration.payment;
 
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.RGBLuminanceSource;

@@ -1,4 +1,6 @@
-package org.klkt.klktaccouting.commerce.mail;
+package org.klkt.klktaccouting.integration.mail;
+
+import com.fasterxml.jackson.databind.JsonNode;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -14,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BrevoMailTests {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final MailTemplates.Rendered MAIL = new MailTemplates.Rendered("Mã xác thực", "",
+    private static final JsonNode MAIL = MailTemplates.rendered("Mã xác thực", "",
         "<img src=\"cid:logo\" width=\"198\"><p>Mã 123456</p><img src=\"cid:qr\" width=\"200\" height=\"200\" alt=\"QR\" style=\"display:block;\">",
         "Mã 123456");
 
@@ -49,7 +51,7 @@ class BrevoMailTests {
 
     /** Spec P1: the PDF of a service invoice travels next to the QR code. */
     @Test void payloadCarriesTheInvoicePdf() {
-        var pdf = new MailTemplates.Attachment("hoa-don.pdf", "application/pdf", new byte[]{'%', 'P', 'D', 'F', '-'});
+        var pdf = MailTemplates.attachment("hoa-don.pdf", "application/pdf", new byte[]{'%', 'P', 'D', 'F', '-'});
         var out = brevo("brevo", "k", "http://x").payload("kh@example.test", "tb@example.test", "TrustBook Cloud", "", MAIL, null, pdf);
         assertEquals(List.of(Map.of("name", "hoa-don.pdf", "content", "JVBERi0=")), out.get("attachment"));
     }
@@ -94,8 +96,8 @@ class BrevoMailTests {
         var none = new org.springframework.beans.factory.support.StaticListableBeanFactory()
             .<org.springframework.mail.javamail.JavaMailSender>getBeanProvider(org.springframework.mail.javamail.JavaMailSender.class);
         java.util.function.BiFunction<String, BrevoMail, MailSender> sender = (from, b) -> new MailSender(
-            new org.springframework.jdbc.datasource.DriverManagerDataSource(), none, null, null, null,
-            new org.springframework.jdbc.datasource.DataSourceTransactionManager(), from, "TrustBook Cloud", "", 500, "", "", b);
+            none, null, null, null,
+            from, "TrustBook Cloud", "", "", "", b);
         assertTrue(sender.apply("tb@example.test", brevo("brevo", "k", "http://x")).configured());
         assertFalse(sender.apply("tb@example.test", brevo("brevo", "", "http://x")).configured());
         assertFalse(sender.apply("", brevo("brevo", "k", "http://x")).configured());

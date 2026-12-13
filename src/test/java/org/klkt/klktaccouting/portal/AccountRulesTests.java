@@ -1,6 +1,9 @@
 package org.klkt.klktaccouting.portal;
 
 import org.junit.jupiter.api.Test;
+import org.klkt.klktaccouting.controller.portal.AvatarImages;
+import org.klkt.klktaccouting.core.text.AccountRules;
+import org.klkt.klktaccouting.core.text.MembershipText;
 import org.springframework.web.server.ResponseStatusException;
 
 import javax.imageio.ImageIO;
@@ -55,28 +58,28 @@ class AccountRulesTests {
     }
 
     @Test void profileFieldsAreChecked() {
-        assertEquals("Nguyễn Văn A", AccountProfile.text("  Nguyễn   Văn A ", 2, 100, "Họ tên"));
-        assertThrows(ResponseStatusException.class, () -> AccountProfile.text("A", 2, 100, "Họ tên"));
-        assertEquals("", AccountProfile.text(null, 0, 100, "Chức danh"));
-        assertThrows(ResponseStatusException.class, () -> AccountProfile.text("x".repeat(101), 0, 100, "Chức danh"));
-        assertNull(AccountProfile.phone(" "));
-        assertEquals("0900000000", AccountProfile.phone("0900 000.000"));
-        assertThrows(ResponseStatusException.class, () -> AccountProfile.phone("+84900000000"));
+        assertEquals("Nguyễn Văn A", AccountRules.text("  Nguyễn   Văn A ", 2, 100, "Họ tên"));
+        assertThrows(IllegalArgumentException.class, () -> AccountRules.text("A", 2, 100, "Họ tên"));
+        assertEquals("", AccountRules.text(null, 0, 100, "Chức danh"));
+        assertThrows(IllegalArgumentException.class, () -> AccountRules.text("x".repeat(101), 0, 100, "Chức danh"));
+        assertNull(AccountRules.phone(" "));
+        assertEquals("0900000000", AccountRules.phone("0900 000.000"));
+        assertThrows(IllegalArgumentException.class, () -> AccountRules.phone("+84900000000"));
     }
 
     @Test void newPasswordRules() {
-        assertThrows(ResponseStatusException.class, () -> AccountProfile.checkPassword("short", "old", "a@b.vn", "a"));
-        assertThrows(ResponseStatusException.class, () -> AccountProfile.checkPassword("ketoan@donvi.vn", "old", "ketoan@donvi.vn", "kt"));
-        assertThrows(ResponseStatusException.class, () -> AccountProfile.checkPassword("ketoan.truong1", "old", "a@b.vn", "ketoan.truong1"));
-        assertThrows(ResponseStatusException.class, () -> AccountProfile.checkPassword("same-password-12", "same-password-12", "a@b.vn", "a"));
-        assertThrows(ResponseStatusException.class, () -> AccountProfile.checkPassword("é".repeat(40), "old", "a@b.vn", "a"));
-        assertDoesNotThrow(() -> AccountProfile.checkPassword("Mat khau moi 2026", "old", "a@b.vn", "a"));
+        assertThrows(IllegalArgumentException.class, () -> AccountRules.checkPassword("short", "old", "a@b.vn", "a"));
+        assertThrows(IllegalArgumentException.class, () -> AccountRules.checkPassword("ketoan@donvi.vn", "old", "ketoan@donvi.vn", "kt"));
+        assertThrows(IllegalArgumentException.class, () -> AccountRules.checkPassword("ketoan.truong1", "old", "a@b.vn", "ketoan.truong1"));
+        assertThrows(IllegalArgumentException.class, () -> AccountRules.checkPassword("same-password-12", "same-password-12", "a@b.vn", "a"));
+        assertThrows(IllegalArgumentException.class, () -> AccountRules.checkPassword("é".repeat(40), "old", "a@b.vn", "a"));
+        assertDoesNotThrow(() -> AccountRules.checkPassword("Mat khau moi 2026", "old", "a@b.vn", "a"));
     }
 
     @Test void accessChangeTextAndMaskedMailbox() {
-        assertEquals("Đổi từ quản trị đơn vị sang kế toán", UnitAccessChanges.change("change", "manager", "accountant"));
-        assertEquals("Thu hồi quyền kế toán", UnitAccessChanges.change("revoke", "accountant", null));
-        assertEquals("Được chuyển quyền quản trị đơn vị", UnitAccessChanges.change("transfer", "accountant", "manager"));
-        assertEquals("k***@donvi.vn", UnitAccessChanges.mask("ketoan@donvi.vn"));
+        assertEquals("Đổi từ quản trị đơn vị sang kế toán", MembershipText.change("change", "manager", "accountant"));
+        assertEquals("Thu hồi quyền kế toán", MembershipText.change("revoke", "accountant", null));
+        assertEquals("Được chuyển quyền quản trị đơn vị", MembershipText.change("transfer", "accountant", "manager"));
+        assertEquals("k***@donvi.vn", MembershipText.mask("ketoan@donvi.vn"));
     }
 }

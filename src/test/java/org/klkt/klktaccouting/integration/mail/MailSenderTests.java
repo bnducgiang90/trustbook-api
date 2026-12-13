@@ -1,4 +1,4 @@
-package org.klkt.klktaccouting.commerce.mail;
+package org.klkt.klktaccouting.integration.mail;
 
 import jakarta.mail.MessagingException;
 import org.junit.jupiter.api.Test;
@@ -26,21 +26,17 @@ class MailSenderTests {
     @Test void waitsWithoutSmtpOrSender() {
         var none = new org.springframework.beans.factory.support.StaticListableBeanFactory()
             .<org.springframework.mail.javamail.JavaMailSender>getBeanProvider(org.springframework.mail.javamail.JavaMailSender.class);
-        var noSmtp = new MailSender(new org.springframework.jdbc.datasource.DriverManagerDataSource(), none, null, null, null, new org.springframework.jdbc.datasource.DataSourceTransactionManager(),
-            "tb@example.test", "TrustBook Cloud", "", 500, "", "smtp.example.test", null);
+        var noSmtp = new MailSender(none, null, null, null, "tb@example.test", "TrustBook Cloud", "", "", "smtp.example.test", null);
         assertFalse(noSmtp.configured());
-        noSmtp.deliver(1, 2); // returns before touching the database, which has no connection here
+        new org.klkt.klktaccouting.scheduler.MailQueueJob(null,noSmtp,null,500).urgent(); // returns before touching the database, which has no connection here
 
         var factory = new org.springframework.beans.factory.support.StaticListableBeanFactory();
         factory.addBean("mailSender", new org.springframework.mail.javamail.JavaMailSenderImpl());
         var some = factory.<org.springframework.mail.javamail.JavaMailSender>getBeanProvider(org.springframework.mail.javamail.JavaMailSender.class);
-        assertFalse(new MailSender(new org.springframework.jdbc.datasource.DriverManagerDataSource(), some, null, null, null, new org.springframework.jdbc.datasource.DataSourceTransactionManager(),
-            "", "TrustBook Cloud", "", 500, "", "smtp.example.test", null).configured());
+        assertFalse(new MailSender(some, null, null, null, "", "TrustBook Cloud", "", "", "smtp.example.test", null).configured());
         // The yaml placeholder leaves an empty host: Spring still builds a sender, but nothing can be sent.
-        assertFalse(new MailSender(new org.springframework.jdbc.datasource.DriverManagerDataSource(), some, null, null, null, new org.springframework.jdbc.datasource.DataSourceTransactionManager(),
-            "tb@example.test", "TrustBook Cloud", "", 500, "", "", null).configured());
-        assertTrue(new MailSender(new org.springframework.jdbc.datasource.DriverManagerDataSource(), some, null, null, null, new org.springframework.jdbc.datasource.DataSourceTransactionManager(),
-            "tb@example.test", "TrustBook Cloud", "", 500, "", "smtp.example.test", null).configured());
+        assertFalse(new MailSender(some, null, null, null, "tb@example.test", "TrustBook Cloud", "", "", "", null).configured());
+        assertTrue(new MailSender(some, null, null, null, "tb@example.test", "TrustBook Cloud", "", "", "smtp.example.test", null).configured());
     }
 
     @Test void allowListKeepsSyntheticAddressesLocal() {
@@ -54,7 +50,7 @@ class MailSenderTests {
 
     @Test void inlineImagesHaveContentIdAndFileName() throws Exception {
         var message = new jakarta.mail.internet.MimeMessage(jakarta.mail.Session.getInstance(new java.util.Properties()));
-        var rendered = new MailTemplates.Rendered("Tiêu đề", "Xem trước", "<img src=\"cid:logo\"><img src=\"cid:qr\">", "Chữ thuần");
+        var rendered = MailTemplates.rendered("Tiêu đề", "Xem trước", "<img src=\"cid:logo\"><img src=\"cid:qr\">", "Chữ thuần");
         MailSender.compose(message, "a@example.test", new jakarta.mail.internet.InternetAddress("tb@example.test", "TrustBook Cloud", "UTF-8"),
             "hotro@example.test", rendered, new byte[]{1, 2, 3}, new byte[]{4, 5});
         message.saveChanges();
@@ -76,8 +72,8 @@ class MailSenderTests {
     /** Spec P1: the invoice PDF is a real attachment next to the related part with the images. */
     @Test void invoicePdfIsAnAttachment() throws Exception {
         var message = new jakarta.mail.internet.MimeMessage(jakarta.mail.Session.getInstance(new java.util.Properties()));
-        var rendered = new MailTemplates.Rendered("Tiêu đề", "Xem trước", "<img src=\"cid:logo\">", "Chữ thuần");
-        var pdf = new MailTemplates.Attachment("hoa-don.pdf", "application/pdf", new byte[]{'%', 'P', 'D', 'F', '-'});
+        var rendered = MailTemplates.rendered("Tiêu đề", "Xem trước", "<img src=\"cid:logo\">", "Chữ thuần");
+        var pdf = MailTemplates.attachment("hoa-don.pdf", "application/pdf", new byte[]{'%', 'P', 'D', 'F', '-'});
         MailSender.compose(message, "a@example.test", new jakarta.mail.internet.InternetAddress("tb@example.test", "TrustBook Cloud", "UTF-8"),
             "", rendered, new byte[]{1, 2, 3}, null, pdf);
         message.saveChanges();
