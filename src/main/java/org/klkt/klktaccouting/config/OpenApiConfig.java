@@ -15,7 +15,6 @@ import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
-import org.klkt.klktaccouting.config.schemas.ApiSchema;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -50,7 +49,7 @@ public class OpenApiConfig {
     @Bean
     public OpenApiCustomizer openApiCustomizer() {
         return openApi -> {
-            List<ApiSchema> apiSchemas = null;
+            List<JsonNode> apiSchemas = null;
             try {
                 apiSchemas = loadApiSchemas();
             } catch (IOException e) {
@@ -76,7 +75,7 @@ public class OpenApiConfig {
         };
     }
 
-    private List<ApiSchema> loadApiSchemas() throws IOException {
+    private List<JsonNode> loadApiSchemas() throws IOException {
         Resource resource = new ClassPathResource("api-schemas.json");
         return objectMapper.readValue(
                 resource.getInputStream(),
@@ -84,38 +83,38 @@ public class OpenApiConfig {
         );
     }
 
-    private void addCustomPath(OpenAPI openApi, ApiSchema api) {
+    private void addCustomPath(OpenAPI openApi, JsonNode api) {
         Operation operation = new Operation();
 
         // Request Body
-        if (api.schema() != null) {
-            RequestBody requestBody = createRequestBody(api.schema(), api.example());
+        if (api.get("schema") != null) {
+            RequestBody requestBody = createRequestBody(api.get("schema"), api.get("example"));
             operation.setRequestBody(requestBody);
         }
 
         // Responses
         ApiResponses responses = new ApiResponses();
-        responses.addApiResponse("200", createResponse(api.output200()));
-        responses.addApiResponse("default", createResponse(api.outputNot200()));
+        responses.addApiResponse("200", createResponse(api.get("output_200")));
+        responses.addApiResponse("default", createResponse(api.get("output_not_200")));
         operation.setResponses(responses);
 
         // Path Parameters
-        extractPathParams(api.apiRouter()).forEach(operation::addParametersItem);
+        extractPathParams(api.get("api_router").asText()).forEach(operation::addParametersItem);
 
         // Add to PathItem
         PathItem pathItem = new PathItem();
-        switch (api.method()) {
-            case PUT -> pathItem.put(operation);
-            case POST -> pathItem.post(operation);
-            case GET -> pathItem.get(operation);
-            case DELETE -> pathItem.delete(operation);
-            case PATCH -> pathItem.patch(operation);
+        switch (api.get("method").asText()) {
+            case "PUT" -> pathItem.put(operation);
+            case "POST" -> pathItem.post(operation);
+            case "GET" -> pathItem.get(operation);
+            case "DELETE" -> pathItem.delete(operation);
+            case "PATCH" -> pathItem.patch(operation);
         }
 
-        openApi.getPaths().addPathItem(api.apiRouter(), pathItem);
+        openApi.getPaths().addPathItem(api.get("api_router").asText(), pathItem);
     }
 
-    private RequestBody createRequestBody(JsonNode schemaNode, Map<String, Object> example) {
+    private RequestBody createRequestBody(JsonNode schemaNode, JsonNode example) {
         Content content = new Content();
         MediaType mediaType = new MediaType();
         mediaType.setSchema(convertJsonSchemaToOpenApiSchema(schemaNode));
@@ -200,7 +199,7 @@ public class OpenApiConfig {
         return schema;
     }
 
-    private ApiResponse createResponse(Map<String, Object> outputExample) {
+    private ApiResponse createResponse(JsonNode outputExample) {
         Content content = new Content();
         MediaType mediaType = new MediaType();
         mediaType.setExample(outputExample);

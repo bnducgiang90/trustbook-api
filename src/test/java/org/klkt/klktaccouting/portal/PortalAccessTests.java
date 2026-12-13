@@ -17,12 +17,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @Sql(statements = {
-        "create table if not exists public.k_orgs(id int, u_id text, tax_code text, k_name text)",
+        "create table if not exists public.k_orgs(id int, u_id text, tax_code text, k_name text, email text)",
         "create table if not exists public.k_users(u_id text default 'tester', username text, email text, hash_password text, password text, fullname text, org_id int, org_u_id text)",
         "create table if not exists public.tbldmnamtaichinh(mst text, namtc int)",
-        "insert into public.k_orgs values (101,'org-home','test-home','Home'), (102,'org-client','test-client','Client')",
+        "insert into public.k_orgs(id,u_id,tax_code,k_name,email) values (101,'org-home','test-home','Home','home@example.invalid'), (102,'org-client','test-client','Client','client@example.invalid')",
         "insert into portal_v2.unit_access(mst,user_id,role) values ('test-client','manager','manager')",
-        "insert into public.tbldmnamtaichinh values ('test-client',2025), ('test-home',2024)"})
+        "insert into public.tbldmnamtaichinh(mst,namtc) values ('test-client',2025), ('test-home',2024)"})
 class PortalAccessTests {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -49,6 +49,21 @@ class PortalAccessTests {
         mvc.perform(get("/api/dm/accounts/details").param("code", "111").requestAttr("user", home)
                         .header("X-Portal-Unit", "test-client").header("X-Portal-Year", "2024"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test void manualImportPreservesDecimalsBeyondDoublePrecision() throws Exception {
+        String body = """
+                {"seller":"test-home","form":"1","series":"P","number":"001","date":"2026-01-15",
+                 "gross":12345678901234567.89,"currency":"VND"}
+                """;
+        mvc.perform(post("/api/portal/inbox/import").requestAttr("user", home)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.created").value(true));
+        var gross = jdbc.queryForObject("""
+                select gross from portal_v2.invoice_inbox
+                where mst='test-home' and series='P' and number='001'
+                """, java.math.BigDecimal.class);
+        assertEquals(0, new java.math.BigDecimal("12345678901234567.89").compareTo(gross));
     }
 
     @Test void manualImportUsesSelectedUnitAndDeduplicates() throws Exception {

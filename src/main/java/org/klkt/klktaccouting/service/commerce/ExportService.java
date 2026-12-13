@@ -1,0 +1,57 @@
+package org.klkt.klktaccouting.service.commerce;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import lombok.RequiredArgsConstructor;
+import org.klkt.klktaccouting.repository.commerce.BookRepository;
+import org.klkt.klktaccouting.service.portal.BookAccessService;
+import org.klkt.klktaccouting.web.export.BookArchive;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import java.io.IOException;
+import java.sql.SQLException;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly=true,rollbackFor=Exception.class)
+public class ExportService {
+    private final BookRepository repository;
+    private final BookAccessService access;
+    private final BookArchive archive;
+
+    // Each relation is scoped by its own MST. Exclude login credentials and service keys.
+    private static final List<String> RELATIONS=List.of("commerce.unit","commerce.cash_entry","commerce.household_due","public.tbldmtaikhoan",
+        "public.tbldmtaikhoan_chitiet","public.tbldmkhachhang","public.tbldmvattu_hanghoa","public.tblchungtu_hdr",
+        "public.tblchungtu_dtl_hachtoan","public.tblchungtu_dtl_nhapvattu","public.tblchungtu_dtl_hoadon",
+        "public.tblchungtu_dtl_hoadon_banra","public.tblgiaodich_taikhoan","public.tblgiaodich_vattu",
+        "public.tblchungtu_dtl_xuatvattu","public.tbldmtaisan","public.tbldmchiphi_tratruoc","public.tblchungtu_dtl_tangtaisan",
+        "public.tblchungtu_dtl_giamtaisan","public.tblchungtu_dtl_khaohao","public.tbldmnhacungcap","portal_v2.voucher_review",
+        "portal_v2.invoice_inbox","portal_v2.work_item","purchase.receipt","purchase.payment");
+
+    public JsonNode authorize(JsonNode params) throws SQLException {
+        if (repository.manager(params).isEmpty()) throw new SQLException("Forbidden book","TB403");
+        var status=access.book(params);
+        if (status.has("error")) throw new SQLException(status.required("error").asText(),"TB413");
+        return status;
+    }
+
+    // Physical row positions are valid only within this one repeatable-read snapshot.
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ,rollbackFor=Exception.class)
+    public JsonNode export(JsonNode params) throws SQLException, IOException {
+        var result=authorize(params);
+        for (String table : RELATIONS) {
+            archive.entry(table);
+            ObjectNode query=params.deepCopy();
+            query.put("relation",table);
+            while (true) {
+                var rows=repository.export(query);
+                archive.write(rows);
+                if (rows.size()<500) break;
+                query.set("after",rows.get(rows.size()-1).required("position"));
+            }
+        }
+        return result;
+    }
+}

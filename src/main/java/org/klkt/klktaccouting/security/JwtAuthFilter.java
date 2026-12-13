@@ -7,7 +7,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.klkt.klktaccouting.service.AuthService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -122,7 +121,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     && !requestURI.equals("/api/portal/access/units") && !requestURI.equals("/api/portal/access/workload")
                     && !requestURI.equals("/api/portal/notices") && !requestURI.startsWith("/api/portal/notices/")
                     && !(request.getHeader("X-Portal-Unit") != null && scopedPath)) {
-                sendErrorResponse(response, HttpStatus.FORBIDDEN.value(), "Select an assigned accounting unit");
+                sendErrorResponse(response, HttpStatus.FORBIDDEN.value(), java.util.ResourceBundle.getBundle("auth-errors", java.util.Locale.ROOT).getString("unit.required"));
                 return;
             }
             // Lưu claims vào request attribute để sử dụng ở các lớp sau

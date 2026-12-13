@@ -8,9 +8,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ValidationException;
-import org.klkt.klktaccouting.config.schemas.ApiSchema;
-import org.klkt.klktaccouting.config.schemas.ApiSchemaLoader;
-import org.klkt.klktaccouting.config.schemas.JsonSchemaValidator;
+import org.klkt.klktaccouting.service.validation.ApiSchemaLoader;
+import org.klkt.klktaccouting.service.validation.JsonSchemaValidator;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -22,10 +21,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.Optional;
 
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class SchemaValidationFilter extends OncePerRequestFilter {
     private final ApiSchemaLoader schemaLoader;
     private final JsonSchemaValidator validator;
@@ -45,21 +43,21 @@ public class SchemaValidationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain)
             throws ServletException, IOException {
 
-        Optional<ApiSchema> schemaOpt = schemaLoader.findSchema(request);
-        if (schemaOpt.isEmpty()) {
+        JsonNode schema = schemaLoader.findSchema(objectMapper.createObjectNode()
+                .put("path", request.getRequestURI()).put("method", request.getMethod()));
+        if (schema.isMissingNode()) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        ApiSchema schema = schemaOpt.get();
-        CachedBodyHttpServletRequest wrappedRequest = new CachedBodyHttpServletRequest(request);
+        ReplayableBodyWrapper wrappedRequest = new ReplayableBodyWrapper(request);
 
         String requestBody = new String(wrappedRequest.getCachedBody(), StandardCharsets.UTF_8);
 
         try {
             if (wrappedRequest.getCachedBody().length > 0) {
                 JsonNode requestBodyJson = objectMapper.readTree(requestBody);
-                validator.validate(requestBodyJson, schema.schema());
+                validator.validate(requestBodyJson, schema);
             }
 
             filterChain.doFilter(wrappedRequest, response);
@@ -83,10 +81,10 @@ public class SchemaValidationFilter extends OncePerRequestFilter {
     }
 
     // Custom request wrapper để cache body
-    private static class CachedBodyHttpServletRequest extends HttpServletRequestWrapper {
+    private static class ReplayableBodyWrapper extends HttpServletRequestWrapper {
         private final byte[] cachedBody;
 
-        public CachedBodyHttpServletRequest(HttpServletRequest request) throws IOException {
+        public ReplayableBodyWrapper(HttpServletRequest request) throws IOException {
             super(request);
             this.cachedBody = StreamUtils.copyToByteArray(request.getInputStream());
         }

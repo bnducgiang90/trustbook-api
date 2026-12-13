@@ -1,6 +1,10 @@
 package org.klkt.klktaccouting.core.database.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import org.postgresql.util.PGobject;
 import org.klkt.klktaccouting.core.database.rdbms.AbstractDatabaseExecutor;
 import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
@@ -38,14 +42,42 @@ public class PostgresExecutor extends AbstractDatabaseExecutor {
         var values = params == null ? Collections.<String, Object>emptyMap() : params;
         try (Connection conn = dataSource.getConnection();
              CallableStatement stmt = prepareProcedureStatement(conn, procedure, values, true, false)) {
-            boolean hasData = stmt.execute();
-            if (hasData) {
-                try (ResultSet cursor = (ResultSet) stmt.getObject(values.size() + 1)) {
-                    return resultSetToJson(cursor);
+            // PostgreSQL delivers the refcursor through OUT even when execute() is false.
+            stmt.execute();
+            try (ResultSet cursor = (ResultSet) stmt.getObject(values.size() + 1)) {
+                if (cursor == null) throw new SQLException("Procedure returned a null cursor", "22004");
+                return readCursor(cursor);
+            }
+        }
+    }
+
+    private final ObjectReader json = objectMapper.readerFor(JsonNode.class)
+            .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+
+    private JsonNode readCursor(ResultSet cursor) throws SQLException {
+        var rows = objectMapper.createArrayNode();
+        var columns = cursor.getMetaData();
+        while (cursor.next()) {
+            var row = rows.addObject();
+            for (int i = 1; i <= columns.getColumnCount(); i++) {
+                String name = columns.getColumnLabel(i);
+                Object value = cursor.getObject(i);
+                if (value instanceof PGobject pg && ("json".equals(pg.getType()) || "jsonb".equals(pg.getType()))) {
+                    try {
+                        row.set(name, json.readTree(pg.getValue()));
+                    } catch (JsonProcessingException e) {
+                        throw new SQLException("Invalid JSON in cursor column " + name, "22032", e);
+                    }
+                } else if (value instanceof Timestamp timestamp) {
+                    row.put(name, new com.fasterxml.jackson.databind.util.StdDateFormat().format(timestamp));
+                } else if (value instanceof Date date) {
+                    row.put(name, date.toLocalDate().toString());
+                } else {
+                    row.set(name, objectMapper.valueToTree(value));
                 }
             }
-            return objectMapper.createObjectNode();
         }
+        return rows;
     }
 
     @Override

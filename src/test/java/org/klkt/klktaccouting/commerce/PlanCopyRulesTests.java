@@ -1,9 +1,10 @@
 package org.klkt.klktaccouting.commerce;
+import org.klkt.klktaccouting.service.commerce.PlanCopyRules;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
+import org.klkt.klktaccouting.exception.CommerceProblem;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,18 +16,18 @@ class PlanCopyRulesTests {
         return (ObjectNode) json.readTree(getClass().getResourceAsStream("/commerce/plan-copy-v1.json"));
     }
     private String refused(ObjectNode content) {
-        return assertThrows(ResponseStatusException.class, () -> PlanCopyRules.validate(content, json)).getReason();
+        return assertThrows(CommerceProblem.class, () -> PlanCopyRules.validate(content)).getMessage();
     }
 
     @Test void seededCopyPassesUnchanged() throws Exception {
-        assertEquals(seed(), PlanCopyRules.validate(seed(), json));
+        assertEquals(seed(), PlanCopyRules.validate(seed()));
     }
     @Test void trimsTextAndDropsUnknownFields() throws Exception {
         var content = seed();
         var mini = (ObjectNode) content.withArray("plans").get(0);
         mini.put("desc", "  Ghi   thu chi hằng ngày. ");
         mini.put("price", 1);
-        var out = PlanCopyRules.validate(content, json);
+        var out = PlanCopyRules.validate(content);
         assertEquals("Ghi thu chi hằng ngày.", out.at("/plans/0/desc").asText());
         assertFalse(out.at("/plans/0").has("price"));
     }
