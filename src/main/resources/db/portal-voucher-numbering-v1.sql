@@ -142,6 +142,13 @@ DECLARE
  card public.tbldmtaisan; linked jsonb; available numeric; accumulated numeric; cost numeric;
  invno text; series text; taxid text; counter integer; source_invoice jsonb:=v.payload->'invoice';
  cur text:=upper(coalesce(nullif(trim(v.payload->>'currency'),''),'VND')); is_foreign boolean; rate numeric:=1; places integer:=0;
+    v_email text := nullif(btrim(v.payload#>>'{header,email}'),'');
+    v_payment text := nullif(btrim(v.payload#>>'{header,hinhThucTT}'),'');
+    v_side record; v_src text; v_detail text;
+    v_tk text; v_grp text; v_resolved_grp text; v_groups integer; v_locked boolean;
+    v_has_year_items boolean; v_field text; v_raw text; v_link integer;
+    is_v3_stock_out boolean;
+    cogs_price numeric; cogs_amount numeric; sales_price numeric; sales_amount numeric;
 BEGIN
  IF v.state<>'approved' THEN RAISE EXCEPTION 'Chứng từ cần được duyệt'; END IF;
  -- Amounts in a foreign currency are entered in that currency (2 decimals) and booked in VND at the voucher's rate.
@@ -153,14 +160,28 @@ BEGIN
  END IF;
  code:=portal_v2.voucher_kind_code(v.kind);
  IF code IS NULL OR jsonb_array_length(v.payload->'entries')<1 THEN RAISE EXCEPTION 'Thiếu loại hoặc dòng hạch toán'; END IF;
+    IF v.kind IN ('phieuthutienmat','phieuchitienmat') THEN
+        IF upper(v_payment)<>'TM' AND lower(v_payment)<>'tiền mặt' THEN
+            RAISE EXCEPTION 'Phiếu thu/chi tiền mặt bắt buộc hình thức thanh toán là Tiền mặt (TM).' USING ERRCODE='V0400';
+        END IF;
+        v_payment := 'TM';
+    END IF;
+    IF length(v_email)>254 OR v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' THEN
+        RAISE EXCEPTION 'Email đối tác không hợp lệ.' USING ERRCODE='V0400';
+    END IF;
+    IF length(btrim(v.payload#>>'{header,soTaiKhoan}'))>50 OR length(btrim(v.payload#>>'{header,nganHang}'))>150 THEN
+        RAISE EXCEPTION 'Số tài khoản tối đa 50 ký tự, tên ngân hàng tối đa 150 ký tự.' USING ERRCODE='V0400';
+    END IF;
+    PERFORM portal_v2.upsert_partner_bank_account(v.mst,v.payload#>>'{header,maSoThue}',
+        v.payload#>>'{header,soTaiKhoan}',v.payload#>>'{header,nganHang}',false);
  seq:=nextval('purchase.header_seq');
  header:='TBV'||seq;
  v_num := coalesce(nullif(btrim(v.voucher_number),''),portal_v2.next_voucher_number(v.mst,v_year,code,'voucher_review',v.id::text));
  v_stt := portal_v2.next_book_stt(v.mst,v_year);
- INSERT INTO public.tblchungtu_hdr(id,mst,kyhieu_ct,stt_gs,loai_chungtu,ngay_ct,noi_dung,ma_dv,ten_nguoi_giao_dich,mst_donvi,ten_donvi,dia_chi,dien_thoai,so_tknh,ngan_hang,hinhthuctt,nsd,ngay_thaydoi,ngoai_te,ma_nguoi_giao_dich)
+ INSERT INTO public.tblchungtu_hdr(id,mst,kyhieu_ct,stt_gs,loai_chungtu,ngay_ct,noi_dung,ma_dv,ten_nguoi_giao_dich,mst_donvi,ten_donvi,dia_chi,dien_thoai,so_tknh,ngan_hang,hinhthuctt,email,nsd,ngay_thaydoi,ngoai_te,ma_nguoi_giao_dich)
  VALUES(header,v.mst,v_num,v_stt,code,v.day,v.title,coalesce(nullif(v.payload#>>'{header,khachHang}',''),nullif(v.payload#>>'{header,nhaCungCap}','')),
  v.payload#>>'{header,tenNguoiGiaoDich}',v.payload#>>'{header,maSoThue}',coalesce(nullif(v.payload#>>'{header,tenDonVi}',''),v.payload->>'partner'),
- v.payload#>>'{header,diaChi}',v.payload#>>'{header,dienThoai}',v.payload#>>'{header,soTaiKhoan}',v.payload#>>'{header,nganHang}',v.payload#>>'{header,hinhThucTT}',actor,now(),
+ v.payload#>>'{header,diaChi}',v.payload#>>'{header,dienThoai}',btrim(v.payload#>>'{header,soTaiKhoan}'),btrim(v.payload#>>'{header,nganHang}'),v_payment,v_email,actor,now(),
  is_foreign,nullif(v.payload#>>'{header,maNguoiGiaoDich}',''));
  n:=0;
  FOR l IN SELECT jsonb_array_elements(v.payload->'entries') LOOP
@@ -169,6 +190,23 @@ BEGIN
       NOT EXISTS(SELECT FROM public.tbldmtaikhoan WHERE mst=v.mst AND sohieutk=l->>'debit' AND trang_thai=1) OR
       NOT EXISTS(SELECT FROM public.tbldmtaikhoan WHERE mst=v.mst AND sohieutk=l->>'credit' AND trang_thai=1)
    THEN RAISE EXCEPTION 'Kiểm tra tài khoản, số tiền hạch toán dòng %',n USING ERRCODE='22023'; END IF;
+    FOR v_side IN SELECT * FROM (VALUES
+        (l->>'debit',l->>'chiTietNo','Nợ'), (l->>'credit',l->>'chiTietCo','Có')
+    ) AS sides(acct,detail,label) LOOP
+        v_src := portal_v2.account_detail_source(v.mst,v_side.acct);
+        IF v_src IS NULL THEN CONTINUE; END IF;
+        v_detail := nullif(btrim(v_side.detail),'');
+        IF v_detail IS NULL OR NOT (CASE v_src
+            WHEN 'customer' THEN EXISTS (SELECT FROM public.tbldmkhachhang c
+                WHERE c.mst=v.mst AND coalesce(c.trang_thai,1)=1 AND v_detail IN (c.id::text,c.mst_kh_ncc))
+            WHEN 'supplier' THEN EXISTS (SELECT FROM public.tbldmnhacungcap s
+                WHERE s.mst=v.mst AND coalesce(s.trang_thai,1)=1 AND v_detail IN (s.id::text,s.mst_kh_ncc))
+            ELSE EXISTS (SELECT FROM public.tbldmtaikhoan_chitiet a
+                WHERE a.mst=v.mst AND a.sohieutk=v_side.acct AND a.ma_chitiet=v_detail AND coalesce(a.trang_thai,1)=1)
+        END) THEN
+            RAISE EXCEPTION 'Dòng % · Chi tiết % TK % không hợp lệ.',n,v_side.label,v_side.acct USING ERRCODE='V0400';
+        END IF;
+    END LOOP;
    INSERT INTO public.tblchungtu_dtl_hachtoan(id,mst,hdr_id,ngay_ct,dong_ct,tk_no,tk_co,so_tien,doituong_no,doituong_co,kyhieu_so_hoadon,
        thoihan_thanhtoan,thoihan_chietkhau,ma_ngoaite,ty_gia,nguyen_te)
    VALUES(header||'-'||n,v.mst,header,v.day,n,l->>'debit',l->>'credit',round(value*rate),nullif(l->>'chiTietNo',''),nullif(l->>'chiTietCo',''),
@@ -187,28 +225,103 @@ BEGIN
    ) x(account,fc_debit,fc_credit,debit,credit,opposite,detail)
    WHERE d.mst=v.mst AND d.hdr_id=header;
  END IF;
- FOREACH tab IN ARRAY ARRAY['stockIn','stockOut'] LOOP
-   is_in:=tab='stockIn'; n:=0;
-   FOR l IN SELECT jsonb_array_elements(v.payload->tab) LOOP
-     n:=n+1; item:=l->>'maVatTu'; wh:=CASE WHEN is_in THEN l->>'maKhoNhap' ELSE l->>'maKhoXuat' END;
-     qty:=nullif(l->>'soLuong','')::numeric; price:=nullif(l->>'donGiaBan','')::numeric;
-     amount:=coalesce(nullif(l->>'thanhTien','')::numeric,round(qty*price,places));
-     IF qty IS NULL OR qty<=0 OR amount IS NULL OR amount<0 OR NOT EXISTS (SELECT FROM public.tbldmvattu_hanghoa
-       WHERE mst=v.mst AND ma_vattu=item AND ma_kho=wh AND trang_thai=1)
-     THEN RAISE EXCEPTION 'Kiểm tra kho, hàng hóa và giá trị dòng %',n USING ERRCODE='22023'; END IF;
-     -- Stock is valued in VND.
-     amount:=round(amount*rate); price:=price*rate;
-     line_id:=header||CASE WHEN is_in THEN 'N' ELSE 'X' END||n;
-     EXECUTE format('insert into public.%I(id,mst,hdr_id,ngay_ct,tk_no,tk_co,tk_no_ma_kho,tk_co_ma_kho,ma_vattu,ten_vattu,dvt,soluong,soluong_theochungtu,don_gia,thanh_tien,dong_hachtoan)
-       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)',
-       CASE WHEN is_in THEN 'tblchungtu_dtl_nhapvattu' ELSE 'tblchungtu_dtl_xuatvattu' END)
-       USING line_id,v.mst,header,v.day,l->>'tkNhap',l->>'tkXuat',CASE WHEN is_in THEN wh END,CASE WHEN NOT is_in THEN wh END,
-       item,l->>'tenVatTu',l->>'dvt',qty,nullif(l->>'soLuongTheoChungTu','')::numeric,price,amount,nullif(l->>'dongHachToan','')::int;
-     INSERT INTO public.tblgiaodich_vattu(id,mst,hdr_id,ngay_ct,tk_no,tk_co,tk_no_ma_kho,tk_co_ma_kho,ma_vattu,ten_vattu,dvt,soluong,don_gia,thanh_tien)
-     VALUES(line_id,v.mst,header,v.day,l->>'tkNhap',l->>'tkXuat',CASE WHEN is_in THEN wh END,CASE WHEN NOT is_in THEN wh END,
-       item,l->>'tenVatTu',l->>'dvt',qty,price,amount);
-   END LOOP;
- END LOOP;
+    v_has_year_items := EXISTS (SELECT FROM public.tbldmvattu_hanghoa x
+        WHERE x.mst=v.mst AND x.trang_thai=1 AND (x.nam IS NULL OR x.nam=extract(year from v.day)::int));
+    FOREACH tab IN ARRAY ARRAY['stockIn','stockOut'] LOOP
+        is_in := tab='stockIn';
+        n := 0;
+        FOR l IN SELECT jsonb_array_elements(CASE WHEN jsonb_typeof(v.payload->tab)='array' THEN v.payload->tab ELSE '[]'::jsonb END) LOOP
+            n := n+1;
+            item := nullif(btrim(l->>'maVatTu'),'');
+            wh := nullif(btrim(CASE WHEN is_in THEN l->>'maKhoNhap' ELSE l->>'maKhoXuat' END),'');
+            v_tk := nullif(btrim(CASE WHEN is_in THEN l->>'tkNhap' ELSE l->>'tkXuat' END),'');
+            v_grp := nullif(btrim(l->>'maNhom'),'');
+            WITH matched AS (
+                SELECT i.ma_nhom,i.sohieutk FROM public.tbldmvattu_hanghoa i
+                WHERE i.mst=v.mst AND i.ma_kho=wh AND i.ma_vattu=item AND i.trang_thai=1
+                  AND (v_tk IS NULL OR i.sohieutk = v_tk)
+                  AND (NOT v_has_year_items OR i.nam IS NULL OR i.nam=extract(year from v.day)::int)
+                  AND (v_grp IS NULL OR i.ma_nhom=v_grp)
+            )
+            SELECT count(distinct matched.ma_nhom),min(matched.ma_nhom),bool_or(EXISTS (
+                SELECT FROM public.tbldmkhohang w WHERE w.mst=v.mst AND w.sohieutk = matched.sohieutk
+                  AND w.ma_kho=wh AND coalesce(w.trang_thai,1)=0))
+            INTO v_groups,v_resolved_grp,v_locked FROM matched;
+            IF v_groups>1 THEN
+                RAISE EXCEPTION 'Dòng % · Chọn Nhóm vật tư cho mã %.',n,item USING ERRCODE='V0400';
+            ELSIF v_groups=0 OR v_locked THEN
+                RAISE EXCEPTION 'Dòng % · Kiểm tra kho, nhóm và mã vật tư.',n USING ERRCODE='V0400';
+            END IF;
+            BEGIN
+                v_raw := nullif(btrim(l->>'dongHachToan'),'');
+                v_link := v_raw::integer;
+                IF v_raw !~ '^[0-9]+$' OR v_link NOT BETWEEN 1 AND jsonb_array_length(v.payload->'entries') THEN
+                    RAISE EXCEPTION 'Dòng % · Dòng hạch toán không hợp lệ.',n USING ERRCODE='V0400';
+                END IF;
+                FOREACH v_field IN ARRAY ARRAY['soLuong','soLuongTheoChungTu','donGiaVon','donGiaBan','thanhTien','thanhTienBan'] LOOP
+                    v_raw := nullif(btrim(l->>v_field),'');
+                    IF (v_field='soLuong' AND (v_raw IS NULL OR v_raw::numeric<=0))
+                       OR v_raw::numeric<0 OR v_raw::numeric>='Infinity'::numeric THEN
+                        RAISE EXCEPTION 'Dòng % · % không hợp lệ.',n,v_field USING ERRCODE='V0400';
+                    END IF;
+                END LOOP;
+                qty := btrim(l->>'soLuong')::numeric;
+                IF is_in AND nullif(btrim(l->>'thanhTien'),'') IS NULL AND nullif(btrim(l->>'donGiaBan'),'') IS NULL THEN
+                    RAISE EXCEPTION 'Dòng % · Thiếu giá trị nhập kho.',n USING ERRCODE='V0400';
+                END IF;
+            EXCEPTION WHEN data_exception THEN
+                RAISE EXCEPTION 'Dòng % · Kiểm tra số lượng, đơn giá, thành tiền và dòng hạch toán.',n USING ERRCODE='V0400';
+            END;
+            line_id := header||CASE WHEN is_in THEN 'N' ELSE 'X' END||n;
+            price := nullif(btrim(l->>'donGiaBan'),'')::numeric;
+            amount := nullif(btrim(l->>'thanhTien'),'')::numeric;
+            IF is_in THEN
+                amount := round(coalesce(amount,round(qty*price,places))*rate);
+                price := price*rate;
+                INSERT INTO public.tblchungtu_dtl_nhapvattu(id,mst,hdr_id,ngay_ct,tk_no,tk_co,tk_no_ma_kho,tk_no_ma_nhom,
+                    ma_vattu,ten_vattu,dvt,soluong,soluong_theochungtu,don_gia,thanh_tien,dong_hachtoan)
+                VALUES(line_id,v.mst,header,v.day,l->>'tkNhap',l->>'tkXuat',wh,v_resolved_grp,
+                    item,l->>'tenVatTu',l->>'dvt',qty,nullif(btrim(l->>'soLuongTheoChungTu'),'')::numeric,price,amount,v_link);
+            ELSE
+                BEGIN
+                    is_v3_stock_out := coalesce(nullif(v.payload->>'schemaVersion','')::int,0)>=3
+                        OR l ? 'donGiaVon' OR l ? 'thanhTienBan';
+                EXCEPTION WHEN data_exception THEN
+                    RAISE EXCEPTION 'Phiên bản chứng từ không hợp lệ.' USING ERRCODE='V0400';
+                END;
+                IF is_v3_stock_out THEN
+                    cogs_price := nullif(btrim(l->>'donGiaVon'),'')::numeric;
+                    cogs_amount := coalesce(amount,round(qty*cogs_price,places),0);
+                    sales_price := price;
+                    sales_amount := coalesce(nullif(btrim(l->>'thanhTienBan'),'')::numeric,round(qty*sales_price,places));
+                ELSE
+                    -- Legacy donGiaBan is cost, never a sale.
+                    cogs_price := price;
+                    cogs_amount := coalesce(amount,round(qty*price,places));
+                    IF cogs_amount IS NULL THEN
+                        RAISE EXCEPTION 'Dòng % · Thiếu giá trị xuất kho.',n USING ERRCODE='V0400';
+                    END IF;
+                    sales_price := NULL;
+                    sales_amount := NULL;
+                END IF;
+                cogs_amount := round(cogs_amount*rate);
+                cogs_price := cogs_price*rate;
+                sales_amount := round(sales_amount*rate);
+                sales_price := sales_price*rate;
+                INSERT INTO public.tblchungtu_dtl_xuatvattu(id,mst,hdr_id,ngay_ct,tk_no,tk_co,tk_co_ma_kho,tk_co_ma_nhom,
+                    ma_vattu,ten_vattu,dvt,soluong,soluong_theochungtu,don_gia,thanh_tien,don_gia_ban,thanh_tien_ban,dong_hachtoan)
+                VALUES(line_id,v.mst,header,v.day,l->>'tkNhap',l->>'tkXuat',wh,v_resolved_grp,
+                    item,l->>'tenVatTu',l->>'dvt',qty,nullif(btrim(l->>'soLuongTheoChungTu'),'')::numeric,
+                    cogs_price,cogs_amount,sales_price,sales_amount,v_link);
+                price := cogs_price;
+                amount := cogs_amount;
+            END IF;
+            INSERT INTO public.tblgiaodich_vattu(id,mst,hdr_id,ngay_ct,tk_no,tk_co,tk_no_ma_kho,tk_co_ma_kho,
+                tk_no_ma_nhom,tk_co_ma_nhom,ma_vattu,ten_vattu,dvt,soluong,don_gia,thanh_tien)
+            VALUES(line_id,v.mst,header,v.day,l->>'tkNhap',l->>'tkXuat',CASE WHEN is_in THEN wh END,CASE WHEN NOT is_in THEN wh END,
+                CASE WHEN is_in THEN v_resolved_grp END,CASE WHEN NOT is_in THEN v_resolved_grp END,item,l->>'tenVatTu',l->>'dvt',qty,price,amount);
+        END LOOP;
+    END LOOP;
  FOREACH tab IN ARRAY ARRAY['invoiceIn','invoiceOut'] LOOP
    n:=0;
    FOR l IN SELECT jsonb_array_elements(v.payload->tab) LOOP

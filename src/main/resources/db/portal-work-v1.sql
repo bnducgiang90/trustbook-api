@@ -14,8 +14,8 @@ end $$;
 create or replace procedure portal_v2.work_save_v1(in p_params text, inout p_result refcursor)
 language plpgsql as $$
 declare p jsonb := p_params::jsonb;
+    v_id text; v_title text; v_date text; v_payload text; v_version integer;
 begin
-    open p_result for
     with input(mst,owner_id,category,item_id,title,work_date,details,version) as (
         values (p->>'mst',p->>'owner',p->>'category',(p->>'id')::uuid,p->>'title',
                 (p->>'date')::date,p->'details',(p->>'version')::integer)
@@ -29,8 +29,20 @@ begin
         where (w.mst,w.owner_id,w.category,w.item_id,w.version)=(i.mst,i.owner_id,i.category,i.item_id,i.version)
         returning w.*
     )
-    select item_id::text as id, title, work_date::text as date, details::text as payload, version
+    select item_id::text, title, work_date::text, details::text, version
+    into v_id, v_title, v_date, v_payload, v_version
     from (select * from inserted union all select * from updated) saved;
+    if found then
+        if p->>'category'='vouchers' and length(coalesce(btrim(p#>>'{details,header,soTaiKhoan}'),''))<=50
+            and length(coalesce(btrim(p#>>'{details,header,nganHang}'),''))<=150 then
+            perform portal_v2.upsert_partner_bank_account(p->>'mst',p#>>'{details,header,maSoThue}',
+                p#>>'{details,header,soTaiKhoan}',p#>>'{details,header,nganHang}',false);
+        end if;
+        open p_result for select v_id as id,v_title as title,v_date as date,v_payload as payload,v_version as version;
+    else
+        open p_result for select null::text as id,null::text as title,null::text as date,
+            null::text as payload,null::integer as version where false;
+    end if;
 end $$;
 
 create or replace procedure portal_v2.work_remove_v1(in p_params text, inout p_result refcursor)

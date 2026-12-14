@@ -82,6 +82,7 @@ Chỉ ghi **Hoàn thành** khi đạt tiêu chí tương ứng ở mục 1, 7 ho
 
 | Ngày | Người thực hiện | Phạm vi và kết quả |
 |---|---|---|
+| 14/12/2026 | Codex BE | FEAT-VOUCHER-DATA-01/TASK-B3-BE · `feat/FEAT-VOUCHER-DATA-01-be` · spec `0ad304ff`. Đã triển khai đồng bộ đối tác, kiểm tra chi tiết và kho, tách giá bán và giá vốn. JDK 17 package đạt, ArchitectureCheck base/all 0 lỗi, Python 3/3, 202 routes/jobs, 25/25 test không DB. DB UNVERIFIED · chờ kiểm thử trên DB cô lập, review và nghiệm thu. |
 | 14/12/2026 | Codex | FEAT-VOUCHER-NUM-01/TASK-B2-BE · `feat/FEAT-VOUCHER-NUM-01-be` · spec `4262f0b`. Cấp số khi hoàn tất duyệt, STT khi ghi sổ và thanh toán. JDK 17 package đạt, ArchitectureCheck --base/--all 0 vi phạm, Python 3/3, 202 route/job, 17/17 test không dùng DB (198 route, bỏ qua 0). DB UNVERIFIED vì thiếu TB_TEST_JDBC_URL. Cần chạy VoucherNumberingDatabaseTests trên DB cô lập, đối chiếu FE và UAT trước Gate 2. |
 | 13/12/2026 | Codex | FEAT-PORTAL-L03-L04/TASK-B1-BE · `feat/FEAT-PORTAL-L03-L04-be` · spec `c9fc4fc4`. Tìm đối tác theo MST hoặc tên, trạng thái sổ và mã 403. JDK 17 package đạt, ArchitectureCheck --base/--all 0 vi phạm, Python 3/3, test không dùng DB 14/14 (198 route, bỏ qua 0). DB UNVERIFIED do thiếu TB_TEST_JDBC_URL. Cần chạy migration hai lần, PartnerSearchDatabaseTests và PortalAccessTests trên DB cô lập, sau đó đối chiếu FE/UAT. |
 | 11/12/2026 | Codex | Ghi nhận L01–L04 và góp ý của khách, lập đặc tả nghiệp vụ và kế hoạch nghiệm thu. |
@@ -306,7 +307,7 @@ Sau khi BE-04 đạt, tiếp tục các mã bên dưới. Viết test cho hành 
 |---|---|---|
 | BE-NV1 | Hoàn thành sau UAT và triển khai Aiven/Render (BE `5940578`, FE `93b0489`, PORTAL_REV `22cc2d91`) | Truy nguyên L01–L04 đến API. Sửa phần lỗi thuộc BE bằng test riêng. Với lỗi thuần giao diện, cung cấp request/response tối thiểu và bước tái hiện cho FE. |
 | BE-NV2 | Hoàn thành | [B2](features/FEAT-VOUCHER-NUM-01/PLAN.md) · BE PR #5 4599515, FE PR #3 264e581, Render PORTAL_REV PR #6 46236f57 đã merge. Local và Aiven UAT đạt (14/12/2026). Bộ đếm và ràng buộc mục 2 cho hai đường duyệt/ghi sổ. Kiểm kê và bảo toàn số lịch sử, thử cạnh tranh và thử lại. |
-| BE-NV3 | Đang làm | Codex BE · 14/12/2026 · [B3](features/FEAT-VOUCHER-DATA-01/PLAN.md) · Hợp đồng nháp, đối tác, thanh toán, chi tiết tài khoản, kho/nhóm, giá bán và kiểm tra khi chuyển trạng thái theo mục 3–4. Đọc lại được nháp cũ. |
+| BE-NV3 | Đang làm · chờ kiểm thử DB và review | Codex BE · 14/12/2026 · [B3](features/FEAT-VOUCHER-DATA-01/PLAN.md) · Hợp đồng nháp, đối tác, thanh toán, chi tiết tài khoản, kho/nhóm, giá bán và kiểm tra khi chuyển trạng thái theo mục 3–4. Đọc lại được nháp cũ. |
 | BE-NV4 | Chờ nguồn dòng BE-NV3 | Liên kết N:N, kiểm soát phần còn lại, thuế theo nhóm, cập nhật 1331/33311, chạy các phép thử mục 5 và đối chiếu sổ. |
 | BE-NV5 | Chờ hai đầu vào mục 7 cho phần điều kiện và hạn | Thực hiện phần đã chốt ở mục 6 về trạng thái độc lập, phân quyền, audit, kỳ khóa và điều chỉnh. Ghi rõ phần chờ kế toán trưởng. Không tự đặt căn cứ, ngày hạn hoặc ngưỡng cảnh báo. |
 

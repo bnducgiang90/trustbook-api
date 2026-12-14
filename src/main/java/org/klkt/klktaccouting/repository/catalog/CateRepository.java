@@ -43,6 +43,10 @@ public class CateRepository {
         return database.executeProcedureToJson("public.sp_tbldmtaikhoan_chitiet_get_balance",Map.of("p_params",params.toString()));
     }
 
+    public JsonNode syncPartnerProfile(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.partner_profile_sync_v1", Map.of("p_params", params.toString()));
+    }
+
     public JsonNode upsert(JsonNode params) throws SQLException {
         var output = database.executeProcedureWithOutputParams("public.sp_cate_upsert",Map.of("p_params",params.toString()));
         return mapper.valueToTree(output.get("p_output"));
