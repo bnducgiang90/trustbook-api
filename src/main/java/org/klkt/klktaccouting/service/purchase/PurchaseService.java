@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
-@Transactional(rollbackFor = SQLException.class)
+@Transactional(rollbackFor = Exception.class)
 public class PurchaseService {
     private final PurchaseRepository repository;
     private final ObjectMapper mapper;

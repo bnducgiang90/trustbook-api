@@ -63,7 +63,7 @@
 ## 4. Theo dõi Tiến độ Thực thi (Cập nhật trực tiếp trong PR để Git là SSOT)
 
 - [x] `TASK-B2-00`: Design Review Antigravity (`approved`) & Human Gate 1 phê duyệt
-- [ ] `TASK-B2-BE`: `spec_commit` + đóng B1 trong SSOT docs + implement `BE-NV2` + mở PR `trustbook-api`
+- [x] `TASK-B2-BE`: `spec_commit` + đóng B1 trong SSOT docs + implement `BE-NV2` + mở PR `trustbook-api`
 - [ ] `TASK-B2-FE`: `spec_commit` + chốt `FEAT-PORTAL-L03-L04` `COMPLETED` + implement `FE-NV2` + mở PR `trustbook-fe`
 - [ ] `TASK-B2-REV`: Antigravity Independent Code Review (`approved` trên cả 2 PR)
 - [ ] `Gate 2`: Human UAT (Đợt 2) & Merge PR BE + FE

@@ -9,10 +9,13 @@ declare
     actor text := args->>'uid';
     
 begin
-    open p_result for select v.id,v.day,v.kind,v.title,v.state,v.version,v.header_id,v.payload::text as body,v.history::text as history,
+    open p_result for select v.id,v.day,v.kind,v.title,v.state,v.version,v.header_id,
+                   coalesce(v.voucher_number,h.kyhieu_ct) as voucher_number,coalesce(v.stt_gs,h.stt_gs) as stt_gs,
+                   v.payload::text as body,v.history::text as history,
                    v.signing_required,v.signed_by,v.approved_by,exists(select from portal_v2.voucher_signer s where s.mst=v.mst and s.uid=m.uid)
                    and v.approved_by<>m.uid and v.author<>m.uid as may_sign,v.author=m.uid as mine, m.reviewer and v.author<>m.uid as may_review
             from portal_v2.voucher_review v join purchase.member m using(mst)
+            left join public.tblchungtu_hdr h on h.mst=v.mst and h.id=v.header_id
             where m.mst=v_mst and m.uid=actor and (m.reviewer or v.author=m.uid) and extract(year from v.day)=(args->>'year')::int
             order by v.day desc,v.id;
 end $$;
@@ -103,9 +106,14 @@ declare
     op text := args->>'action';
     next_state text;
     hdr text;
+    v_num text;
+    v_stt integer;
 begin
     select * into v from portal_v2.voucher_review where mst=v_mst and id=vid for update;
     if not found then raise sqlstate 'V0404' using message='Yêu cầu không hợp lệ.'; end if;
+    hdr := v.header_id;
+    v_num := v.voucher_number;
+    v_stt := v.stt_gs;
     v_day := v.day;
     if extract(year from v_day)::text is distinct from args->>'year' then
         raise sqlstate 'V0400' using message='Chọn đúng năm làm việc.';
@@ -120,8 +128,17 @@ begin
         raise sqlstate 'V0400' using message='Kỳ đã khóa sổ. Nhờ quản trị đơn vị mở khóa kỳ.';
     end if;
     if rights.reviewer is not true or actor=v.author then raise sqlstate 'V0403' using message='Yêu cầu không hợp lệ.'; end if;
-    hdr := v.header_id;
-    if op='post' and v.state='posted' then open p_result for select v.state,hdr as header_id; return; end if;
+    if op='post' and v.state='posted' then
+        open p_result for select v.state,v.version,hdr as header_id,
+            coalesce(v.voucher_number,h.kyhieu_ct) as voucher_number,coalesce(v.stt_gs,h.stt_gs) as stt_gs
+            from (values (hdr)) as ref(id) left join public.tblchungtu_hdr h on h.mst=v_mst and h.id=ref.id;
+        return;
+    end if;
+    if v.state='approved' and (args->>'version')::int=v.version-1 and v.history->-1->>'action'=op
+        and ((op='approve' and v.approved_by=actor) or (op='sign' and v.signing_required and v.signed_by=actor)) then
+        open p_result for select v.state,v.version,hdr as header_id,v_num as voucher_number,v_stt as stt_gs;
+        return;
+    end if;
     if (args->>'version')::int is distinct from v.version then
         raise sqlstate 'V0409' using message='Chứng từ đã thay đổi. Tải lại trước khi tiếp tục.';
     end if;
@@ -136,6 +153,7 @@ begin
         if v.signing_required and v.signed_by is null then raise sqlstate 'V0400' using message='Chứng từ cần chữ ký cấp hai.'; end if;
         begin
             hdr := portal_v2.post_voucher(v,actor);
+            select kyhieu_ct,stt_gs into strict v_num,v_stt from public.tblchungtu_hdr where mst=v_mst and id=hdr;
         exception
             when unique_violation then raise sqlstate 'V0409' using message='Hóa đơn hoặc mã chứng từ đã có trong sổ.';
             when no_data_found or too_many_rows then raise sqlstate 'V0400' using message='Kiểm tra mã, tài khoản, kho và nhóm trên thẻ tài sản.';
@@ -144,12 +162,17 @@ begin
         next_state := 'posted';
     else raise sqlstate 'V0400' using message='Kiểm tra trạng thái, thao tác và lý do trả lại.';
     end if;
+    if op='sign' or (op='approve' and not v.signing_required) then
+        v_num := coalesce(nullif(btrim(v.voucher_number),''),portal_v2.next_voucher_number(
+            v_mst,extract(year from v_day)::int,portal_v2.voucher_kind_code(v.kind),'voucher_review',v.id::text));
+    end if;
     update portal_v2.voucher_review set state=next_state,version=version+1,header_id=hdr,
+        voucher_number=coalesce(v_num,voucher_number),stt_gs=coalesce(v_stt,stt_gs),
         approved_by=case when op='approve' then actor else approved_by end,
         signed_by=case when op='sign' then actor else signed_by end,
         history=history||jsonb_build_object('action',op,'actor',actor,'reason',args->>'reason','at',now())
     where mst=v_mst and id=vid;
-    open p_result for select next_state as state,v.version+1 as version;
+    open p_result for select next_state as state,v.version+1 as version,hdr as header_id,v_num as voucher_number,v_stt as stt_gs;
 end $$;
 
 create or replace procedure portal_v2.review_submit_v1(in p_params text, inout p_result refcursor)
@@ -229,7 +252,7 @@ begin
     elsif (v.payload,v.day,v.kind,v.title) is distinct from (doc,v_day,args->>'kind',args->>'title') then
         raise sqlstate 'V0409' using message='Chứng từ đã thay đổi. Tải lại trước khi tiếp tục.';
     end if;
-    open p_result for select id,state,version,header_id from portal_v2.voucher_review where mst=v_mst and id=vid;
+    open p_result for select id,state,version,header_id,voucher_number,stt_gs from portal_v2.voucher_review where mst=v_mst and id=vid;
 end $$;
 
 revoke execute on procedure portal_v2.review_queue_v1(text,refcursor),

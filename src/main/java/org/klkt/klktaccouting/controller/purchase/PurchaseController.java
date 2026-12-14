@@ -69,12 +69,13 @@ public class PurchaseController {
         int status=switch(state) {
             case "42501" -> 403;
             case "P0002" -> 404;
-            case "23505","P0001" -> 409;
+            case "22023" -> 400;
+            case "23505","P0001","TBLCK" -> 409;
             default -> 500;
         };
         String message=switch(state) {
             case "23505" -> "Số hóa đơn đã tồn tại cho nhà cung cấp, ký hiệu và năm hóa đơn này.";
-            case "P0001","42501" -> PostgresErrors.message(ex, "Không thể thực hiện thao tác.");
+            case "P0001","42501","TBLCK","22023" -> PostgresErrors.message(ex, "Không thể thực hiện thao tác.");
             case "P0002" -> "Chứng từ hoặc dữ liệu danh mục không còn tồn tại.";
             default -> "Không đọc hoặc ghi được dữ liệu mua hàng.";
         };

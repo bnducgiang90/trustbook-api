@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.SQLException;
 
 @Service
-@Transactional(rollbackFor = SQLException.class)
+@Transactional(rollbackFor = Exception.class)
 public class CoreService {
     private final CoreRepository repository;
     private final VoucherService vouchers;
