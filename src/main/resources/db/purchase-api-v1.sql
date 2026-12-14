@@ -26,8 +26,10 @@ begin
     open p_result for
     select workspace_data || jsonb_build_object('payments',coalesce((
         select jsonb_agg(jsonb_build_object('id',pay.id,'receipt',pay.receipt,'amount',pay.amount,
-                    'day',pay.day::text,'header_id',pay.header_id) order by pay.created_at)
+                    'day',pay.day::text,'header_id',pay.header_id,
+                    'voucher_number',h.kyhieu_ct,'stt_gs',h.stt_gs) order by pay.created_at)
         from purchase.payment pay join purchase.receipt r on r.id=pay.receipt
+        left join public.tblchungtu_hdr h on h.mst=r.mst and h.id=pay.header_id
         join purchase.member m on m.mst=r.mst
         where m.uid=v_actor and r.mst=unit_id and r.month=first_day
     ),'[]'::jsonb)) as data;

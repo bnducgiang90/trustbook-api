@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | **Chương trình** | TrustBook Cloud v2 — Chứng từ, Hóa đơn & Lỗi Portal (Phần B) |
-| **Mốc nền hiện tại** | FE `klkt-accouting-web-v2`: `598821dcdbe2fd2495eb8247c3d747dfad557032` (đã merge PR [#1 `trustbook-fe`](https://github.com/bnducgiang90/trustbook-fe/pull/1) `FEAT-VOUCHER-UX-01` Phần A) · BE `klktaccouting-v2`: `9a43b640b51d0efcedb2801895671253f0daab30` (đã merge PR [#1 `trustbook-api`](https://github.com/bnducgiang90/trustbook-api/pull/1) đóng mốc `BE-04`) |
-| **Trạng thái** | `ACTIVE` — `BE-04` đã đóng (`9a43b640`), đang thiết kế đợt **`B1 (FEAT-PORTAL-L03-L04)`** |
+| **Mốc nền hiện tại** | FE `klkt-accouting-web-v2`: `264e581df8e75950612bf80fa8cac3cdab07f1e4` (đã merge PR #1 Phần A, PR #2 B1, PR #3 B2) · BE `klktaccouting-v2`: `46236f576405376a307f37b7cec8cc18e9fd632c` (đã merge PR #1 `BE-04`, PR #2 B1, PR #4 `PORTAL_REV` B1, PR #5 B2, PR #6 `PORTAL_REV` B2; đã áp migration B1 & B2 lên local & Aiven) |
+| **Trạng thái** | `ACTIVE` — `BE-04`, `B1 (FEAT-PORTAL-L03-L04)` và `B2 (FEAT-VOUCHER-NUM-01)` đã đóng & nghiệm thu UAT; đang triển khai đợt **`B3 (FEAT-VOUCHER-DATA-01)`** (Human Gate 1 đã duyệt 14/12/2026 15:09 +07:00) |
 | **Ngày lập** | 2026-12-13 |
 | **Quy chuẩn áp dụng** | `AGENTS.md` (12 nguyên tắc SSOT), `klktaccouting-v2/AGENTS.md` (`Controller → Service → Repository → IDatabaseExecutor → procedure`, `JsonNode`, `ArchitectureCheck.java`), 2 Human Gates, Concurrency Cap ≤ 2, Reviewer Chat worker (`--mode chat --output artifact`) |
 

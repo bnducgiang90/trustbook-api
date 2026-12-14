@@ -4,6 +4,7 @@ public enum PortalView {
     DASHBOARD,
     UNITS,
     PARTNERS,
+    PARTNER_BANKS,
     ASSETS,
     WAREHOUSES,
     ITEMS,

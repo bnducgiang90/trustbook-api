@@ -18,6 +18,12 @@ REVOKE DELETE ON commerce.receipt, commerce.payment_entry, commerce.payment_clai
 -- Product v4: lock logs and voucher history are evidence; a trial row is how one MST and one email get one trial.
 REVOKE UPDATE, DELETE ON portal_v2.period_log, portal_v2.opening_log, portal_v2.voucher_history FROM :"app_role";
 REVOKE DELETE ON commerce.trial FROM :"app_role";
+REVOKE UPDATE, DELETE ON portal_v2.voucher_number_registry FROM :"app_role";
+REVOKE DELETE ON portal_v2.voucher_counter FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.voucher_kind_code(text), portal_v2.next_voucher_number(text,integer,text,text,text), portal_v2.next_book_stt(text,integer) TO :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.account_detail_source(text, text),
+    portal_v2.upsert_partner_bank_account(text, text, text, text, boolean) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.partner_profile_sync_v1(text, refcursor) TO :"app_role";
 
 -- Legacy accounting schema: read everything, write only what the portal and posting procedures need.
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"app_role";

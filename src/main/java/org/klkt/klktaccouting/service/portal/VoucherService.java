@@ -15,7 +15,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
-@Transactional(rollbackFor = SQLException.class)
+@Transactional(rollbackFor = Exception.class)
 public class VoucherService {
     private final ObjectMapper json;
     private final VoucherRepository vouchers;
@@ -38,6 +38,62 @@ public class VoucherService {
             return LocalDate.parse(value);
         } catch(DateTimeException e){throw bad("Kiểm tra ngày chứng từ.");}
     }
+
+    private void validateHeader(JsonNode header, String kind) {
+        String method = header.path("hinhThucTT").asText("").trim();
+        if (("phieuthutienmat".equals(kind) || "phieuchitienmat".equals(kind))
+                && !method.isEmpty() && !"TM".equalsIgnoreCase(method) && !"Tiền mặt".equalsIgnoreCase(method)) {
+            throw bad("Phiếu thu/chi tiền mặt bắt buộc hình thức thanh toán là Tiền mặt (TM).");
+        }
+        String email = header.path("email").asText("").trim();
+        if (header.path("email").isContainerNode() || email.length()>254
+                || (!email.isEmpty() && !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))) {
+            throw bad("Email đối tác không hợp lệ.");
+        }
+        if (header.path("soTaiKhoan").asText("").trim().length()>50 || header.path("nganHang").asText("").trim().length()>150) {
+            throw bad("Số tài khoản tối đa 50 ký tự, tên ngân hàng tối đa 150 ký tự.");
+        }
+    }
+
+    private boolean stockNumber(JsonNode row, String key, int scale, int n) {
+        var field = row.path(key);
+        String raw = field.asText("").trim();
+        boolean quantity = "soLuong".equals(key);
+        if (!quantity && !field.isContainerNode() && raw.isEmpty()) return false;
+        try {
+            var number = new BigDecimal(raw);
+            if (number.signum() >= (quantity ? 1 : 0) && number.stripTrailingZeros().scale() <= scale
+                    && number.precision() <= 18) return true;
+        } catch (NumberFormatException invalid) {
+            // Report the same field and row for malformed and out-of-range values.
+        }
+        throw bad("Dòng " + n + " · " + key + " không hợp lệ.");
+    }
+
+    private void validateStock(JsonNode rows, boolean incoming, int places, int entries) {
+        if (!rows.isArray()) return;
+        int n = 0;
+        for (var row : rows) {
+            n++;
+            stockNumber(row,"soLuong",8,n);
+            stockNumber(row,"donGiaVon",8,n);
+            boolean price = stockNumber(row,"donGiaBan",8,n);
+            boolean amount = stockNumber(row,"thanhTien",places,n);
+            stockNumber(row,"thanhTienBan",places,n);
+            if (incoming && !price && !amount) throw bad("Dòng " + n + " · Thiếu giá trị nhập kho.");
+            var link = row.path("dongHachToan");
+            String raw = link.asText("").trim();
+            if (raw.isEmpty() && !link.isContainerNode()) continue;
+            try {
+                int index = Integer.parseInt(raw);
+                if (raw.matches("[0-9]+") && index >= 1 && index <= entries) continue;
+            } catch (NumberFormatException invalid) {
+                // Includes integer overflow.
+            }
+            throw bad("Dòng " + n + " · Dòng hạch toán không hợp lệ.");
+        }
+    }
+
     private void validate(JsonNode s){
         String title = s.path("title").asText(null);
         String kind = s.path("kind").asText("");
@@ -60,6 +116,9 @@ public class VoucherService {
         int places=foreign?2:0;
         JsonNode lines=payload.path("entries");
         if(!lines.isArray() || lines.isEmpty() || lines.size()>1000)throw bad("Cần ít nhất một dòng hạch toán.");
+        validateHeader(payload.path("header"),kind);
+        validateStock(payload.path("stockIn"),true,places,lines.size());
+        validateStock(payload.path("stockOut"),false,places,lines.size());
         boolean cashDebit=false,cashCredit=false,bank=false;
         for(var line:lines){
             String debit=line.path("debit").asText(),credit=line.path("credit").asText();

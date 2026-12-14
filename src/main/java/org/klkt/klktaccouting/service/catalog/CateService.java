@@ -9,6 +9,9 @@ import org.klkt.klktaccouting.service.portal.CatalogGuard;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.NoTransactionException;
+
 import java.sql.SQLException;
 
 @Service
@@ -75,6 +78,70 @@ public class CateService {
         return result;
     }
 
+    private ObjectNode badRequest(String message) {
+        return mapper.createObjectNode().put("errorCode","400").put("errorMessage",message).put("message",message);
+    }
+
+    private String extractId(JsonNode output, JsonNode input) {
+        if (output != null && output.isTextual()) {
+            try {
+                output = mapper.readTree(output.asText());
+            } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+                output = null;
+            }
+        }
+        String id = output == null ? "" : output.path("id").asText("").trim();
+        return id.isBlank() ? input.path("id").asText("").trim() : id;
+    }
+
+    private JsonNode upsertPartner(JsonNode user, ObjectNode params) throws SQLException {
+        boolean hasEmail = params.has("email");
+        String email = params.path("email").asText("").trim();
+        if (params.path("email").isContainerNode() || email.length() > 254
+                || (!email.isEmpty() && !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))) {
+            return badRequest("Email đối tác không hợp lệ.");
+        }
+        String account = params.path("tai_khoan").asText("");
+        String bank = params.path("ngan_hang").asText("");
+        if (account.length() > 30 || bank.length() > 100) {
+            return badRequest("Số tài khoản tối đa 30 ký tự, tên ngân hàng tối đa 100 ký tự.");
+        }
+        boolean syncBanks = params.hasNonNull("bank_accounts");
+        var banks = params.path("bank_accounts");
+        var sync = mapper.createObjectNode().put("has_email",hasEmail).put("email",email)
+                .put("sync_banks",syncBanks).put("tai_khoan",account).put("ngan_hang",bank)
+                .put("mst_kh_ncc",params.path("mst_kh_ncc").asText("").trim());
+        sync.set("table_code",params.get("table_code"));
+        sync.set("mst",user.get("tax_code"));
+        if (syncBanks) {
+            if (!banks.isArray() || banks.size() > 50) return badRequest("Danh sách tối đa 50 tài khoản ngân hàng.");
+            var normalized = sync.putArray("bank_accounts");
+            for (var entry : banks) {
+                String code = entry.path("code").asText(entry.path("account_number").asText("")).trim();
+                String name = entry.path("name").asText(entry.path("bank_name").asText("")).trim();
+                if (!entry.isObject() || code.isBlank() || code.length() > 50 || name.length() > 150
+                        || entry.path("name").isContainerNode() || entry.path("bank_name").isContainerNode()) {
+                    return badRequest("Kiểm tra số tài khoản (1–50 ký tự) và tên ngân hàng (tối đa 150 ký tự).");
+                }
+                normalized.addObject().put("code",code).put("name",name).put("is_default",entry.path("is_default").asBoolean());
+            }
+        }
+        params.remove("mst");
+        String id = extractId(repository.upsert(params),params);
+        if (hasEmail && id.isBlank()) {
+            try {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            } catch (NoTransactionException ignored) {
+                // Direct service unit tests run without the transactional proxy.
+            }
+            return badRequest("Không xác định được mã đối tác để lưu email.");
+        }
+        if (!id.isBlank() || syncBanks || (!sync.path("mst_kh_ncc").asText().isBlank() && !account.isBlank())) {
+            repository.syncPartnerProfile(sync.put("id",id));
+        }
+        return mapper.createObjectNode().put("errorCode","000").put("errorMessage","").putNull("data");
+    }
+
     public JsonNode write(JsonNode user,JsonNode input,JsonNode operation) throws SQLException {
         var params = scoped(user,input);
         String table = input.path("table_code").asText("");
@@ -92,6 +159,9 @@ public class CateService {
             scope.set("id",input.get("id"));
             if (guard.assetCodeTaken(scope).asBoolean()) return mapper.createObjectNode().put("errorCode","409")
                     .put("errorMessage","Mã tài sản đã có trong sổ của đơn vị. Chọn mã khác.");
+        }
+        if ("upsert".equals(action) && ("tbldmkhachhang".equals(table) || "tbldmnhacungcap".equals(table))) {
+            return upsertPartner(user,params);
         }
         switch (action) {
             case "upsert" -> repository.upsert(params);
