@@ -21,10 +21,10 @@ public class VoucherErrors {
     @ExceptionHandler(SQLException.class)
     public ResponseEntity<JsonNode> database(SQLException error) throws SQLException {
         int status = switch (java.util.Objects.toString(error.getSQLState(),"")) {
-            case "V0400" -> 400;
+            case "V0400","22023" -> 400;
             case "V0403" -> 403;
             case "V0404" -> 404;
-            case "V0409" -> 409;
+            case "V0409","TBLCK" -> 409;
             default -> throw error;
         };
         return ResponseEntity.status(status).body(JsonNodeFactory.instance.objectNode()

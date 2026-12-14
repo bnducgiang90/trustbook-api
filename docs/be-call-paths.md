@@ -574,10 +574,10 @@ Chỉ liệt kê quan hệ có schema trong câu lệnh tĩnh. Function lồng, 
 | portal_v2.periods_v1 | portal-actions-v1.sql | purchase.period |
 | portal_v2.read_view_v1 | portal-read-v1.sql | portal_v2.invoice_inbox<br>public.k_orgs, tblchungtu_dtl_giamtaisan, tblchungtu_dtl_hachtoan, tblchungtu_dtl_hoadon, tblchungtu_dtl_hoadon_banra, tblchungtu_dtl_khaohao, tblchungtu_dtl_nhapvattu, tblchungtu_dtl_tangtaisan, tblchungtu_dtl_xuatvattu, tblchungtu_hdr, tbldm_taikhoan_nganhang_donvi_sudung, tbldmchiphi_tratruoc, tbldmhinhthuctt, tbldmkhachhang, tbldmkhohang, tbldmngoaite, tbldmnguoi_giaodich, tbldmnhacungcap, tbldmtaikhoan, tbldmtaisan, tbldmvattu_hanghoa, tblgiaodich_ngoaite, tblgiaodich_taikhoan, tblgiaodich_vattu, tblthongtindoanhnghiep |
 | portal_v2.review_assign_v1 | portal-review-v1.sql | commerce.unit, workspace<br>portal_v2.unit_access, voucher_signer<br>public.k_orgs, k_users<br>purchase.member, unit |
-| portal_v2.review_decide_v1 | portal-review-v1.sql | commerce.unit<br>portal_v2.period_lock, voucher_review, voucher_signer<br>purchase.member, period |
+| portal_v2.review_decide_v1 | portal-review-v1.sql | commerce.unit<br>portal_v2.period_lock, voucher_review, voucher_signer<br>public.tblchungtu_hdr<br>purchase.member, period |
 | portal_v2.review_enabled_v1 | portal-review-v1.sql | commerce.unit<br>purchase.unit |
 | portal_v2.review_period_v1 | portal-review-v1.sql | portal_v2.period_lock, period_log, unit_access<br>public.k_orgs, tbldmnamtaichinh<br>purchase.period, unit |
-| portal_v2.review_queue_v1 | portal-review-v1.sql | portal_v2.voucher_review, voucher_signer<br>purchase.member |
+| portal_v2.review_queue_v1 | portal-review-v1.sql | portal_v2.voucher_review, voucher_signer<br>public.tblchungtu_hdr<br>purchase.member |
 | portal_v2.review_submit_v1 | portal-review-v1.sql | commerce.unit<br>portal_v2.period_lock, unit_access, voucher_day, voucher_review, voucher_signer<br>public.k_orgs, k_users, tblchungtu_dtl_hoadon, tblchungtu_dtl_hoadon_banra, tbldmtaikhoan<br>purchase.member, period |
 | portal_v2.share_create_v1 | portal-actions-v1.sql | commerce.unit, workspace<br>portal_v2.report_share, unit_access, work_item<br>public.k_orgs, k_users |
 | portal_v2.share_list_v1 | portal-actions-v1.sql | portal_v2.report_share |
@@ -606,4 +606,4 @@ Chỉ liệt kê quan hệ có schema trong câu lệnh tĩnh. Function lồng, 
 | purchase.assignments_v1 | purchase-api-v1.sql | commerce.unit<br>portal_v2.unit_access<br>public.k_orgs, k_users<br>purchase.member, period, unit |
 | purchase.change_v1 | purchase-api-v1.sql | — |
 | purchase.pay_v1 | purchase-api-v1.sql | — |
-| purchase.workspace_v1 | purchase-api-v1.sql | purchase.member, payment, receipt |
+| purchase.workspace_v1 | purchase-api-v1.sql | public.tblchungtu_hdr<br>purchase.member, payment, receipt |
