@@ -7,8 +7,10 @@ declare p jsonb := p_params::jsonb;
 begin
     open p_result for
     select sohieutk, ten_tk, sohieutk_cha, trang_thai,
-                       du_no_dau_ky::text, du_co_dau_ky::text
-                from public.tbldmtaikhoan
+                       du_no_dau_ky::text, du_co_dau_ky::text,
+                       portal_v2.account_detail_source(a.mst,a.sohieutk) is not null as requires_detail,
+                       portal_v2.account_detail_source(a.mst,a.sohieutk) as detail_source
+                from public.tbldmtaikhoan a
                 where mst = p->>'mst'
                 order by sohieutk;
 end $$;

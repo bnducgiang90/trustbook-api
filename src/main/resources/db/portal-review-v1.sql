@@ -194,6 +194,13 @@ declare
     issue_day text;
     queued text;
     posted boolean;
+    v_kind text := args->>'kind';
+    l jsonb; n integer := 0; is_in boolean; item text; wh text; qty numeric;
+    v_email text := nullif(btrim(doc#>>'{header,email}'),'');
+    v_payment text := nullif(btrim(doc#>>'{header,hinhThucTT}'),'');
+    v_side record; v_src text; v_detail text;
+    v_tk text; v_grp text; v_resolved_grp text; v_groups integer; v_locked boolean;
+    v_has_year_items boolean; v_field text; v_raw text; v_link integer;
 begin
     select m.reviewer,p.is_open,u.opened into rights from purchase.member m join purchase.period p using(mst)
     left join commerce.unit u using(mst) where m.uid=actor and m.mst=v_mst and p.month=date_trunc('month',v_day)::date for share of m,p;
@@ -204,12 +211,93 @@ begin
     if exists(select from portal_v2.period_lock where mst=v_mst and month=date_trunc('month',v_day)::date) then
         raise sqlstate 'V0400' using message='Kỳ đã khóa sổ. Nhờ quản trị đơn vị mở khóa kỳ.';
     end if;
-    if exists(select from jsonb_array_elements(doc->'entries') l cross join lateral (values (l->>'debit'),(l->>'credit')) k(code)
+    if exists(select from jsonb_array_elements(doc->'entries') entry_row cross join lateral (values (entry_row->>'debit'),(entry_row->>'credit')) k(code)
         where not exists(select from public.tbldmtaikhoan a where a.mst=v_mst and a.sohieutk=k.code and a.trang_thai=1))
     then raise sqlstate 'V0400' using message='Có tài khoản chưa mở trong sổ của đơn vị.'; end if;
     if extract(year from v_day)::text<>args->>'year' then
         raise sqlstate 'V0400' using message='Ngày chứng từ thuộc năm khác năm làm việc.';
     end if;
+    IF v_kind IN ('phieuthutienmat','phieuchitienmat') THEN
+        IF upper(v_payment)<>'TM' AND lower(v_payment)<>'tiền mặt' THEN
+            RAISE EXCEPTION 'Phiếu thu/chi tiền mặt bắt buộc hình thức thanh toán là Tiền mặt (TM).' USING ERRCODE='V0400';
+        END IF;
+        v_payment := 'TM';
+    END IF;
+    IF length(v_email)>254 OR v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' THEN
+        RAISE EXCEPTION 'Email đối tác không hợp lệ.' USING ERRCODE='V0400';
+    END IF;
+    IF length(btrim(doc#>>'{header,soTaiKhoan}'))>50 OR length(btrim(doc#>>'{header,nganHang}'))>150 THEN
+        RAISE EXCEPTION 'Số tài khoản tối đa 50 ký tự, tên ngân hàng tối đa 150 ký tự.' USING ERRCODE='V0400';
+    END IF;
+    FOR l IN SELECT jsonb_array_elements(doc->'entries') LOOP
+        n := n+1;
+        FOR v_side IN SELECT * FROM (VALUES
+            (l->>'debit',l->>'chiTietNo','Nợ'), (l->>'credit',l->>'chiTietCo','Có')
+        ) AS sides(acct,detail,label) LOOP
+            v_src := portal_v2.account_detail_source(v_mst,v_side.acct);
+            IF v_src IS NULL THEN CONTINUE; END IF;
+            v_detail := nullif(btrim(v_side.detail),'');
+            IF v_detail IS NULL OR NOT (CASE v_src
+                WHEN 'customer' THEN EXISTS (SELECT FROM public.tbldmkhachhang c
+                    WHERE c.mst=v_mst AND coalesce(c.trang_thai,1)=1 AND v_detail IN (c.id::text,c.mst_kh_ncc))
+                WHEN 'supplier' THEN EXISTS (SELECT FROM public.tbldmnhacungcap s
+                    WHERE s.mst=v_mst AND coalesce(s.trang_thai,1)=1 AND v_detail IN (s.id::text,s.mst_kh_ncc))
+                ELSE EXISTS (SELECT FROM public.tbldmtaikhoan_chitiet a
+                    WHERE a.mst=v_mst AND a.sohieutk=v_side.acct AND a.ma_chitiet=v_detail AND coalesce(a.trang_thai,1)=1)
+            END) THEN
+                RAISE EXCEPTION 'Dòng % · Chi tiết % TK % không hợp lệ.',n,v_side.label,v_side.acct USING ERRCODE='V0400';
+            END IF;
+        END LOOP;
+    END LOOP;
+    v_has_year_items := EXISTS (SELECT FROM public.tbldmvattu_hanghoa x
+        WHERE x.mst=v_mst AND x.trang_thai=1 AND (x.nam IS NULL OR x.nam=extract(year from v_day)::int));
+    FOREACH tab IN ARRAY ARRAY['stockIn','stockOut'] LOOP
+        is_in := tab='stockIn';
+        n := 0;
+        FOR l IN SELECT jsonb_array_elements(CASE WHEN jsonb_typeof(doc->tab)='array' THEN doc->tab ELSE '[]'::jsonb END) LOOP
+            n := n+1;
+            item := nullif(btrim(l->>'maVatTu'),'');
+            wh := nullif(btrim(CASE WHEN is_in THEN l->>'maKhoNhap' ELSE l->>'maKhoXuat' END),'');
+            v_tk := nullif(btrim(CASE WHEN is_in THEN l->>'tkNhap' ELSE l->>'tkXuat' END),'');
+            v_grp := nullif(btrim(l->>'maNhom'),'');
+            WITH matched AS (
+                SELECT i.ma_nhom,i.sohieutk FROM public.tbldmvattu_hanghoa i
+                WHERE i.mst=v_mst AND i.ma_kho=wh AND i.ma_vattu=item AND i.trang_thai=1
+                  AND (v_tk IS NULL OR i.sohieutk = v_tk)
+                  AND (NOT v_has_year_items OR i.nam IS NULL OR i.nam=extract(year from v_day)::int)
+                  AND (v_grp IS NULL OR i.ma_nhom=v_grp)
+            )
+            SELECT count(distinct matched.ma_nhom),min(matched.ma_nhom),bool_or(EXISTS (
+                SELECT FROM public.tbldmkhohang w WHERE w.mst=v_mst AND w.sohieutk = matched.sohieutk
+                  AND w.ma_kho=wh AND coalesce(w.trang_thai,1)=0))
+            INTO v_groups,v_resolved_grp,v_locked FROM matched;
+            IF v_groups>1 THEN
+                RAISE EXCEPTION 'Dòng % · Chọn Nhóm vật tư cho mã %.',n,item USING ERRCODE='V0400';
+            ELSIF v_groups=0 OR v_locked THEN
+                RAISE EXCEPTION 'Dòng % · Kiểm tra kho, nhóm và mã vật tư.',n USING ERRCODE='V0400';
+            END IF;
+            BEGIN
+                v_raw := nullif(btrim(l->>'dongHachToan'),'');
+                v_link := v_raw::integer;
+                IF v_raw !~ '^[0-9]+$' OR v_link NOT BETWEEN 1 AND jsonb_array_length(doc->'entries') THEN
+                    RAISE EXCEPTION 'Dòng % · Dòng hạch toán không hợp lệ.',n USING ERRCODE='V0400';
+                END IF;
+                FOREACH v_field IN ARRAY ARRAY['soLuong','soLuongTheoChungTu','donGiaVon','donGiaBan','thanhTien','thanhTienBan'] LOOP
+                    v_raw := nullif(btrim(l->>v_field),'');
+                    IF (v_field='soLuong' AND (v_raw IS NULL OR v_raw::numeric<=0))
+                       OR v_raw::numeric<0 OR v_raw::numeric>='Infinity'::numeric THEN
+                        RAISE EXCEPTION 'Dòng % · % không hợp lệ.',n,v_field USING ERRCODE='V0400';
+                    END IF;
+                END LOOP;
+                qty := btrim(l->>'soLuong')::numeric;
+                IF is_in AND nullif(btrim(l->>'thanhTien'),'') IS NULL AND nullif(btrim(l->>'donGiaBan'),'') IS NULL THEN
+                    RAISE EXCEPTION 'Dòng % · Thiếu giá trị nhập kho.',n USING ERRCODE='V0400';
+                END IF;
+            EXCEPTION WHEN data_exception THEN
+                RAISE EXCEPTION 'Dòng % · Kiểm tra số lượng, đơn giá, thành tiền và dòng hạch toán.',n USING ERRCODE='V0400';
+            END;
+        END LOOP;
+    END LOOP;
     foreach tab in array array['invoiceIn','invoiceOut'] loop
         for line in select value from jsonb_array_elements(case when jsonb_typeof(doc->tab)='array' then doc->tab else '[]'::jsonb end) loop
             num := btrim(coalesce(line->>'soHoaDon',''));
@@ -252,6 +340,8 @@ begin
     elsif (v.payload,v.day,v.kind,v.title) is distinct from (doc,v_day,args->>'kind',args->>'title') then
         raise sqlstate 'V0409' using message='Chứng từ đã thay đổi. Tải lại trước khi tiếp tục.';
     end if;
+    PERFORM portal_v2.upsert_partner_bank_account(v_mst,doc#>>'{header,maSoThue}',
+        doc#>>'{header,soTaiKhoan}',doc#>>'{header,nganHang}',false);
     open p_result for select id,state,version,header_id,voucher_number,stt_gs from portal_v2.voucher_review where mst=v_mst and id=vid;
 end $$;
 

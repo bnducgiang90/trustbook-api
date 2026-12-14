@@ -3,6 +3,7 @@ package org.klkt.klktaccouting.controller.catalog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.klkt.klktaccouting.core.database.PostgresErrors;
 import org.klkt.klktaccouting.service.catalog.CateService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -29,15 +30,24 @@ public class CateController {
         }
     }
 
+    private ResponseEntity<JsonNode> badRequest(String message) {
+        return ResponseEntity.badRequest().body(mapper.createObjectNode().put("errorCode","400")
+                .put("errorMessage",message).put("message",message));
+    }
+
     private ResponseEntity<?> write(Map<String,Object> user,JsonNode input,String operation) {
         try {
             var result = service.write(mapper.valueToTree(user),input,mapper.getNodeFactory().textNode(operation));
             return switch (result.path("errorCode").asText()) {
+                case "400" -> badRequest(result.path("errorMessage").asText("Dữ liệu danh mục không hợp lệ."));
                 case "403" -> ResponseEntity.status(403).body(result);
                 case "409" -> ResponseEntity.status(409).body(result);
                 default -> ResponseEntity.ok(result);
             };
         } catch (SQLException error) {
+            if ("V0400".equals(error.getSQLState()) || "22023".equals(error.getSQLState())) {
+                return badRequest(PostgresErrors.message(error, "Dữ liệu danh mục không hợp lệ."));
+            }
             return ResponseEntity.status(500).body("System busy, please try again!!!");
         } catch (RuntimeException error) {
             return ResponseEntity.status(500).body("System busy, please try again!!!, Internal server error");
@@ -61,13 +71,13 @@ public class CateController {
 
     @PostMapping("/upsert")
     public ResponseEntity<?> upsert(@RequestAttribute("user") Map<String,Object> user, @RequestBody JsonNode input) {
-        if (!input.hasNonNull("table_code")) return ResponseEntity.badRequest().build();
+        if (!input.hasNonNull("table_code")) return badRequest("Thiếu mã danh mục.");
         return write(user,input,"upsert");
     }
 
     @PostMapping("/update-status")
     public ResponseEntity<?> status(@RequestAttribute("user") Map<String,Object> user, @RequestBody JsonNode input) {
-        if (!input.hasNonNull("table_code")) return ResponseEntity.badRequest().build();
+        if (!input.hasNonNull("table_code")) return badRequest("Thiếu mã danh mục.");
         return write(user,input,"status");
     }
 

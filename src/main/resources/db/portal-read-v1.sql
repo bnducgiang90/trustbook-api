@@ -25,6 +25,27 @@ begin
             select tax_code code, k_name name, address, phone, email from public.k_orgs, scope s where tax_code=s.mst
         $view$;
         sort_sql := 'code';
+    when 'PARTNER_BANKS' then
+        source_sql := $view$
+            select partner,code,name,is_default::text as is_default from (
+                select distinct on (partner, code) partner,code,name,is_default
+                from scope s cross join lateral (
+                    select b.partner_tax_code partner,b.account_number code,b.bank_name name,
+                           b.is_default,b.updated_at,1 priority
+                    from portal_v2.partner_bank_account b where b.mst=s.mst
+                    union all
+                    select btrim(c.mst_kh_ncc),btrim(c.tai_khoan),coalesce(btrim(c.ngan_hang),''),true,null,2
+                    from public.tbldmkhachhang c where c.mst=s.mst and coalesce(c.trang_thai,1)=1
+                    union all
+                    select btrim(v.mst_kh_ncc),btrim(v.tai_khoan),coalesce(btrim(v.ngan_hang),''),true,null,3
+                    from public.tbldmnhacungcap v where v.mst=s.mst and coalesce(v.trang_thai,1)=1
+                ) u
+                where nullif(btrim(partner),'') is not null and nullif(btrim(code),'') is not null
+                  and (s.ref='' or partner=btrim(s.ref))
+                order by partner,code,priority asc,is_default desc,(nullif(name,'') is null) asc,updated_at desc nulls last
+            ) chosen
+        $view$;
+        sort_sql := 'partner, is_default desc, code';
     when 'PARTNERS' then
         source_sql := $view$
             with customers as (
@@ -37,9 +58,18 @@ begin
               c.id::text customer_id,v.id::text supplier_id,
               v.ten_congty supplier_name,coalesce(c.dia_chi,v.dia_chi) address,coalesce(c.dien_thoai,v.dien_thoai) phone,
               c.du_no::text customer_debit,c.du_co::text customer_credit,v.du_no::text supplier_debit,v.du_co::text supplier_credit,
-              coalesce(nullif(trim(c.tai_khoan),''),v.tai_khoan) bank_account,coalesce(nullif(trim(c.ngan_hang),''),v.ngan_hang) bank
+              coalesce(nullif(btrim(c.tai_khoan),''),nullif(btrim(v.tai_khoan),''),pb.account_number) bank_account,
+              case when nullif(btrim(c.tai_khoan),'') is not null then coalesce(btrim(c.ngan_hang),'')
+                   when nullif(btrim(v.tai_khoan),'') is not null then coalesce(btrim(v.ngan_hang),'')
+                   else pb.bank_name end bank,
+              coalesce(nullif(btrim(c.email),''),nullif(btrim(v.email),'')) email
             from customers c full join suppliers v on c.mst_kh_ncc=v.mst_kh_ncc and nullif(trim(c.mst_kh_ncc),'') is not null
               and c.copies=1 and v.copies=1
+            left join lateral (
+                select b.account_number,b.bank_name from portal_v2.partner_bank_account b
+                where b.mst=coalesce(c.mst,v.mst) and b.partner_tax_code=coalesce(c.mst_kh_ncc,v.mst_kh_ncc)
+                order by b.is_default desc,b.updated_at desc,b.account_number limit 1
+            ) pb on true
         $view$;
         sort_sql := 'code';
     when 'ASSETS' then

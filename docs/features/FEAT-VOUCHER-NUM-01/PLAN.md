@@ -4,7 +4,7 @@
 |---|---|
 | **Feature ID** | `FEAT-VOUCHER-NUM-01` (`BE-NV2` + `FE-NV2`) |
 | **Phiên bản** | `Rev 2` *(Đã xử lý 9/9 góp ý `F-01..F-09`, Antigravity Design Review R2/2 `approved`)* |
-| **Trạng thái** | `APPROVED` *(Human Gate 1 phê duyệt 2026-12-14 09:35 +07:00)* |
+| **Trạng thái** | `COMPLETED` · BE PR #5 4599515, FE PR #3 264e581, Render PORTAL_REV PR #6 46236f57 đã merge. Local và Aiven UAT đạt (14/12/2026). *(Human Gate 1 phê duyệt 2026-12-14 09:35 +07:00)* |
 | **Base BE (`klktaccouting-v2`)** | `feature/trustbook-commerce` @ `22cc2d91b2b799ea7d412963a6be334e5b95452c` |
 | **Base FE (`klkt-accouting-web-v2`)** | `feature/trustbook-commerce` @ `93b048992bc325bd2f4704fcbfbcda9b38313adf` |
 | **Chiến lược thực thi** | 2 Codex worker song song trên 2 repo tách biệt (Concurrency Cap ≤ 2) sau khi Human duyệt Gate 1 |
