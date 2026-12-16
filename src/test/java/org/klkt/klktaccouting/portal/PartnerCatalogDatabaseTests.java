@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -65,6 +66,27 @@ class PartnerCatalogDatabaseTests {
 
     private String one(String sql) {
         return jdbc.queryForObject(sql.replace("$mst", "'" + mst + "'"), String.class);
+    }
+
+    /** The generic /cate screen must not become a second way to write partners, or to merge without the right. */
+    @Test void theGenericCatalogueScreenCannotWritePartners() {
+        String[] tables = {"tblkhachhang_nhacungcap", "tbldmkhachhang", "tbldmnhacungcap"};
+        for (String table : tables) {
+            jdbc.update("insert into public.k_metadata(table_name,columns,column_types,column_primarys,status) "
+                    + "values (?,?,?,?,1)", table, "[\"id\",\"mst\",\"gop_vao\"]", "[]", "[\"id\",\"mst\"]");
+        }
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+            for (String table : tables) {
+                var point = connection.setSavepoint();
+                var params = json.createObjectNode().put("table", table).put("mst", mst).put("op", "update").put("id", "8");
+                params.putObject("data").put("gop_vao", "7");
+                var refused = assertThrows(SQLException.class,
+                        () -> PartnerTestDb.call(connection, "portal_v2.metadata_write_v1", params), table);
+                assertEquals("TB403", refused.getSQLState(), table);
+                connection.rollback(point);
+            }
+            return null;
+        });
     }
 
     /** AC-16, second half: the Đợt 1 screens still add, edit, change roles and deactivate with their old table codes. */

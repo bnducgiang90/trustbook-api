@@ -67,6 +67,8 @@ declare
     scoped boolean;
 begin
     select * into strict meta from public.k_metadata where table_name=target and status=1 limit 1;
+    -- Partners are written only by the partner procedures, which lock the unit, check rights and keep history.
+    if target in ('tblkhachhang_nhacungcap','tbldmkhachhang','tbldmnhacungcap') then raise sqlstate 'TB403'; end if;
     if target !~ '^[a-z][a-z0-9_]*$' or jsonb_typeof(vals) is distinct from 'object' then
         raise sqlstate 'TB400';
     end if;
