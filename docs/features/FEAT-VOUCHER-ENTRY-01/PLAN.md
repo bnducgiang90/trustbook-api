@@ -6,6 +6,7 @@
 | SPEC | `SPEC.md` Rev 2, cùng thư mục |
 | Mã nền | BE `8ff2e27b5302000f8bedeafc616d341cb3de27c7` · FE `805ce395f7cbea802d7e08ed16aa795e057180cf` |
 | Cách chạy | Chế độ 4 Pha: 1 worker BE → 1 worker FE → 1 reviewer. Mỗi repo một PR vào `feature/trustbook-commerce`, không tự merge |
+| Tiến độ | BE đã viết mã, chờ review (16/12/2026, mục 9). Chưa nghiệm thu, chưa triển khai. FE chưa bắt đầu |
 
 ---
 
@@ -118,3 +119,41 @@ Không mở thêm reviewer thiết kế riêng. Theo quy trình 4 Pha, bước n
 
 - **Gate 1:** PO đã duyệt ngày 15/12/2026, kèm 6 quyết định ở SPEC mục 9.
 - **Gate 2:** trình khi reviewer `approved` trên commit cuối, cổng mục 5 đạt, hai PR còn mở. Kèm báo cáo tiến độ.
+
+---
+
+## 9. Tiến độ BE (`TASK-B4-BE`)
+
+16/12/2026 · DEV-BE (phiên qn-26) · **Đã viết mã, chờ review.** Chưa nghiệm thu, chưa deploy, chưa áp migration lên Aiven.
+
+**Đã xong:** bước 1 đến 7 ở mục 2, mỗi bước một commit trên `feat/FEAT-VOUCHER-ENTRY-01-be`; bước 8 phần `be-routes.md` và `be-call-paths.md`.
+
+**Bằng chứng** (DB cô lập `localhost:5433/trustbook_agent_test`, role `trustbook_agent`):
+
+| Lệnh | Kết quả |
+|---|---|
+| `java tools/ArchitectureCheck.java --base 8ff2e27…` và `--all` | 0 vi phạm |
+| `python tools/test_architecture.py` | 3/3 đạt |
+| `python tools/route_trace.py` | 205 tuyến và job. `RouteContractTests` có 201 tuyến HTTP |
+| `mvn -DskipTests package` | Đạt |
+| `mvn test` | 215 test: 200 đạt, 12 lỗi, 3 bỏ qua |
+
+- 12 lỗi nằm ở `BookTests` (2), `SignupTests` (8), `StaffDataTests` (2). Cùng 12 lỗi xuất hiện khi chạy trên mã nền `8ff2e27` sau rollback: DB test chỉ có cấu trúc, thiếu `k_users` và năm tài chính.
+- 3 test bỏ qua vì DB test không có dữ liệu danh mục, chứng từ, và thiếu tham số `review.month`.
+- Kết quả còn **tạm**: DB nền dựng từ file cấu trúc nằm ngoài Git (`schema-real.sql`, sha256 `741307b81f563f101d0fabfccb489edb40729dcecfd88200496570aa5258c52c`), vì Git không có file cấu trúc cho các bảng `public`.
+
+**Tiêu chí:** AC-01 đến AC-16, AC-18 đến AC-20, AC-22, AC-23 đạt bằng test BE. AC-17 thuộc FE. AC-21 mới thử bằng dữ liệu đúng dạng FE cũ gửi, chưa chạy FE thật. AC-24 BE trả đủ số `[24]`, `[25]`; tờ khai do FE lập.
+
+**Chưa kiểm chứng:** `grants.sql` mới thử trong transaction rồi rollback, chưa chạy ứng dụng bằng role ứng dụng. Chưa thử trên bản cấu trúc UAT. Chưa đối soát số liệu thật.
+
+**Còn lại của bước 8:** `docs/PLAN-PHASE-B.md` và bảng tiến độ FE/BE chờ PR #10 merge (đang mở ngày 16/12/2026), rồi cập nhật trên bản mới.
+
+**Lưu ý cho FE** (nằm trong hợp đồng SPEC, ghi rõ cách BE hiểu):
+
+- Thuế không khấu trừ: hàng qua kho gửi `stockIn[].thueKhongKhauTru` kèm `dongHachToan`; chi phí không qua kho gửi `entries[].thueKhongKhauTru`. Hai phần không trùng nhau và tổng bằng tiền thuế của các hóa đơn đã đánh dấu.
+- Gửi lại đúng `id` và nội dung thì nhận kết quả cũ, không kiểm lại. Sửa nội dung sau khi bị trả lại thì gửi kèm `version`.
+- Lỗi có thể kèm `errors[].link` (tài khoản chi tiết 1388, 3388 chưa khai).
+- `GET /portal/voucher-reviews` trả thêm `invoice_status`, `invoice_lines`. `GET /portal/work/vouchers` trả thêm `voucher_number`.
+- Dòng bán ra chờ phát hành được để trống MST người mua.
+
+**Trước khi deploy:** chạy `tools/voucher_number_audit.sql` (chỉ đọc), xử lý các dòng nó liệt kê, chạy migration, rồi `tools/voucher_stt_backfill.sql` ở chế độ xem trước, chỉ thêm `-v apply=1` sau khi kế toán đồng ý.
