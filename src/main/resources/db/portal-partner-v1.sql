@@ -59,6 +59,8 @@ BEGIN
         RAISE EXCEPTION 'tblkhachhang_nhacungcap đã có dữ liệu không do phần mềm ghi. Dừng chuyển đổi để kiểm tra.';
     END IF;
 END $$;
+-- Checked: from now on no write can forget to say who made it, so the check above stays meaningful on a later run.
+ALTER TABLE public.tblkhachhang_nhacungcap ALTER COLUMN updated_by SET NOT NULL;
 
 DO $$
 BEGIN
@@ -124,18 +126,22 @@ SELECT EXISTS (SELECT FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND 
 $$;
 
 -- What a stored code means today (SPEC 4.3): old code of the catalogue the line came from, then a partner code,
--- then a tax code that only one partner carries. Null means "Chưa xác định": nothing is guessed.
--- When no unmerged partner carries the tax code and all merged ones that do ended in the same partner, it is that one.
+-- then a tax code that leads to exactly one partner. Null means "Chưa xác định": nothing is guessed.
+-- A tax code counts for every card that carries it, merged ones included, and for the kept card of a merge that
+-- still stands, under the tax code it had before; each is followed to the partner that is kept today.
 CREATE OR REPLACE FUNCTION portal_v2.partner_resolve(p_mst text, p_source text, p_code text)
 RETURNS text LANGUAGE sql STABLE AS $$
 SELECT coalesce(p.gop_vao, p.id)::text FROM (SELECT coalesce(
     (SELECT partner_id FROM portal_v2.partner_alias WHERE mst = p_mst AND source = p_source AND old_id = p_code),
     (SELECT id::text FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND id = p_code),
-    (SELECT CASE
-        WHEN count(*) FILTER (WHERE gop_vao IS NULL) = 1 THEN min(id::text) FILTER (WHERE gop_vao IS NULL)
-        WHEN count(*) FILTER (WHERE gop_vao IS NULL) = 0 AND count(DISTINCT coalesce(gop_vao, id)) = 1
-            THEN min(coalesce(gop_vao, id)::text) END
-     FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND mst_kh_ncc = p_code AND p_code NOT IN ('', '-'))
+    (SELECT CASE WHEN count(DISTINCT t.root) = 1 THEN min(t.root) END FROM (
+        SELECT coalesce(gop_vao, id)::text AS root FROM public.tblkhachhang_nhacungcap
+        WHERE mst = p_mst AND mst_kh_ncc = p_code
+        UNION ALL
+        SELECT coalesce(k.gop_vao, k.id)::text FROM portal_v2.partner_merge m
+        JOIN public.tblkhachhang_nhacungcap k ON k.mst = m.mst AND k.id = m.kept_id
+        WHERE m.mst = p_mst AND m.undone_at IS NULL AND m.before->'kept'->>'mst_kh_ncc' = p_code
+     ) t WHERE p_code NOT IN ('', '-'))
 ) AS id) hit
 JOIN public.tblkhachhang_nhacungcap p ON p.mst = p_mst AND p.id = hit.id
 $$;
@@ -149,17 +155,20 @@ WITH wanted AS (
     SELECT id::text AS id, nullif(nullif(mst_kh_ncc, ''), '-') AS tax, gop_vao::text AS gop_vao
     FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst
 ), tax AS (
-    SELECT p.tax, count(*) FILTER (WHERE p.gop_vao IS NULL) AS unmerged, min(p.id) FILTER (WHERE p.gop_vao IS NULL) AS unmerged_id,
-        count(DISTINCT coalesce(p.gop_vao, p.id)) AS roots, min(coalesce(p.gop_vao, p.id)) AS root
-    FROM partner p WHERE p.tax IS NOT NULL GROUP BY p.tax
+    SELECT t.tax, CASE WHEN count(DISTINCT t.root) = 1 THEN min(t.root) END AS root FROM (
+        SELECT p.tax, coalesce(p.gop_vao, p.id) AS root FROM partner p
+        UNION ALL
+        SELECT nullif(nullif(m.before->'kept'->>'mst_kh_ncc', ''), '-'), coalesce(p.gop_vao, p.id)
+        FROM portal_v2.partner_merge m JOIN partner p ON p.id = m.kept_id
+        WHERE m.mst = p_mst AND m.undone_at IS NULL
+    ) t WHERE t.tax IS NOT NULL GROUP BY t.tax
 )
 SELECT w.s, w.c, coalesce(q.gop_vao, q.id)
 FROM wanted w
 LEFT JOIN portal_v2.partner_alias a ON a.mst = p_mst AND a.source = w.s AND a.old_id = w.c
 LEFT JOIN partner d ON d.id = w.c
 LEFT JOIN tax t ON t.tax = w.c
-LEFT JOIN partner q ON q.id = coalesce(a.partner_id, d.id,
-    CASE WHEN t.unmerged = 1 THEN t.unmerged_id WHEN t.unmerged = 0 AND t.roots = 1 THEN t.root END)
+LEFT JOIN partner q ON q.id = coalesce(a.partner_id, d.id, t.root)
 $$;
 
 -- Which old catalogue a ledger line read its code from: the purchase screen offers customers on TK 331 (SPEC H3).
@@ -167,16 +176,6 @@ CREATE OR REPLACE FUNCTION portal_v2.partner_source(p_account text, p_purchase b
 RETURNS text LANGUAGE sql IMMUTABLE AS $$
 SELECT CASE WHEN p_account LIKE '131%' THEN 'customer'
             WHEN p_account LIKE '331%' THEN CASE WHEN p_purchase THEN 'customer' ELSE 'supplier' END END
-$$;
-
--- A code chosen or stored on a voucher being posted: as above, and among the partners of one tax code the only one
--- that already has the role of this account.
-CREATE OR REPLACE FUNCTION portal_v2.partner_match(p_mst text, p_source text, p_code text)
-RETURNS text LANGUAGE sql STABLE AS $$
-SELECT coalesce(portal_v2.partner_resolve(p_mst, p_source, p_code),
-    (SELECT CASE WHEN count(*) = 1 THEN min(id::text) END FROM public.tblkhachhang_nhacungcap
-     WHERE mst = p_mst AND mst_kh_ncc = p_code AND p_code NOT IN ('', '-') AND gop_vao IS NULL
-       AND CASE p_source WHEN 'customer' THEN khach_hang WHEN 'supplier' THEN nha_cungcap END))
 $$;
 
 -- Vouchers written by the purchase screen: its goods receipts and their payments.
@@ -253,7 +252,7 @@ UPDATE public.tblkhachhang_nhacungcap SET
     khach_hang = coalesce(khach_hang, false) OR p_role = 'customer',
     nha_cungcap = coalesce(nha_cungcap, false) OR p_role = 'supplier',
     lich_su = lich_su || jsonb_build_object('action', 'add_role', 'role', p_role, 'actor', p_actor, 'at', now(), 'ref', p_ref),
-    version = version + 1, updated_by = p_actor, updated_at = now()
+    version = version + 1, updated_by = coalesce(p_actor, updated_by), updated_at = now()
 WHERE mst = p_mst AND id = p_id
   AND NOT coalesce(CASE p_role WHEN 'customer' THEN khach_hang ELSE nha_cungcap END, false)
 $$;
@@ -270,7 +269,7 @@ BEGIN
        OR portal_v2.account_detail_source(p_mst, p_account) IS NOT DISTINCT FROM 'account_detail' THEN
         RETURN p_code;
     END IF;
-    v_partner := portal_v2.partner_match(p_mst, v_role, p_code);
+    v_partner := portal_v2.partner_resolve(p_mst, v_role, p_code);
     IF v_partner IS NULL THEN RETURN p_code; END IF;
     PERFORM portal_v2.partner_add_role(p_mst, v_partner, v_role, p_actor, p_ref);
     RETURN v_partner;
@@ -695,8 +694,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
 SELECT jsonb_build_object('id', k.id, 'name', k.ten_congty, 'tax_code', k.mst_kh_ncc, 'address', k.dia_chi,
     'district', k.huyen, 'province', k.tinh, 'phone', k.dien_thoai, 'email', k.email, 'director', k.ten_giamdoc,
     'accountant', k.ten_ketoan, 'business', k.linh_vuc_kd,
-    'roles', to_jsonb(array_remove(ARRAY[CASE WHEN k.khach_hang THEN 'customer' END,
-                                         CASE WHEN k.nha_cungcap THEN 'supplier' END], NULL)),
+    'is_customer', coalesce(k.khach_hang, false), 'is_supplier', coalesce(k.nha_cungcap, false),
     'active', coalesce(k.trang_thai, 1) = 1, 'version', k.version)
 $$;
 
@@ -1053,7 +1051,7 @@ REVOKE EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_t
     portal_v2.partner_lock_shared(text), portal_v2.partner_code(bigint), portal_v2.partner_last_number(text),
     portal_v2.partner_code_taken(text, text), portal_v2.partner_resolve(text, text, text),
     portal_v2.partner_resolve_set(text, text[], text[]), portal_v2.partner_source(text, boolean),
-    portal_v2.partner_match(text, text, text), portal_v2.partner_add(numeric, numeric),
+    portal_v2.partner_add(numeric, numeric),
     portal_v2.partner_merge_apply(text, text, text[], jsonb, text, uuid, jsonb, jsonb), portal_v2.partner_migrate_v1(text),
     portal_v2.partner_combine(public.tblkhachhang_nhacungcap, public.tblkhachhang_nhacungcap),
     portal_v2.partner_role_lines(text, text), portal_v2.partner_card(public.tblkhachhang_nhacungcap),

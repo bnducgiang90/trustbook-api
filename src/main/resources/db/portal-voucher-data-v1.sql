@@ -61,13 +61,16 @@ BEGIN
     IF v_detail IS NULL THEN RETURN false; END IF;
     IF v_source IN ('customer','supplier') THEN
         -- Any active partner is accepted on TK 131 and 331, whatever its role (FEAT-PARTNER-MERGE-01, SPEC B2). Old
-        -- codes of drafts still pass. A tax code two partners of this role share stays accepted, as before.
+        -- codes of drafts still pass. A tax code that does not name one partner stays accepted when a partner of this
+        -- role carries it, or carries it on a card merged into it: the line keeps the tax code and reads
+        -- "Chưa xác định" in reports.
         RETURN EXISTS (SELECT FROM public.tblkhachhang_nhacungcap k
-                WHERE k.mst=p_mst AND k.id=portal_v2.partner_match(p_mst,v_source,v_detail) AND coalesce(k.trang_thai,1)=1)
-            OR (portal_v2.partner_match(p_mst,v_source,v_detail) IS NULL AND EXISTS (
+                WHERE k.mst=p_mst AND k.id=portal_v2.partner_resolve(p_mst,v_source,v_detail) AND coalesce(k.trang_thai,1)=1)
+            OR (portal_v2.partner_resolve(p_mst,v_source,v_detail) IS NULL AND EXISTS (
                 SELECT FROM public.tblkhachhang_nhacungcap k
-                WHERE k.mst=p_mst AND k.mst_kh_ncc=v_detail AND v_detail<>'-' AND k.gop_vao IS NULL
-                  AND coalesce(k.trang_thai,1)=1 AND CASE v_source WHEN 'customer' THEN k.khach_hang ELSE k.nha_cungcap END));
+                JOIN public.tblkhachhang_nhacungcap r ON r.mst=k.mst AND r.id=coalesce(k.gop_vao,k.id)
+                WHERE k.mst=p_mst AND k.mst_kh_ncc=v_detail AND v_detail<>'-'
+                  AND coalesce(r.trang_thai,1)=1 AND CASE v_source WHEN 'customer' THEN r.khach_hang ELSE r.nha_cungcap END));
     ELSIF v_source = 'employee' THEN
         RETURN EXISTS (SELECT FROM public.tbldmcanbo_141 e
             WHERE e.mst=p_mst AND e.ma_vattu=v_detail AND e.trang_thai=1);

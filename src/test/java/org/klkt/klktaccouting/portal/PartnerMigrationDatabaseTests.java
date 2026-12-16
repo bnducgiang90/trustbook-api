@@ -136,6 +136,12 @@ class PartnerMigrationDatabaseTests {
     }
 
     @Test void foreignRowsInTheReusedTableStopTheConversion() throws Exception {
+        var forgotten = assertThrows(SQLException.class, () -> run(
+                "insert into public.tblkhachhang_nhacungcap(id,mst,ten_congty,khach_hang) values ('X',$mst,'Lạ',true)"));
+        assertEquals("23502", forgotten.getSQLState(), "after the migration every write names its writer");
+        db.rollback();
+        // Before the first run the column may be empty: that is how somebody else's rows look.
+        run("alter table public.tblkhachhang_nhacungcap alter column updated_by drop not null");
         run("insert into public.tblkhachhang_nhacungcap(id,mst,ten_congty,khach_hang) values ('X',$mst,'Lạ',true)");
         String script = Files.readString(Path.of("src/main/resources/db/portal-partner-v1.sql"));
         String guard = script.substring(script.indexOf("DO $$"), script.indexOf("END $$;", script.indexOf("DO $$")) + 7);
@@ -158,6 +164,7 @@ class PartnerMigrationDatabaseTests {
         run("""
             insert into public.tblkhachhang_nhacungcap(id,mst,ten_congty,khach_hang,nha_cungcap,du_no,du_co_ncc,updated_by)
             values ('DT00009',$mst,'Tạo sau chuyển đổi',true,true,1000,2000,'u1')""");
+        run("set constraints all immediate"); // the script runs in a transaction of its own
         String script = Files.readString(Path.of("src/main/resources/db/rollback/portal-partner-v1-rollback.sql"))
                 .replaceAll("(?m)^(BEGIN|COMMIT);\\s*$", "");
         PartnerTestDb.execute(db, script);

@@ -7,6 +7,8 @@
 -- This file only copies back what was created or edited after the migration. The new tables are kept, and no
 -- voucher or ledger line is touched: codes given to new partners never collide with old ones.
 BEGIN;
+-- The base release knows nothing of this column.
+ALTER TABLE public.tblkhachhang_nhacungcap ALTER COLUMN updated_by DROP NOT NULL;
 
 DO $$
 DECLARE

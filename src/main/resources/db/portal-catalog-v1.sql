@@ -32,7 +32,7 @@ begin
             if (s.khach_hang and have.khach_hang is not true) or (s.nha_cungcap and have.nha_cungcap is not true) then
                 update public.tblkhachhang_nhacungcap set khach_hang = coalesce(khach_hang, false) or coalesce(s.khach_hang, false),
                     nha_cungcap = coalesce(nha_cungcap, false) or coalesce(s.nha_cungcap, false),
-                    version = version + 1, updated_by = p_actor, updated_at = now() where mst = p_to and id = have.id;
+                    version = version + 1, updated_by = coalesce(p_actor, 'copy'), updated_at = now() where mst = p_to and id = have.id;
                 v_customers := v_customers + case when s.khach_hang and have.khach_hang is not true then 1 else 0 end;
                 v_suppliers := v_suppliers + case when s.nha_cungcap and have.nha_cungcap is not true then 1 else 0 end;
             end if;
@@ -47,7 +47,7 @@ begin
             updated_by, updated_at)
         values (v_code, p_to, s.mst_kh_ncc, s.ten_congty, s.dia_chi, s.huyen, s.tinh, s.dien_thoai, s.ten_giamdoc,
             s.ten_ketoan, s.linh_vuc_kd, s.khach_hang, s.nha_cungcap, s.tai_khoan, s.ngan_hang, s.cap, s.email,
-            s.trang_thai, p_actor, now());
+            s.trang_thai, coalesce(p_actor, 'copy'), now());
         v_customers := v_customers + case when s.khach_hang then 1 else 0 end;
         v_suppliers := v_suppliers + case when s.nha_cungcap then 1 else 0 end;
     end loop;

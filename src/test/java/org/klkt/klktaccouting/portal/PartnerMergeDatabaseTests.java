@@ -167,7 +167,8 @@ class PartnerMergeDatabaseTests {
         assertEquals("tax_code", tax.get("reason").asText());
         assertFalse(tax.get("needs_check").asBoolean());
         assertEquals(List.of("10", "8"), ids(tax.get("partners")));
-        assertEquals("supplier", tax.at("/partners/0/roles/0").asText());
+        assertTrue(tax.at("/partners/0/is_supplier").asBoolean());
+        assertFalse(tax.at("/partners/0/is_customer").asBoolean());
         var name = suggested.at("/rows/1");
         assertEquals("name", name.get("reason").asText());
         assertTrue(name.get("needs_check").asBoolean(), "no tax code: only the same name");
@@ -214,7 +215,7 @@ class PartnerMergeDatabaseTests {
         assertEquals(500000, seen.at("/partners/1/du_co_ncc").asLong());
         assertEquals(100000, seen.at("/after/du_no").asLong());
         assertEquals(500000, seen.at("/after/du_co_ncc").asLong());
-        assertEquals(2, seen.at("/after/roles").size());
+        assertTrue(seen.at("/after/is_customer").asBoolean() && seen.at("/after/is_supplier").asBoolean());
         var conflicts = new ArrayList<String>();
         seen.get("conflicts").forEach(conflict -> conflicts.add(conflict.get("field").asText()));
         assertEquals(List.of("name", "tax_code", "address"), conflicts);
@@ -236,7 +237,7 @@ class PartnerMergeDatabaseTests {
         var merged = ok(postJson(mst, "boss", "", request));
         assertEquals(anPhat, merged.at("/partner/id").asText());
         assertEquals("An Phát Bình Minh", merged.at("/partner/name").asText());
-        assertEquals(2, merged.at("/partner/roles").size());
+        assertTrue(merged.at("/partner/is_customer").asBoolean() && merged.at("/partner/is_supplier").asBoolean());
         assertEquals(anPhat, one("select portal_v2.partner_resolve($mst,'supplier','5')"), "the old code follows");
 
         String after = debts();
@@ -266,7 +267,7 @@ class PartnerMergeDatabaseTests {
 
     @Test void aRoleGainedByTheMergeStaysOnlyWhenItWasUsedAfterwards() throws Exception {
         var first = merge("8", "10");
-        assertEquals(2, first.at("/partner/roles").size());
+        assertTrue(first.at("/partner/is_supplier").asBoolean());
         ok(undo(first.get("id").asText()));
         assertEquals("-/t/f", card("8").substring(0, 5), "no posting after the merge: customer only again");
 
@@ -312,6 +313,83 @@ class PartnerMergeDatabaseTests {
         ok(undo(first.get("id").asText()));
         assertEquals("8", one("select portal_v2.partner_resolve($mst,'customer','8')"));
         assertEquals(books, books(), "AC-06");
+    }
+
+    /** What a tax code stored on a ledger line means; both lookup functions have to agree (SPEC 4.3 step 3). */
+    private String byTax(String code) throws SQLException {
+        String single = one("select coalesce(portal_v2.partner_resolve($mst,'customer','" + code + "'),'-')");
+        assertEquals(single, one("select coalesce(partner_id,'-') from portal_v2.partner_resolve_set($mst,array['customer'],"
+                + "array['" + code + "'])"), code);
+        return single;
+    }
+
+    private void cards(String... idAndTax) throws SQLException {
+        for (int i = 0; i < idAndTax.length; i += 2) {
+            sql("insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,updated_by) "
+                    + "values ('" + mst + "','" + idAndTax[i] + "','" + idAndTax[i + 1] + "','Thử MST',true,false,'test')");
+        }
+    }
+
+    private void lines(String... codes) throws SQLException {
+        for (String code : codes) {
+            sql("insert into public.tblgiaodich_taikhoan(mst,hdr_id,htoan_id,stt_gs,ngay_ct,noi_dung,sohieutk,doituong,"
+                    + "so_tien_no,so_tien_co) values ('" + mst + "','tax-" + code + "','tax-" + code + "-1',90,'2026-03-01',"
+                    + "'MST','131','" + code + "',100,0)");
+        }
+    }
+
+    @Test void linesStoredUnderATaxCodeFollowTheMergeAndComeBackOnUndo() throws Exception {
+        cards("A", "4000000001", "B", "4000000002");
+        lines("4000000001", "4000000002");
+        assertEquals("A", byTax("4000000001"));
+        assertEquals("B", byTax("4000000002"));
+        var merged = merge("A", "B");
+        assertEquals("A", byTax("4000000001"), "AC-14");
+        assertEquals("A", byTax("4000000002"), "AC-14: the tax code of the card merged away");
+        assertTrue(debts().contains("131:A:t:2:200:0"), debts());
+        ok(undo(merged.get("id").asText()));
+        assertEquals("A", byTax("4000000001"));
+        assertEquals("B", byTax("4000000002"));
+    }
+
+    @Test void aTaxCodeASecondPartnerAlsoCarriesIsNeverGuessed() throws Exception {
+        cards("A", "4000000001", "B", "4000000002", "C", "4000000002");
+        lines("4000000001", "4000000002");
+        assertEquals("-", byTax("4000000002"), "B and C");
+        var merged = merge("A", "B");
+        assertEquals("-", byTax("4000000002"), "AC-14: merging B away does not hand the line to C");
+        assertEquals("A", byTax("4000000001"));
+        assertTrue(debts().contains("131:4000000002:f:1:100:0"), debts());
+        // A voucher may still be posted with that tax code, as before, though only the merged card's partner sells.
+        sql("update public.tblkhachhang_nhacungcap set khach_hang=false,nha_cungcap=true where mst='" + mst + "' and id='C'");
+        assertEquals("t", one("select portal_v2.account_detail_valid($mst,'131','4000000002')"));
+        ok(undo(merged.get("id").asText()));
+        assertEquals("-", byTax("4000000002"));
+    }
+
+    @Test void theTaxCodeAKeptPartnerHadBeforeTheMergeStillNamesIt() throws Exception {
+        cards("A", "4000000001", "B", "4000000002", "D", "4000000004");
+        var request = request("B", "D");
+        request.putObject("values").put("tax_code", "4000000003");
+        var first = ok(postJson(mst, "boss", "", request));
+        assertEquals("B", byTax("4000000002"), "the tax code B had before this merge");
+        assertEquals("B", byTax("4000000003"));
+        assertEquals("B", byTax("4000000004"));
+        var second = merge("A", "B");
+        for (String code : new String[]{"4000000001", "4000000002", "4000000003", "4000000004"}) {
+            assertEquals("A", byTax(code), code);
+        }
+        ok(undo(second.get("id").asText()));
+        assertEquals("B", byTax("4000000002"));
+        ok(undo(first.get("id").asText()));
+        assertEquals("B", byTax("4000000002"));
+        assertEquals("-", byTax("4000000003"), "an undone merge no longer counts");
+        assertEquals("D", byTax("4000000004"));
+        // Another partner taking that former tax code makes it ambiguous, not theirs.
+        var again = merge("B", "D");
+        sql("update public.tblkhachhang_nhacungcap set mst_kh_ncc='4000000005' where mst='" + mst + "' and id='B'");
+        cards("E", "4000000002");
+        assertEquals("-", byTax("4000000002"), again.toString());
     }
 
     @Test void refusesWrongRightsUnitsVersionsAndFields() throws Exception {
