@@ -1,0 +1,105 @@
+# PLAN · Đợt 2 sửa nhập chứng từ
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Trạng thái | **Rev 1 · APPROVED tại Human Gate 1** · PO duyệt 16/12/2026. Chưa lập trình |
+| Nguồn | `docs/input/Phân rã scope 15-12-2026.md`, mục 4, 5, 6 |
+| Điều kiện bắt đầu lập trình | Đợt 1 (`FEAT-VOUCHER-ENTRY-01`) đã review, nghiệm thu và merge |
+| Cách chạy | 4 Pha cho **từng việc**. Mỗi việc phát hành riêng, chạy ổn rồi mới sang việc sau |
+
+---
+
+## 1. Bốn việc của Đợt 2
+
+| Thứ tự | Feature | Nội dung | Phụ thuộc | Trạng thái |
+|---|---|---|---|---|
+| 1 | `FEAT-PARTNER-MERGE-01` | Gộp khách hàng và nhà cung cấp | Đợt 1 đã merge | SPEC đã duyệt 16/12/2026, chưa lập trình |
+| 2 | `FEAT-ITEM-WAREHOUSE-01` | Một vật tư ở nhiều kho, thêm nhanh vật tư trên phiếu. Đề xuất làm kèm ô "Không khấu trừ" và câu nhắc cấp số ở màn Mua hàng | Việc 1 đã phát hành | Chưa viết SPEC |
+| 3 | `FEAT-STOCK-COST-01` | Tính giá vốn bình quân sau mỗi lần nhập, giá vốn tham khảo khi xuất | Việc 2, và đã đủ tồn đầu kỳ | Chưa viết SPEC |
+| 4 | `FEAT-VOUCHER-RENUMBER-01` | Đánh số lại chứng từ, xem trước, lịch sử | Đợt 1 đã merge. Không phụ thuộc việc 1 đến 3 | Chưa viết SPEC |
+
+- Không phát hành việc 1 và việc 2 cùng lúc. Nếu số dư lệch sẽ khó tìm nguyên nhân.
+- Việc 4 xen được vào bất kỳ lúc nào. Nếu làm song song với việc 1 thì cả hai cùng sửa `portal-voucher-numbering-v1.sql`, nên chỉ chạy song song khi đã chia rõ phần sửa.
+- SPEC của việc 2 đến 4 viết khi tới lượt, vì phụ thuộc cấu trúc dữ liệu của việc trước.
+
+## 2. Quyết định của PO (16/12/2026)
+
+PO chọn làm theo đề xuất, không chờ anh Chung trả lời.
+
+| Câu hỏi | Quyết định | Dùng ở |
+|---|---|---|
+| Danh sách đối tác dài thì chọn thế nào | Lọc theo chiều mua, bán, có nút "Xem tất cả" | Việc 1 |
+| Giá bình quân tính theo kho hay cả đơn vị | Theo từng kho | Việc 3 |
+| Phương pháp giá xuất làm trước | Bình quân sau mỗi lần nhập. Đổi phương pháp chỉ từ đầu năm | Việc 3 |
+| Thêm nhanh vật tư trên phiếu | Có, cho người có quyền sửa danh mục | Việc 2 |
+| Mã kho `1` và `01` là một hay hai kho | Không tự gộp. Liệt kê để kế toán từng đơn vị chọn | Việc 2 |
+
+Dòng cuối về mã kho là đề xuất mới, PO đã xác nhận khi duyệt PLAN này.
+
+Các quyết định này cần ghi vào `DIEM-SUY-LUAN-GUI-ANH-CHUNG.md` để anh Chung biết. Anh Chung trả lời khác thì cập nhật SPEC và trình PO lại.
+
+---
+
+## 3. Việc 1: `FEAT-PARTNER-MERGE-01`
+
+SPEC: `SPEC.md`, cùng thư mục. Trong Git, hai file nằm ở `klktaccouting-v2/docs/features/FEAT-PARTNER-MERGE-01/` với tên `SPEC.md` và `PLAN.md`.
+
+```
+Đợt 1 merge → kiểm kê UAT (chỉ đọc) → TASK-C1-BE → PR BE mở, test DB xanh
+→ TASK-C1-FE → TASK-C1-REV (tối đa 2 vòng) → Human Gate 2
+```
+
+### 3.1 `TASK-C1-BE`, một worker `[DEV-BE]`
+
+| Bước | Việc | Xong khi |
+|---|---|---|
+| 0 | Nhận nhánh có SPEC, kiểm SHA và mã nền. Chạy lại toàn bộ test trên mã nền | Báo nếu lệch |
+| 1 | `partner_audit.sql`, `partner_balance_compare.sql`. Dữ liệu giả có đủ các ca ở H1 đến H3 | Chạy được trên DB test, kết quả đúng với dữ liệu dựng sẵn |
+| 2 | Bảng, ánh xạ, chuyển dữ liệu, tự ghép, hàm tra mã, rollback | AC-01, AC-02, AC-03, AC-13, AC-17 |
+| 3 | Báo cáo công nợ, sổ, màn Đối tác, Dashboard | AC-04, AC-14, AC-18 |
+| 4 | Danh mục: tìm, lưu, ngừng dùng, CSV, sao chép. Thu quyền hai bảng cũ | AC-12, AC-16, AC-19 |
+| 5 | Ghi sổ, mua hàng, thanh toán mua hàng, phiếu đang dở | AC-06, AC-10, AC-11 |
+| 6 | Ghép, xem trước, hoàn tác, có test hai giao dịch đồng thời | AC-05, AC-07, AC-08, AC-09, AC-15 |
+| 7 | Tài liệu, cổng kiểm chứng, mở PR | Mục 3.4 đạt |
+
+Phạm vi file chính: `portal-partner-v1.sql` và rollback (mới), `portal-read-v1.sql`, `portal-partner-search-v1.sql`, `portal-catalog-v1.sql`, `portal-voucher-data-v1.sql`, `portal-voucher-entry-v1.sql`, `portal-voucher-numbering-v1.sql`, `portal-onboarding-v1.sql`, `commerce-book-v1.sql`, `grants.sql`, `ORDER`; `CateService`, `CateRepository`, `ExportService`, `PortalReadService`, `PortalReadRepository`, và một bộ Controller, Service, Repository mới cho ghép đối tác.
+
+Trước khi sửa, worker phải liệt kê **mọi** đường đọc, ghi hai bảng cũ, gồm cả các procedure `sp_cate_*` và `sp_core_get_list_data_by_user` không nằm trong `src/main/resources/db`.
+
+### 3.2 `TASK-C1-FE`, một worker `[DEV-FE]`
+
+| Bước | Việc | Xong khi |
+|---|---|---|
+| 1 | Màn Đối tác, chuyển hướng hai đường dẫn cũ, menu | AC-12, AC-20 |
+| 2 | Màn nhập: lọc theo vai trò, "Xem tất cả", mã chung | AC-10, AC-11 phần giao diện |
+| 3 | Màn Ghép, so sánh, hoàn tác, lịch sử | AC-05, AC-07, AC-15 phần giao diện |
+| 4 | Sổ, công nợ, trợ giúp, hướng dẫn bắt đầu, mở PR | AC-14, mục 3.4 đạt |
+
+### 3.3 `TASK-C1-REV`, một worker `[QA/TEST]` gộp bảo mật
+
+Trọng tâm: mã trùng giữa hai bảng, tổng 131 và 331 trước và sau, ranh giới giữa hai đơn vị, ghép đồng thời, hoàn tác nhiều lớp, FE Đợt 1 với BE mới. Tối đa 2 vòng.
+
+### 3.4 Cổng kiểm chứng
+
+- **BE:** `ArchitectureCheck` 0 vi phạm; `test_architecture.py`; `route_trace.py` 209; `RouteContractTests` 205; `mvn test` chạy thật trên DB cô lập, không lỗi; thử bằng tài khoản ứng dụng `trustbook_agent_app`.
+- **FE:** eslint, unit test, `build:prod`.
+- **Ghép hai bên:** AC-05, AC-07, AC-10, AC-11, AC-16 trên trình duyệt.
+
+### 3.5 Triển khai sau Human Gate 2
+
+1. Chạy `partner_audit.sql` trên UAT, PO xem số cặp tự ghép và số mã trùng.
+2. Sao lưu. Lưu kết quả `partner_balance_compare.sql` trước khi chuyển.
+3. Áp migration, `grants.sql`, lên BE, chạy lại migration một lần, rồi lên FE.
+4. Chạy lại `partner_balance_compare.sql`. **Chênh lệch theo tài khoản phải bằng 0**, khác 0 thì quay lui.
+5. Kế toán xử lý danh sách gợi ý ghép. Không bắt buộc xong ngay, phần mềm vẫn dùng bình thường.
+
+### 3.6 Rủi ro
+
+| Rủi ro | Cách giảm |
+|---|---|
+| Ghép nhầm hai công ty | Chỉ tự ghép khi trùng cả MST và tên, có xem trước, hoàn tác được |
+| Công nợ từng đối tác khác báo cáo cũ | Kiểm kê trước, gửi kế toán danh sách mã bị ảnh hưởng. Tổng tài khoản không đổi |
+| Còn đường ghi vào bảng cũ bị bỏ sót | Thu quyền ghi, nên đường bị sót báo lỗi ngay khi test thay vì ghi âm thầm |
+| Báo cáo chậm vì tra mã từng dòng | Tra theo tập dòng, có chỉ mục, đo ở AC-18 |
+| `tblkhachhang_nhacungcap` trên UAT đã có dữ liệu lạ | Migration dừng và báo |
+| Mã nền đổi sau review Đợt 1 | Chốt lại mã nền ở bước 0, SPEC lệch thì trình lại |
