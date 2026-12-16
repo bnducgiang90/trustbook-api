@@ -20,10 +20,26 @@ REVOKE UPDATE, DELETE ON portal_v2.period_log, portal_v2.opening_log, portal_v2.
 REVOKE DELETE ON commerce.trial FROM :"app_role";
 REVOKE UPDATE, DELETE ON portal_v2.voucher_number_registry FROM :"app_role";
 REVOKE DELETE ON portal_v2.voucher_counter FROM :"app_role";
+-- Voucher entry: the kind catalog is fixed by migration, a unit setting is changed but never removed.
+REVOKE INSERT, UPDATE, DELETE ON portal_v2.voucher_kind FROM :"app_role";
+REVOKE DELETE ON portal_v2.voucher_setting FROM :"app_role";
 GRANT EXECUTE ON FUNCTION portal_v2.voucher_kind_code(text), portal_v2.next_voucher_number(text,integer,text,text,text), portal_v2.next_book_stt(text,integer) TO :"app_role";
 GRANT EXECUTE ON FUNCTION portal_v2.account_detail_source(text, text),
     portal_v2.upsert_partner_bank_account(text, text, text, text, boolean) TO :"app_role";
 GRANT EXECUTE ON PROCEDURE portal_v2.partner_profile_sync_v1(text, refcursor) TO :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.account_detail_valid(text,text,text), portal_v2.check_account_details(text,jsonb),
+    portal_v2.assert_number_scope(text,text,text,text,integer), portal_v2.fail(text,text,text,text,integer,text,text),
+    portal_v2.rows_of(jsonb,text), portal_v2.unit_setting(text), portal_v2.tax_type_code(text),
+    portal_v2.invoice_blank(jsonb), portal_v2.invoice_lines(text,text), portal_v2.invoice_status(text,text),
+    portal_v2.payload_invoice_status(jsonb,boolean), portal_v2.inventory_rows(text,date,date),
+    portal_v2.stock_warnings(text,date,jsonb), portal_v2.stock_detail_warnings(text,jsonb),
+    portal_v2.non_deductible_tax(jsonb), portal_v2.has_non_deductible(jsonb), portal_v2.check_deduction(jsonb,integer),
+    portal_v2.draft_kind(jsonb), portal_v2.draft_amount(jsonb), portal_v2.voucher_rows(text,text,date,date) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.voucher_list_v1(text,refcursor), portal_v2.voucher_counts_v1(text,refcursor),
+    portal_v2.voucher_kinds_v1(text,refcursor), portal_v2.taxable_goods_v1(text,refcursor),
+    portal_v2.voucher_setting_get_v1(text,refcursor), portal_v2.voucher_setting_save_v1(text,refcursor),
+    portal_v2.employee_search_v1(text,refcursor), portal_v2.employee_save_v1(text,refcursor),
+    portal_v2.review_invoice_v1(text,refcursor) TO :"app_role";
 
 -- Legacy accounting schema: read everything, write only what the portal and posting procedures need.
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"app_role";
@@ -32,6 +48,10 @@ GRANT INSERT, UPDATE ON public.k_orgs, public.k_users, public.tbldmnamtaichinh, 
   public.tblgiaodich_taikhoan, public.tblgiaodich_vattu TO :"app_role";
 -- Vouchers in a foreign currency also write the foreign currency book.
 GRANT INSERT ON public.tblgiaodich_ngoaite TO :"app_role";
+-- Employee catalog for account 141, and the issue details of a sales invoice filled in after posting. No money column.
+GRANT INSERT, UPDATE ON public.tbldmcanbo_141 TO :"app_role";
+GRANT UPDATE (mau_hoadon, kyhieu_hoadon, so_hoadon, ngay_hoadon, trang_thai_phat_hanh, nguon_cap_nhat, ma_tra_cuu,
+  nguoi_cap_nhat, thoi_gian_cap_nhat) ON public.tblchungtu_dtl_hoadon_banra TO :"app_role";
 GRANT INSERT ON public.tblchungtu_dtl_xuatvattu, public.tblchungtu_dtl_hoadon_banra, public.tblchungtu_dtl_tangtaisan,
   public.tblchungtu_dtl_giamtaisan, public.tblchungtu_dtl_khaohao TO :"app_role";
 GRANT USAGE ON SEQUENCE public.k_orgs_id_seq1, public.k_users_id_seq1 TO :"app_role";

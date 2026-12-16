@@ -38,7 +38,7 @@ class VoucherNumberingDatabaseTests {
             (5,'PT25-11','2025-01-01',7,'PT'),(6,'PT25-11','2025-01-01',8,'PT')
             ) as t(n,num,day,stt,kind)
             """, mst, mst);
-        assertEquals("TS+", jdbc.queryForObject("select portal_v2.voucher_kind_code('tangtaisan')", String.class));
+        assertEquals("TT", jdbc.queryForObject("select portal_v2.voucher_kind_code('tangtaisan')", String.class));
         assertEquals("PC25-13", number(mst,2025,"PC","a"));
         assertEquals("TS+25-4", number(mst,2025,"TS+","b"));
         assertEquals("PT25-12", number(mst,2025,"PT","c"));
@@ -135,7 +135,7 @@ class VoucherNumberingDatabaseTests {
                 .put("uid",action.equals("sign") ? "signer" : "admin").put("action",action)
                 .put("version",version).put("validReason",true);
         var result=review(c,"review_decide_v1",input);
-        assertEquals(5,result.size());
+        assertEquals(6,result.size());
         assertEquals(version+1,result.path("version").asInt());
         if (!action.equals("return")) assertEquals(result,review(c,"review_decide_v1",input));
         return result;
@@ -184,7 +184,8 @@ class VoucherNumberingDatabaseTests {
                 UUID id=UUID.randomUUID(), receipt=UUID.randomUUID();
                 var input=mapper.createObjectNode().put("mst",mst).put("uid","author").put("year",2026)
                         .put("id",id.toString()).put("day","2026-01-15").put("kind","phieunhapvattucongcu").put("title","B2");
-                input.putObject("payload").putArray("entries").addObject().put("debit","156").put("credit","331").put("amount",100);
+                input.putObject("payload").put("currency","VND").putObject("header").put("tenDonVi","B2");
+                ((com.fasterxml.jackson.databind.node.ObjectNode) input.get("payload")).putArray("entries").addObject().put("debit","156").put("credit","331").put("amount",100);
                 var pending=review(c,"review_submit_v1",input);
                 assertTrue(pending.required("voucher_number").isNull());
                 assertTrue(decide(c,id,1,"return").required("stt_gs").isNull());
