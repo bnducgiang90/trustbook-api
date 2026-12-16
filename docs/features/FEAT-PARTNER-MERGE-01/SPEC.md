@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Feature ID | `FEAT-PARTNER-MERGE-01` · task `TASK-C1-BE`, `TASK-C1-FE`, `TASK-C1-REV` |
-| Trạng thái | **Rev 1 · APPROVED tại Human Gate 1** · PO duyệt 16/12/2026. Đang lập trình |
+| Trạng thái | **Rev 1.1 · APPROVED tại Human Gate 1** · PO duyệt 16/12/2026. Đang lập trình. Rev 1.1 chỉ làm rõ kỹ thuật ở mục 4.2, 4.3, 5.2 theo câu hỏi của worker BE, không đổi nghiệp vụ |
 | Vị trí | Việc đầu tiên của Đợt 2. Kế hoạch chung: `PLAN.md`, cùng thư mục |
 | Nguồn yêu cầu | `docs/input/Phân rã scope 15-12-2026.md`: mục #11, GD11, GD12, TT10, DB9, DB10, TH5, mục 4.5 và câu 11. PO chốt theo đề xuất ngày 16/12/2026 |
 | Mã nền | BE `f1a23c7a4abcc0b15d2bf052f8f7721345a877a0` · FE `01c89569bb012afc3f3a13504f0436ea8e9e0ad1`, nhánh `feature/trustbook-commerce`, đã có Đợt 1. Khảo sát ở BE `9437a42`, FE `5d9e19b`; từ đó tới mã nền chỉ thêm tài liệu |
@@ -105,7 +105,7 @@ H3 đọc từ mã nguồn. Chưa biết dữ liệu thật trên UAT có bao nh
 
 Migration `portal-partner-v1.sql`, chạy lại nhiều lần cho cùng kết quả:
 
-1. Nếu `tblkhachhang_nhacungcap` đã có dòng mà không có trong `partner_alias` thì **dừng và báo**. Không ghi đè dữ liệu lạ.
+1. Nếu `tblkhachhang_nhacungcap` có dòng **không có trong `partner_alias` và `updated_by` đang trống** thì **dừng và báo**, không ghi đè dữ liệu lạ. Đối tác tạo trên BE mới không có `partner_alias` nhưng luôn có `updated_by`, nên chạy lại migration không bị dừng. Kiểm xong thì đặt `updated_by` thành `NOT NULL`.
 2. Mỗi dòng cũ thành một đối tác và một dòng `partner_alias`. Vai trò lấy theo bảng gốc, cộng thêm cờ vai trò đang bật trên dòng đó.
 3. **Giữ mã cũ** làm mã đối tác khi mã đó không tồn tại ở bảng còn lại của cùng đơn vị và dài tối đa 15 ký tự. Mã có ở cả hai bảng thì **cả hai dòng đều nhận mã mới** `DT…`, kể cả khi là cùng một công ty. Nhờ vậy một mã cũ không bao giờ chỉ nhầm người, kể cả sau khi hoàn tác.
 4. **Tự ghép** một cặp khi đủ cả ba: cùng MST và mỗi bảng có đúng một dòng với MST đó; trùng tên sau khi chuẩn hóa; địa chỉ, điện thoại, email không mâu thuẫn. Lần tự ghép có lịch sử và hoàn tác được như ghép tay.
@@ -119,7 +119,7 @@ Một hàm chung `portal_v2.partner_resolve(mst, source, code)`, và một bản
 
 1. `partner_alias` theo `(mst, source, code)`.
 2. Mã đối tác hiện hành.
-3. MST, chỉ khi có đúng một đối tác chưa bị ghép mang MST đó.
+3. MST: lấy **mọi** đối tác của đơn vị mang MST đó, kể cả đối tác đã bị ghép, đưa từng đối tác về đối tác giữ lại, và chỉ nhận khi ra **đúng một** kết quả. Ra từ hai trở lên thì coi như không thấy. Đối tác giữ lại đổi sang MST khác lúc ghép thì MST trước khi ghép (trong `partner_merge.before` của lần ghép chưa hoàn tác) vẫn được tính là của đối tác đó.
 4. Không thấy thì trả `null`, báo cáo hiện "Chưa xác định".
 
 Kết quả luôn đi tiếp theo `gop_vao`. `source` của một dòng sổ: TK `131*` là `customer`; TK `331*` là `customer` nếu chứng từ thuộc `purchase.receipt` hoặc `purchase.payment`, còn lại là `supplier`.
@@ -170,7 +170,7 @@ File rollback đưa procedure về bản nền, chép các đối tác tạo ho�
 | `POST /portal/partner-merges` | `{id, keep, merge[], values{}, versions{}}` | `{id, partner}`. Gửi lại cùng `id` và nội dung nhận kết quả cũ |
 | `POST /portal/partner-merges/{id}/undo` | `{reason}` | `{id, partners[]}`. Gửi lại nhận kết quả cũ |
 
-`values` chỉ nhận tên, MST, địa chỉ, huyện, tỉnh, điện thoại, email, giám đốc, kế toán, lĩnh vực. Trường lạ trả 400.
+`values` chỉ nhận `name`, `tax_code`, `address`, `district`, `province`, `phone`, `email`, `director`, `accountant`, `business`. Trường lạ trả 400. `partner` và `partners[]` trong mọi kết quả dùng đúng các tên này, thêm `id`, `is_customer`, `is_supplier`, `active`, `version`. Ví dụ JSON đầy đủ của bốn route do worker BE ghi ở `PLAN.md`, mục tiến độ BE, trước khi FE bắt đầu.
 
 `RouteContractTests` từ 201 thành **205**, `route_trace.py` từ 205 thành **209**.
 
@@ -222,7 +222,7 @@ Biểu mẫu nằm ngay trong trang, không dùng hộp thoại nhập liệu. C
 | AC-11 | Chọn một khách hàng cho TK 331 qua "Xem tất cả": ghi sổ được và đối tác có thêm vai trò Nhà cung cấp |
 | AC-12 | Thêm đối tác trùng MST bị hỏi lại kèm danh sách. Xác nhận chi nhánh thì tạo được. MST trống không bị hỏi |
 | AC-13 | Mã tự gõ trùng với một mã cũ của đơn vị bị từ chối |
-| AC-14 | Dòng sổ có mã không tồn tại hiện "Chưa xác định" và vẫn nằm trong tổng |
+| AC-14 | Dòng sổ có mã không tồn tại hiện "Chưa xác định" và vẫn nằm trong tổng. Dòng cũ lưu MST: ghép B (MST X) vào A (MST Y) thì dòng lưu X và dòng lưu Y đều ra A. Nếu còn đối tác C khác cũng mang MST X thì dòng lưu X là "Chưa xác định" cả trước và sau khi ghép, không chuyển sang C |
 | AC-15 | Kế toán không có quyền quản trị gọi thẳng API ghép hoặc hoàn tác bị 403. Mã của đơn vị khác bị 404 |
 | AC-16 | Tài khoản ứng dụng ghi vào hai bảng cũ bị từ chối. FE của Đợt 1 thêm, sửa, ngừng dùng khách hàng và nhà cung cấp vẫn thành công |
 | AC-17 | Migration chạy hai lần cho cùng kết quả. Bảng đích có dữ liệu lạ thì dừng. Rollback giữ được đối tác tạo sau khi chuyển |
