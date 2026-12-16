@@ -3,10 +3,10 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Feature ID | `FEAT-PARTNER-MERGE-01` · task `TASK-C1-BE`, `TASK-C1-FE`, `TASK-C1-REV` |
-| Trạng thái | **Rev 1 · APPROVED tại Human Gate 1** · PO duyệt 16/12/2026. Chưa lập trình, chờ Đợt 1 merge |
+| Trạng thái | **Rev 1 · APPROVED tại Human Gate 1** · PO duyệt 16/12/2026. Đang lập trình |
 | Vị trí | Việc đầu tiên của Đợt 2. Kế hoạch chung: `PLAN.md`, cùng thư mục |
 | Nguồn yêu cầu | `docs/input/Phân rã scope 15-12-2026.md`: mục #11, GD11, GD12, TT10, DB9, DB10, TH5, mục 4.5 và câu 11. PO chốt theo đề xuất ngày 16/12/2026 |
-| Mã đã khảo sát | BE `9437a42` · FE `5d9e19b` (hai PR của Đợt 1, chưa merge). **Mã nền chính thức chốt lại sau khi Đợt 1 được merge** |
+| Mã nền | BE `f1a23c7a4abcc0b15d2bf052f8f7721345a877a0` · FE `01c89569bb012afc3f3a13504f0436ea8e9e0ad1`, nhánh `feature/trustbook-commerce`, đã có Đợt 1. Khảo sát ở BE `9437a42`, FE `5d9e19b`; từ đó tới mã nền chỉ thêm tài liệu |
 | Mức rủi ro | Cao: đổi danh mục gốc, chạm báo cáo công nợ và chuyển dữ liệu cũ |
 
 ---

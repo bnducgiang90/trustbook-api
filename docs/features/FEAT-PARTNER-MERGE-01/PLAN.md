@@ -2,9 +2,9 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | **Rev 1 · APPROVED tại Human Gate 1** · PO duyệt 16/12/2026. Chưa lập trình |
+| Trạng thái | **Rev 1 · APPROVED tại Human Gate 1** · PO duyệt 16/12/2026. Việc 1 đang lập trình |
 | Nguồn | `docs/input/Phân rã scope 15-12-2026.md`, mục 4, 5, 6 |
-| Điều kiện bắt đầu lập trình | Đợt 1 (`FEAT-VOUCHER-ENTRY-01`) đã review, nghiệm thu và merge |
+| Điều kiện bắt đầu lập trình | Đợt 1 (`FEAT-VOUCHER-ENTRY-01`) đã merge vào `feature/trustbook-commerce`. **PO quyết ngày 16/12/2026:** không chờ review Đợt 1, lập trình việc 1 trước rồi review và test một lượt cho cả hai |
 | Cách chạy | 4 Pha cho **từng việc**. Mỗi việc phát hành riêng, chạy ổn rồi mới sang việc sau |
 
 ---
@@ -13,7 +13,7 @@
 
 | Thứ tự | Feature | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|---|
-| 1 | `FEAT-PARTNER-MERGE-01` | Gộp khách hàng và nhà cung cấp | Đợt 1 đã merge | SPEC đã duyệt 16/12/2026, chưa lập trình |
+| 1 | `FEAT-PARTNER-MERGE-01` | Gộp khách hàng và nhà cung cấp | Đợt 1 đã merge | SPEC đã duyệt 16/12/2026, đang lập trình |
 | 2 | `FEAT-ITEM-WAREHOUSE-01` | Một vật tư ở nhiều kho, thêm nhanh vật tư trên phiếu. Đề xuất làm kèm ô "Không khấu trừ" và câu nhắc cấp số ở màn Mua hàng | Việc 1 đã phát hành | Chưa viết SPEC |
 | 3 | `FEAT-STOCK-COST-01` | Tính giá vốn bình quân sau mỗi lần nhập, giá vốn tham khảo khi xuất | Việc 2, và đã đủ tồn đầu kỳ | Chưa viết SPEC |
 | 4 | `FEAT-VOUCHER-RENUMBER-01` | Đánh số lại chứng từ, xem trước, lịch sử | Đợt 1 đã merge. Không phụ thuộc việc 1 đến 3 | Chưa viết SPEC |
@@ -45,8 +45,8 @@ Các quyết định này cần ghi vào `DIEM-SUY-LUAN-GUI-ANH-CHUNG.md` để 
 SPEC: `SPEC.md`, cùng thư mục. Trong Git, hai file nằm ở `klktaccouting-v2/docs/features/FEAT-PARTNER-MERGE-01/` với tên `SPEC.md` và `PLAN.md`.
 
 ```
-Đợt 1 merge → kiểm kê UAT (chỉ đọc) → TASK-C1-BE → PR BE mở, test DB xanh
-→ TASK-C1-FE → TASK-C1-REV (tối đa 2 vòng) → Human Gate 2
+Đợt 1 merge → TASK-C1-BE → PR BE mở, test DB xanh → TASK-C1-FE
+→ TASK-C1-REV gộp cả Đợt 1 (tối đa 2 vòng) → Human Gate 2 → kiểm kê UAT → triển khai
 ```
 
 ### 3.1 `TASK-C1-BE`, một worker `[DEV-BE]`
@@ -79,6 +79,8 @@ Trước khi sửa, worker phải liệt kê **mọi** đường đọc, ghi hai
 
 Trọng tâm: mã trùng giữa hai bảng, tổng 131 và 331 trước và sau, ranh giới giữa hai đơn vị, ghép đồng thời, hoàn tác nhiều lớp, FE Đợt 1 với BE mới. Tối đa 2 vòng.
 
+Lượt này **gộp cả `TASK-B4-REV` của Đợt 1**: soát phần Đợt 1 theo PLAN của `FEAT-VOUCHER-ENTRY-01` mục 4, và hai thao tác FE chưa thử trên trình duyệt (sửa hóa đơn kèm lý do, chọn dòng tra cứu bằng mũi tên và Enter). Hai PR của việc 1 để mở, không merge trước khi review xong, để Đợt 1 vẫn phát hành riêng được.
+
 ### 3.4 Cổng kiểm chứng
 
 - **BE:** `ArchitectureCheck` 0 vi phạm; `test_architecture.py`; `route_trace.py` 209; `RouteContractTests` 205; `mvn test` chạy thật trên DB cô lập, không lỗi; thử bằng tài khoản ứng dụng `trustbook_agent_app`.
@@ -102,4 +104,4 @@ Trọng tâm: mã trùng giữa hai bảng, tổng 131 và 331 trước và sau,
 | Còn đường ghi vào bảng cũ bị bỏ sót | Thu quyền ghi, nên đường bị sót báo lỗi ngay khi test thay vì ghi âm thầm |
 | Báo cáo chậm vì tra mã từng dòng | Tra theo tập dòng, có chỉ mục, đo ở AC-18 |
 | `tblkhachhang_nhacungcap` trên UAT đã có dữ liệu lạ | Migration dừng và báo |
-| Mã nền đổi sau review Đợt 1 | Chốt lại mã nền ở bước 0, SPEC lệch thì trình lại |
+| Review gộp tìm ra lỗi ở Đợt 1 sau khi đã viết việc 1 | Sửa lỗi Đợt 1 ở PR riêng vào `feature/trustbook-commerce`, rồi cập nhật hai nhánh của việc 1. SPEC lệch thì trình lại |
