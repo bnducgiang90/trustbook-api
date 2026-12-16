@@ -752,7 +752,7 @@ DECLARE
     v_name text := portal_v2.partner_name_key(p->>'search');
     v_may boolean := portal_v2.partner_manager(p->>'mst', p->>'uid');
 BEGIN
-    IF v_tab NOT IN ('suggested', 'done') OR v_page < 1 OR v_size < 1 OR v_size > 100 THEN
+    IF v_tab NOT IN ('suggested', 'done') OR v_page < 1 OR v_page > 1000000 OR v_size < 1 OR v_size > 100 THEN
         PERFORM portal_v2.fail('V0400', 'validation_failed', 'Bộ lọc danh sách ghép không hợp lệ.');
     END IF;
 

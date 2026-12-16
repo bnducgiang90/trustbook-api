@@ -178,6 +178,7 @@ class PartnerMergeDatabaseTests {
         assertEquals(1, list("?page=2&size=1").get("rows").size());
         refused(send(mst, "boss", get(BASE + "?tab=all")), 400, "validation_failed");
         refused(send(mst, "boss", get(BASE + "?size=0")), 400, "validation_failed");
+        refused(send(mst, "boss", get(BASE + "?page=2147483647")), 400, "validation_failed");
 
         var done = list("?tab=done");
         assertEquals(1, done.get("total").asInt(), "the pair the migration merged by itself");
