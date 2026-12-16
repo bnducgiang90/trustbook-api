@@ -1,8 +1,12 @@
 package org.klkt.klktaccouting.controller.voucher;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.klkt.klktaccouting.core.database.PostgresErrors;
+import org.klkt.klktaccouting.exception.VoucherRuleErrors;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -11,11 +15,14 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.sql.SQLException;
 
 @Order(0)
-@RestControllerAdvice(basePackages = "org.klkt.klktaccouting.controller.voucher")
+@RestControllerAdvice(basePackages = "org.klkt.klktaccouting.controller.voucher",
+        annotations = VoucherRuleErrors.class)
 public class VoucherErrors {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<JsonNode> invalid(IllegalArgumentException error) {
-        return ResponseEntity.badRequest().body(JsonNodeFactory.instance.objectNode().put("message",error.getMessage()));
+        return ResponseEntity.badRequest().body(body(error.getMessage(), "validation_failed", null));
     }
 
     @ExceptionHandler(SQLException.class)
@@ -27,7 +34,30 @@ public class VoucherErrors {
             case "V0409","TBLCK" -> 409;
             default -> throw error;
         };
-        return ResponseEntity.status(status).body(JsonNodeFactory.instance.objectNode()
-                .put("message",PostgresErrors.message(error,"Yêu cầu không hợp lệ.")));
+        String fallback = switch (error.getSQLState()) {
+            case "V0403" -> "not_allowed";
+            case "V0404" -> "not_found";
+            case "V0409" -> "version_conflict";
+            case "TBLCK" -> "period_locked";
+            default -> "validation_failed";
+        };
+        return ResponseEntity.status(status).body(body(PostgresErrors.message(error,"Yêu cầu không hợp lệ."),
+                fallback, PostgresErrors.detail(error)));
+    }
+
+    // The database names the code and the fields; Java only forwards them.
+    private static ObjectNode body(String message, String fallback, String detail) {
+        var result = JsonNodeFactory.instance.objectNode().put("message", message).put("code", fallback);
+        var errors = result.putArray("errors");
+        if (detail != null && detail.startsWith("{")) {
+            try {
+                var parsed = JSON.readTree(detail);
+                if (parsed.hasNonNull("code")) result.put("code", parsed.get("code").asText());
+                if (parsed.path("errors").isArray()) parsed.get("errors").forEach(errors::add);
+            } catch (JsonProcessingException ignored) {
+                // A detail that is not ours, for example from a built-in constraint.
+            }
+        }
+        return result;
     }
 }

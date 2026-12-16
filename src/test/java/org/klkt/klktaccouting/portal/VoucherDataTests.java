@@ -99,7 +99,8 @@ class VoucherDataTests {
     }
 
     @Test void headerLimitsAndCash() throws Exception {
-        header.put("hinhThucTT","CK"); reject();
+        // Cash vouchers may be paid by transfer (SPEC B); account 111 is still required.
+        header.put("hinhThucTT","CK"); service.submit(user,input);
         header.put("hinhThucTT","Tiền mặt").put("email","a@b"); reject();
         header.put("email","a@b.co").put("soTaiKhoan","0".repeat(51)); reject();
         header.put("soTaiKhoan","0".repeat(50)).put("nganHang","A".repeat(151)); reject();
@@ -140,7 +141,7 @@ class VoucherDataTests {
 
     @Test void migrationOrderGrantsAndGuards() throws Exception {
         assertTrue(Files.readString(Path.of("deploy/render/apply-migrations.py"))
-                .contains("'product-v5', 'portal-voucher-data-v1', 'portal-voucher-numbering-v1'"));
+                .contains("'product-v5', 'portal-voucher-data-v1', 'portal-voucher-entry-v1', 'portal-voucher-numbering-v1'"));
         String grants = sql("grants");
         String block = grants.substring(grants.indexOf("BEGIN;"),grants.indexOf("COMMIT;"));
         for (String name : new String[]{"account_detail_source","upsert_partner_bank_account","partner_profile_sync_v1"}) {

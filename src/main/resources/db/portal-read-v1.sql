@@ -27,23 +27,23 @@ begin
         sort_sql := 'code';
     when 'PARTNER_BANKS' then
         source_sql := $view$
-            select partner,code,name,is_default::text as is_default from (
-                select distinct on (partner, code) partner,code,name,is_default
+            select partner,code,name,is_default::text as is_default,active::text as active from (
+                select distinct on (partner, code) partner,code,name,is_default,active
                 from scope s cross join lateral (
                     select b.partner_tax_code partner,b.account_number code,b.bank_name name,
-                           b.is_default,b.updated_at,1 priority
+                           b.is_default,b.updated_at,1 priority,b.active
                     from portal_v2.partner_bank_account b where b.mst=s.mst
                     union all
-                    select btrim(c.mst_kh_ncc),btrim(c.tai_khoan),coalesce(btrim(c.ngan_hang),''),true,null,2
+                    select btrim(c.mst_kh_ncc),btrim(c.tai_khoan),coalesce(btrim(c.ngan_hang),''),true,null,2,true
                     from public.tbldmkhachhang c where c.mst=s.mst and coalesce(c.trang_thai,1)=1
                     union all
-                    select btrim(v.mst_kh_ncc),btrim(v.tai_khoan),coalesce(btrim(v.ngan_hang),''),true,null,3
+                    select btrim(v.mst_kh_ncc),btrim(v.tai_khoan),coalesce(btrim(v.ngan_hang),''),true,null,3,true
                     from public.tbldmnhacungcap v where v.mst=s.mst and coalesce(v.trang_thai,1)=1
                 ) u
                 where nullif(btrim(partner),'') is not null and nullif(btrim(code),'') is not null
                   and (s.ref='' or partner=btrim(s.ref))
                 order by partner,code,priority asc,is_default desc,(nullif(name,'') is null) asc,updated_at desc nulls last
-            ) chosen
+            ) chosen cross join scope f where chosen.active or f.status='all'
         $view$;
         sort_sql := 'partner, is_default desc, code';
     when 'PARTNERS' then
@@ -58,16 +58,25 @@ begin
               c.id::text customer_id,v.id::text supplier_id,
               v.ten_congty supplier_name,coalesce(c.dia_chi,v.dia_chi) address,coalesce(c.dien_thoai,v.dien_thoai) phone,
               c.du_no::text customer_debit,c.du_co::text customer_credit,v.du_no::text supplier_debit,v.du_co::text supplier_credit,
-              coalesce(nullif(btrim(c.tai_khoan),''),nullif(btrim(v.tai_khoan),''),pb.account_number) bank_account,
-              case when nullif(btrim(c.tai_khoan),'') is not null then coalesce(btrim(c.ngan_hang),'')
-                   when nullif(btrim(v.tai_khoan),'') is not null then coalesce(btrim(v.ngan_hang),'')
+              coalesce(card.customer_account,card.supplier_account,pb.account_number) bank_account,
+              case when card.customer_account is not null then coalesce(btrim(c.ngan_hang),'')
+                   when card.supplier_account is not null then coalesce(btrim(v.ngan_hang),'')
                    else pb.bank_name end bank,
               coalesce(nullif(btrim(c.email),''),nullif(btrim(v.email),'')) email
             from customers c full join suppliers v on c.mst_kh_ncc=v.mst_kh_ncc and nullif(trim(c.mst_kh_ncc),'') is not null
               and c.copies=1 and v.copies=1
+            cross join lateral (
+                -- A deactivated account stays on the old card columns but is no longer suggested.
+                select case when not exists(select from portal_v2.partner_bank_account x where x.mst=c.mst
+                            and x.partner_tax_code=btrim(c.mst_kh_ncc) and x.account_number=btrim(c.tai_khoan) and not x.active)
+                        then nullif(btrim(c.tai_khoan),'') end as customer_account,
+                    case when not exists(select from portal_v2.partner_bank_account x where x.mst=v.mst
+                            and x.partner_tax_code=btrim(v.mst_kh_ncc) and x.account_number=btrim(v.tai_khoan) and not x.active)
+                        then nullif(btrim(v.tai_khoan),'') end as supplier_account
+            ) card
             left join lateral (
                 select b.account_number,b.bank_name from portal_v2.partner_bank_account b
-                where b.mst=coalesce(c.mst,v.mst) and b.partner_tax_code=coalesce(c.mst_kh_ncc,v.mst_kh_ncc)
+                where b.mst=coalesce(c.mst,v.mst) and b.partner_tax_code=coalesce(c.mst_kh_ncc,v.mst_kh_ncc) and b.active
                 order by b.is_default desc,b.updated_at desc,b.account_number limit 1
             ) pb on true
         $view$;
@@ -118,10 +127,10 @@ begin
         sort_sql := 'date desc,code,book_number,line';
     when 'INVOICES' then
         source_sql := $view$
-            select 'Mua vào' kind, ngay_hoadon::date::text date, so_hoadon code, kyhieu_hoadon series, nguoi_muaban partner, mst_nguoi_muaban tax_code, tien_hang::text net, thue::text tax, tongtien::text gross, hdr_id::text document_id
+            select 'Mua vào' kind, ngay_hoadon::date::text date, so_hoadon code, kyhieu_hoadon series, nguoi_muaban partner, mst_nguoi_muaban tax_code, tien_hang::text net, thue::text tax, tongtien::text gross, hdr_id::text document_id, (not coalesce(khong_khau_tru,false))::text deductible
              from public.tblchungtu_dtl_hoadon i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
              union all
-             select 'Bán ra', ngay_hoadon::date::text, so_hoadon, kyhieu_hoadon, nguoi_muaban, mst_nguoi_muaban, tien_hang::text, thue::text, tongtien::text, hdr_id::text
+             select 'Bán ra', ngay_hoadon::date::text, so_hoadon, kyhieu_hoadon, nguoi_muaban, mst_nguoi_muaban, tien_hang::text, thue::text, tongtien::text, hdr_id::text, null::text
              from public.tblchungtu_dtl_hoadon_banra i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
         $view$;
         sort_sql := 'date desc,code';
@@ -140,10 +149,12 @@ begin
         sort_sql := 'account';
     when 'VAT' then
         source_sql := $view$
-            select kind, count(*) invoices, sum(net)::text net, sum(tax)::text tax, sum(gross)::text gross from (
-             select 'Mua vào' kind, tien_hang net, thue tax, tongtien gross from public.tblchungtu_dtl_hoadon i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
+            select kind, count(*) invoices, sum(net)::text net, sum(tax)::text tax, sum(gross)::text gross,
+              sum(deductible)::text deductible_tax from (
+             select 'Mua vào' kind, tien_hang net, thue tax, tongtien gross,
+              case when coalesce(khong_khau_tru,false) then 0 else thue end deductible from public.tblchungtu_dtl_hoadon i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
              union all
-             select 'Bán ra', tien_hang, thue, tongtien from public.tblchungtu_dtl_hoadon_banra i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
+             select 'Bán ra', tien_hang, thue, tongtien, null from public.tblchungtu_dtl_hoadon_banra i, scope s where i.mst=s.mst and ngay_hoadon >= s.start_date and ngay_hoadon < s.end_date + 1
              ) invoices group by kind
         $view$;
         sort_sql := 'kind';
@@ -271,24 +282,9 @@ begin
         sort_sql := 'date desc,series,code';
     when 'INVENTORY' then
         source_sql := $view$
-            with movement as (
-              select ma_vattu code,tk_no_ma_kho warehouse,ten_vattu name,soluong qty,thanh_tien amount,ngay_ct dt,1 dir
-              from public.tblchungtu_dtl_nhapvattu t,scope s where t.mst=s.mst and ngay_ct>=date_trunc('year',s.start_date) and ngay_ct<s.end_date+1
-              union all select ma_vattu,tk_co_ma_kho,ten_vattu,soluong,thanh_tien,ngay_ct,-1
-              from public.tblchungtu_dtl_xuatvattu t,scope s where t.mst=s.mst and ngay_ct>=date_trunc('year',s.start_date) and ngay_ct<s.end_date+1
-            ), flows as (
-              select code,warehouse,max(name) name,
-                sum(dir*qty) filter(where dt<s.start_date) prior,
-                sum(qty) filter(where dt>=s.start_date and dir=1) incoming,
-                sum(qty) filter(where dt>=s.start_date and dir=-1) outgoing
-              from movement cross join scope s group by code,warehouse
-            ), opening as (
-              select ma_vattu code,ma_kho warehouse,max(ten_vattu) name,sum(luong_dau_ky) qty
-              from public.tbldmvattu_hanghoa t,scope s where t.mst=s.mst and nam::text=extract(year from s.start_date)::int::text group by ma_vattu,ma_kho
-            ) select coalesce(o.code,f.code) code,coalesce(o.name,f.name) name,coalesce(o.warehouse,f.warehouse) warehouse,
-              (o.qty+coalesce(f.prior,0))::text opening_qty,coalesce(f.incoming,0)::text incoming,coalesce(f.outgoing,0)::text outgoing,
-              (o.qty+coalesce(f.prior,0)+coalesce(f.incoming,0)-coalesce(f.outgoing,0))::text closing_qty
-              from opening o full join flows f on o.code=f.code and o.warehouse=f.warehouse
+            select r.code,r.name,r.warehouse,r.opening_qty::text opening_qty,r.incoming::text incoming,
+              r.outgoing::text outgoing,r.closing_qty::text closing_qty,r.on_hand::text on_hand
+              from scope s cross join lateral portal_v2.inventory_rows(s.mst,s.start_date,s.end_date) r
         $view$;
         sort_sql := 'code,warehouse';
     when 'ASSETMOVES' then
@@ -330,7 +326,7 @@ begin
     else raise exception 'Unknown portal view' using errcode='P0002';
     end case;
     open p_result for execute format($page$
-        with scope(mst,start_date,end_date,ref) as (values ($1,$2,$3,$4)),
+        with scope(mst,start_date,end_date,ref,status) as (values ($1,$2,$3,$4,$8)),
         records as (%s),
         filtered as (select r.* from records r where strpos(lower(r::text),lower($5)) > 0),
         batch as (select * from filtered f order by %s, f::text limit $6 offset $7)
@@ -339,7 +335,7 @@ begin
         order by %s, b::text
     $page$, source_sql, sort_sql, sort_sql)
     using p->>'mst', (p->>'from')::date, (p->>'to')::date, p->>'ref', p->>'search',
-          (p->>'size')::integer, (p->>'offset')::bigint;
+          (p->>'size')::integer, (p->>'offset')::bigint, coalesce(p->>'status','');
 end $proc$;
 
 create or replace procedure portal_v2.workload_v1(in p_params text,inout p_result refcursor)

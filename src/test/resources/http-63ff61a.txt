@@ -73,6 +73,7 @@ GET /api/portal/opening
 GET /api/portal/opening/{tab}/columns
 GET /api/portal/opening/{tab}/export
 GET /api/portal/periods
+GET /api/portal/settings/vouchers
 GET /api/portal/shares/mine
 GET /api/portal/shares/{id}
 GET /api/portal/voucher-reviews
@@ -176,6 +177,7 @@ POST /api/portal/periods/unlock
 POST /api/portal/shares
 POST /api/portal/voucher-reviews
 POST /api/portal/voucher-reviews/{id}
+POST /api/portal/voucher-reviews/{id}/invoice
 POST /api/purchases/{mst}/{period}/{id}
 POST /api/purchases/{mst}/{period}/{id}/payments
 PUT /api/account/avatar
@@ -193,6 +195,7 @@ PUT /api/commerce/workspaces/{wid}/units/{mst}/period
 PUT /api/portal/access/people
 PUT /api/portal/access/profile
 PUT /api/portal/notices/muted
+PUT /api/portal/settings/vouchers
 PUT /api/portal/voucher-reviews/assignment
 PUT /api/portal/voucher-reviews/period
 PUT /api/portal/work/{category}/{id}
