@@ -1,0 +1,372 @@
+-- FEAT-PARTNER-MERGE-01: one partner catalogue per unit in public.tblkhachhang_nhacungcap (SPEC 4).
+-- Can run again: cards already converted are skipped. No ledger line and no voucher row is changed.
+-- tbldmkhachhang and tbldmnhacungcap are kept as they are; grants.sql takes the write right away from the application.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION portal_v2.partner_name_key(p_text text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+SELECT nullif(btrim(regexp_replace(replace(regexp_replace(normalize(lower(coalesce(p_text, '')), NFD),
+    '[̀-ͯ]', '', 'g'), 'đ', 'd'), '\s+', ' ', 'g')), '')
+$$;
+
+ALTER TABLE public.tblkhachhang_nhacungcap
+    ADD COLUMN IF NOT EXISTS du_no_ncc numeric,
+    ADD COLUMN IF NOT EXISTS du_co_ncc numeric,
+    ADD COLUMN IF NOT EXISTS email varchar(254),
+    ADD COLUMN IF NOT EXISTS trang_thai smallint DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS gop_vao varchar(20),
+    ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS created_at timestamptz,
+    ADD COLUMN IF NOT EXISTS updated_at timestamptz,
+    ADD COLUMN IF NOT EXISTS updated_by text,
+    -- Roles the software added by itself when posting (SPEC B3), so an undo can tell them apart.
+    ADD COLUMN IF NOT EXISTS lich_su jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.tblkhachhang_nhacungcap ALTER COLUMN created_at SET DEFAULT now();
+
+-- Old code of each catalogue -> partner. Rows are only ever added.
+CREATE TABLE IF NOT EXISTS portal_v2.partner_alias (
+    mst text NOT NULL,
+    source text NOT NULL CHECK (source IN ('customer', 'supplier')),
+    old_id text NOT NULL,
+    partner_id text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (mst, source, old_id)
+);
+CREATE INDEX IF NOT EXISTS partner_alias_partner_idx ON portal_v2.partner_alias (mst, partner_id);
+CREATE INDEX IF NOT EXISTS partner_alias_old_idx ON portal_v2.partner_alias (mst, old_id);
+
+CREATE TABLE IF NOT EXISTS portal_v2.partner_merge (
+    id uuid PRIMARY KEY,
+    mst text NOT NULL,
+    kept_id text NOT NULL,
+    merged_ids text[] NOT NULL,
+    kept_values jsonb,
+    before jsonb NOT NULL,
+    request jsonb,
+    actor text NOT NULL,
+    at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    undone_by text,
+    undone_at timestamptz,
+    undo_reason text
+);
+CREATE INDEX IF NOT EXISTS partner_merge_unit_idx ON portal_v2.partner_merge (mst, at DESC);
+
+-- Rows that neither this migration nor the application wrote are somebody else's data: stop and look (SPEC 4.2).
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM public.tblkhachhang_nhacungcap k WHERE k.updated_by IS NULL
+               AND NOT EXISTS (SELECT FROM portal_v2.partner_alias a WHERE a.mst = k.mst AND a.partner_id = k.id)) THEN
+        RAISE EXCEPTION 'tblkhachhang_nhacungcap đã có dữ liệu không do phần mềm ghi. Dừng chuyển đổi để kiểm tra.';
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'partner_has_role') THEN
+        ALTER TABLE public.tblkhachhang_nhacungcap
+            ADD CONSTRAINT partner_has_role CHECK (khach_hang IS TRUE OR nha_cungcap IS TRUE),
+            ADD CONSTRAINT partner_not_into_itself CHECK (gop_vao IS DISTINCT FROM id);
+    END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS partner_tax_idx ON public.tblkhachhang_nhacungcap (mst, mst_kh_ncc);
+CREATE INDEX IF NOT EXISTS partner_target_idx ON public.tblkhachhang_nhacungcap (mst, gop_vao);
+
+-- A merged partner points at a partner that is not merged itself, so a chain or a cycle cannot exist.
+CREATE OR REPLACE FUNCTION portal_v2.partner_target_check()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_target text;
+BEGIN
+    -- Deferred: judge the row as it is at commit, not as it was at the statement.
+    SELECT gop_vao INTO v_target FROM public.tblkhachhang_nhacungcap WHERE mst = NEW.mst AND id = NEW.id;
+    IF v_target IS NOT NULL AND (
+            NOT EXISTS (SELECT FROM public.tblkhachhang_nhacungcap WHERE mst = NEW.mst AND id = v_target AND gop_vao IS NULL)
+            OR EXISTS (SELECT FROM public.tblkhachhang_nhacungcap WHERE mst = NEW.mst AND gop_vao = NEW.id)) THEN
+        RAISE EXCEPTION 'Đối tác % không được gộp vào một đối tác đã gộp.', NEW.id USING ERRCODE = 'V0409';
+    END IF;
+    RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS partner_target ON public.tblkhachhang_nhacungcap;
+CREATE CONSTRAINT TRIGGER partner_target AFTER INSERT OR UPDATE OF gop_vao ON public.tblkhachhang_nhacungcap
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION portal_v2.partner_target_check();
+
+-- Merge, undo, code numbering and catalogue writes of one unit run one after another (SPEC 4.5).
+CREATE OR REPLACE FUNCTION portal_v2.partner_lock(p_mst text)
+RETURNS void LANGUAGE sql AS $$
+SELECT pg_advisory_xact_lock(hashtextextended('partner|' || p_mst, 0))
+$$;
+
+-- Posting only reads the catalogue: many postings together, but never during a merge.
+CREATE OR REPLACE FUNCTION portal_v2.partner_lock_shared(p_mst text)
+RETURNS void LANGUAGE sql AS $$
+SELECT pg_advisory_xact_lock_shared(hashtextextended('partner|' || p_mst, 0))
+$$;
+
+CREATE OR REPLACE FUNCTION portal_v2.partner_code(p_number bigint)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+SELECT 'DT' || lpad(p_number::text, greatest(5, length(p_number::text)), '0')
+$$;
+
+-- Highest DT number in use, counting the codes of the two old catalogues.
+CREATE OR REPLACE FUNCTION portal_v2.partner_last_number(p_mst text)
+RETURNS bigint LANGUAGE sql STABLE AS $$
+SELECT coalesce(max(substring(code FROM '^DT([0-9]{1,12})$')::bigint), 0) FROM (
+    SELECT id::text AS code FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst
+    UNION ALL SELECT old_id FROM portal_v2.partner_alias WHERE mst = p_mst
+    UNION ALL SELECT id::text FROM public.tbldmkhachhang WHERE mst = p_mst
+    UNION ALL SELECT id::text FROM public.tbldmnhacungcap WHERE mst = p_mst) used
+$$;
+
+-- A code that already names a partner, or did before the migration, is never given to a new partner (SPEC 4.3).
+CREATE OR REPLACE FUNCTION portal_v2.partner_code_taken(p_mst text, p_code text)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+SELECT EXISTS (SELECT FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND id = p_code)
+    OR EXISTS (SELECT FROM portal_v2.partner_alias WHERE mst = p_mst AND old_id = p_code)
+$$;
+
+-- What a stored code means today (SPEC 4.3): old code of the catalogue the line came from, then a partner code,
+-- then a tax code that only one partner carries. Null means "Chưa xác định": nothing is guessed.
+-- When no unmerged partner carries the tax code and all merged ones that do ended in the same partner, it is that one.
+CREATE OR REPLACE FUNCTION portal_v2.partner_resolve(p_mst text, p_source text, p_code text)
+RETURNS text LANGUAGE sql STABLE AS $$
+SELECT coalesce(p.gop_vao, p.id)::text FROM (SELECT coalesce(
+    (SELECT partner_id FROM portal_v2.partner_alias WHERE mst = p_mst AND source = p_source AND old_id = p_code),
+    (SELECT id::text FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND id = p_code),
+    (SELECT CASE
+        WHEN count(*) FILTER (WHERE gop_vao IS NULL) = 1 THEN min(id::text) FILTER (WHERE gop_vao IS NULL)
+        WHEN count(*) FILTER (WHERE gop_vao IS NULL) = 0 AND count(DISTINCT coalesce(gop_vao, id)) = 1
+            THEN min(coalesce(gop_vao, id)::text) END
+     FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND mst_kh_ncc = p_code AND p_code NOT IN ('', '-'))
+) AS id) hit
+JOIN public.tblkhachhang_nhacungcap p ON p.mst = p_mst AND p.id = hit.id
+$$;
+
+-- The same rule for many codes at once, for reports. p_sources and p_codes run side by side.
+CREATE OR REPLACE FUNCTION portal_v2.partner_resolve_set(p_mst text, p_sources text[], p_codes text[])
+RETURNS TABLE(source text, code text, partner_id text) LANGUAGE sql STABLE AS $$
+WITH wanted AS (
+    SELECT DISTINCT u.s, u.c FROM unnest(p_sources, p_codes) u(s, c) WHERE u.c <> ''
+), partner AS (
+    SELECT id::text AS id, nullif(nullif(mst_kh_ncc, ''), '-') AS tax, gop_vao::text AS gop_vao
+    FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst
+), tax AS (
+    SELECT p.tax, count(*) FILTER (WHERE p.gop_vao IS NULL) AS unmerged, min(p.id) FILTER (WHERE p.gop_vao IS NULL) AS unmerged_id,
+        count(DISTINCT coalesce(p.gop_vao, p.id)) AS roots, min(coalesce(p.gop_vao, p.id)) AS root
+    FROM partner p WHERE p.tax IS NOT NULL GROUP BY p.tax
+)
+SELECT w.s, w.c, coalesce(q.gop_vao, q.id)
+FROM wanted w
+LEFT JOIN portal_v2.partner_alias a ON a.mst = p_mst AND a.source = w.s AND a.old_id = w.c
+LEFT JOIN partner d ON d.id = w.c
+LEFT JOIN tax t ON t.tax = w.c
+LEFT JOIN partner q ON q.id = coalesce(a.partner_id, d.id,
+    CASE WHEN t.unmerged = 1 THEN t.unmerged_id WHEN t.unmerged = 0 AND t.roots = 1 THEN t.root END)
+$$;
+
+-- Which old catalogue a ledger line read its code from: the purchase screen offers customers on TK 331 (SPEC H3).
+CREATE OR REPLACE FUNCTION portal_v2.partner_source(p_account text, p_purchase boolean)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+SELECT CASE WHEN p_account LIKE '131%' THEN 'customer'
+            WHEN p_account LIKE '331%' THEN CASE WHEN p_purchase THEN 'customer' ELSE 'supplier' END END
+$$;
+
+-- A code chosen or stored on a voucher being posted: as above, and among the partners of one tax code the only one
+-- that already has the role of this account.
+CREATE OR REPLACE FUNCTION portal_v2.partner_match(p_mst text, p_source text, p_code text)
+RETURNS text LANGUAGE sql STABLE AS $$
+SELECT coalesce(portal_v2.partner_resolve(p_mst, p_source, p_code),
+    (SELECT CASE WHEN count(*) = 1 THEN min(id::text) END FROM public.tblkhachhang_nhacungcap
+     WHERE mst = p_mst AND mst_kh_ncc = p_code AND p_code NOT IN ('', '-') AND gop_vao IS NULL
+       AND CASE p_source WHEN 'customer' THEN khach_hang WHEN 'supplier' THEN nha_cungcap END))
+$$;
+
+CREATE OR REPLACE FUNCTION portal_v2.partner_add(p_one numeric, p_two numeric)
+RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
+SELECT CASE WHEN p_one IS NOT NULL OR p_two IS NOT NULL THEN coalesce(p_one, 0) + coalesce(p_two, 0) END
+$$;
+
+-- Merge partners already validated by the caller, who holds partner_lock. Old codes follow gop_vao (SPEC C4).
+CREATE OR REPLACE FUNCTION portal_v2.partner_merge_apply(p_mst text, p_kept text, p_merged text[], p_values jsonb,
+    p_actor text, p_id uuid, p_request jsonb)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    kept public.tblkhachhang_nhacungcap;
+    other public.tblkhachhang_nhacungcap;
+    v_before jsonb;
+    v_code text;
+    v jsonb := coalesce(p_values, '{}'::jsonb);
+BEGIN
+    SELECT * INTO STRICT kept FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND id = p_kept FOR UPDATE;
+    v_before := jsonb_build_object('kept', to_jsonb(kept),
+        'merged', (SELECT jsonb_agg(to_jsonb(k) ORDER BY array_position(p_merged, k.id::text))
+                   FROM public.tblkhachhang_nhacungcap k WHERE k.mst = p_mst AND k.id = ANY(p_merged)),
+        'repointed', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'gop_vao', k.gop_vao)), '[]'::jsonb)
+                      FROM public.tblkhachhang_nhacungcap k WHERE k.mst = p_mst AND k.gop_vao = ANY(p_merged)));
+    FOREACH v_code IN ARRAY p_merged LOOP
+        SELECT * INTO STRICT other FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND id = v_code FOR UPDATE;
+        kept.du_no := portal_v2.partner_add(kept.du_no, other.du_no);
+        kept.du_co := portal_v2.partner_add(kept.du_co, other.du_co);
+        kept.du_no_ncc := portal_v2.partner_add(kept.du_no_ncc, other.du_no_ncc);
+        kept.du_co_ncc := portal_v2.partner_add(kept.du_co_ncc, other.du_co_ncc);
+        kept.khach_hang := coalesce(kept.khach_hang, false) OR coalesce(other.khach_hang, false);
+        kept.nha_cungcap := coalesce(kept.nha_cungcap, false) OR coalesce(other.nha_cungcap, false);
+        -- What the kept card leaves blank is taken from the first merged card that has it.
+        kept.mst_kh_ncc := coalesce(nullif(nullif(kept.mst_kh_ncc, ''), '-'), nullif(nullif(other.mst_kh_ncc, ''), '-'), kept.mst_kh_ncc);
+        kept.ten_congty := coalesce(nullif(kept.ten_congty, ''), other.ten_congty);
+        kept.dia_chi := coalesce(nullif(kept.dia_chi, ''), other.dia_chi);
+        kept.huyen := coalesce(nullif(kept.huyen, ''), other.huyen);
+        kept.tinh := coalesce(nullif(kept.tinh, ''), other.tinh);
+        kept.dien_thoai := coalesce(nullif(kept.dien_thoai, ''), other.dien_thoai);
+        kept.ten_giamdoc := coalesce(nullif(kept.ten_giamdoc, ''), other.ten_giamdoc);
+        kept.ten_ketoan := coalesce(nullif(kept.ten_ketoan, ''), other.ten_ketoan);
+        kept.linh_vuc_kd := coalesce(nullif(kept.linh_vuc_kd, ''), other.linh_vuc_kd);
+        kept.email := coalesce(nullif(kept.email, ''), other.email);
+        kept.tai_khoan := coalesce(nullif(kept.tai_khoan, ''), other.tai_khoan);
+        kept.ngan_hang := coalesce(nullif(kept.ngan_hang, ''), other.ngan_hang);
+    END LOOP;
+    IF v ? 'name' THEN kept.ten_congty := nullif(btrim(v->>'name'), ''); END IF;
+    IF v ? 'tax_code' THEN kept.mst_kh_ncc := nullif(btrim(v->>'tax_code'), ''); END IF;
+    IF v ? 'address' THEN kept.dia_chi := nullif(btrim(v->>'address'), ''); END IF;
+    IF v ? 'district' THEN kept.huyen := nullif(btrim(v->>'district'), ''); END IF;
+    IF v ? 'province' THEN kept.tinh := nullif(btrim(v->>'province'), ''); END IF;
+    IF v ? 'phone' THEN kept.dien_thoai := nullif(btrim(v->>'phone'), ''); END IF;
+    IF v ? 'email' THEN kept.email := nullif(btrim(v->>'email'), ''); END IF;
+    IF v ? 'director' THEN kept.ten_giamdoc := nullif(btrim(v->>'director'), ''); END IF;
+    IF v ? 'accountant' THEN kept.ten_ketoan := nullif(btrim(v->>'accountant'), ''); END IF;
+    IF v ? 'business' THEN kept.linh_vuc_kd := nullif(btrim(v->>'business'), ''); END IF;
+
+    UPDATE public.tblkhachhang_nhacungcap SET du_no = kept.du_no, du_co = kept.du_co, du_no_ncc = kept.du_no_ncc,
+        du_co_ncc = kept.du_co_ncc, khach_hang = kept.khach_hang, nha_cungcap = kept.nha_cungcap,
+        mst_kh_ncc = kept.mst_kh_ncc, ten_congty = kept.ten_congty, dia_chi = kept.dia_chi, huyen = kept.huyen,
+        tinh = kept.tinh, dien_thoai = kept.dien_thoai, ten_giamdoc = kept.ten_giamdoc, ten_ketoan = kept.ten_ketoan,
+        linh_vuc_kd = kept.linh_vuc_kd, email = kept.email, tai_khoan = kept.tai_khoan, ngan_hang = kept.ngan_hang,
+        version = version + 1, updated_by = p_actor, updated_at = now()
+    WHERE mst = p_mst AND id = p_kept;
+    UPDATE public.tblkhachhang_nhacungcap SET gop_vao = p_kept WHERE mst = p_mst AND gop_vao = ANY(p_merged);
+    UPDATE public.tblkhachhang_nhacungcap SET gop_vao = p_kept, version = version + 1, updated_by = p_actor,
+        updated_at = now() WHERE mst = p_mst AND id = ANY(p_merged);
+    SELECT v_before || jsonb_build_object('after', to_jsonb(k)) INTO v_before
+        FROM public.tblkhachhang_nhacungcap k WHERE k.mst = p_mst AND k.id = p_kept;
+    INSERT INTO portal_v2.partner_merge(id, mst, kept_id, merged_ids, kept_values, before, request, actor)
+    VALUES (p_id, p_mst, p_kept, p_merged, p_values, v_before, p_request, p_actor);
+END $$;
+
+-- SPEC 4.2. Every card of the two old catalogues becomes a partner once; p_mst null converts every unit.
+CREATE OR REPLACE FUNCTION portal_v2.partner_migrate_v1(p_mst text)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE
+    v_mst text;
+    r record;
+    v_code text;
+    v_last bigint;
+    v_new_customers text[];
+    v_new_suppliers text[];
+    v_cards integer := 0;
+    v_pairs integer := 0;
+    v_one text;
+    v_two text;
+BEGIN
+    FOR v_mst IN
+        SELECT u.mst FROM (SELECT mst FROM public.tbldmkhachhang UNION SELECT mst FROM public.tbldmnhacungcap) u
+        WHERE p_mst IS NULL OR u.mst = p_mst ORDER BY u.mst
+    LOOP
+        PERFORM portal_v2.partner_lock(v_mst);
+        v_last := portal_v2.partner_last_number(v_mst);
+        v_new_customers := '{}';
+        v_new_suppliers := '{}';
+        FOR r IN
+            SELECT c.* FROM (
+                SELECT 'customer' AS source, k.id, k.mst_kh_ncc, k.ten_congty, k.du_no, k.du_co, k.dia_chi, k.huyen, k.tinh,
+                    k.dien_thoai, k.ten_giamdoc, k.ten_ketoan, k.linh_vuc_kd, k.khach_hang, k.nha_cungcap, k.tai_khoan,
+                    k.ngan_hang, k.cap, k.email, k.trang_thai,
+                    EXISTS (SELECT FROM public.tbldmnhacungcap o WHERE o.mst = k.mst AND o.id = k.id) AS shared
+                FROM public.tbldmkhachhang k WHERE k.mst = v_mst
+                UNION ALL
+                SELECT 'supplier', k.id, k.mst_kh_ncc, k.ten_congty, k.du_no, k.du_co, k.dia_chi, k.huyen, k.tinh,
+                    k.dien_thoai, k.ten_giamdoc, k.ten_ketoan, k.linh_vuc_kd, k.khach_hang, k.nha_cungcap, k.tai_khoan,
+                    k.ngan_hang, k.cap, k.email, k.trang_thai,
+                    EXISTS (SELECT FROM public.tbldmkhachhang o WHERE o.mst = k.mst AND o.id = k.id)
+                FROM public.tbldmnhacungcap k WHERE k.mst = v_mst) c
+            WHERE NOT EXISTS (SELECT FROM portal_v2.partner_alias a
+                              WHERE a.mst = v_mst AND a.source = c.source AND a.old_id = c.id)
+            ORDER BY c.source, c.id
+        LOOP
+            -- A code used by both catalogues names two cards, maybe two companies: both get a new one.
+            IF r.id <> '' AND length(r.id) <= 15 AND NOT r.shared AND NOT portal_v2.partner_code_taken(v_mst, r.id) THEN
+                v_code := r.id;
+            ELSE
+                v_last := v_last + 1;
+                v_code := portal_v2.partner_code(v_last);
+            END IF;
+            INSERT INTO public.tblkhachhang_nhacungcap(id, mst, mst_kh_ncc, ten_congty, du_no, du_co, du_no_ncc, du_co_ncc,
+                dia_chi, huyen, tinh, dien_thoai, ten_giamdoc, ten_ketoan, linh_vuc_kd, khach_hang, nha_cungcap,
+                tai_khoan, ngan_hang, cap, email, trang_thai, updated_by, updated_at)
+            VALUES (v_code, v_mst, nullif(btrim(r.mst_kh_ncc), ''), r.ten_congty,
+                CASE WHEN r.source = 'customer' THEN r.du_no END, CASE WHEN r.source = 'customer' THEN r.du_co END,
+                CASE WHEN r.source = 'supplier' THEN r.du_no END, CASE WHEN r.source = 'supplier' THEN r.du_co END,
+                r.dia_chi, r.huyen, r.tinh, r.dien_thoai, r.ten_giamdoc, r.ten_ketoan, r.linh_vuc_kd,
+                r.source = 'customer' OR coalesce(r.khach_hang, false),
+                r.source = 'supplier' OR coalesce(r.nha_cungcap, false),
+                r.tai_khoan, r.ngan_hang, r.cap, r.email, coalesce(r.trang_thai, 1), 'migration', now());
+            INSERT INTO portal_v2.partner_alias(mst, source, old_id, partner_id) VALUES (v_mst, r.source, r.id, v_code);
+            v_cards := v_cards + 1;
+            IF r.source = 'customer' THEN
+                v_new_customers := v_new_customers || r.id::text;
+            ELSE
+                v_new_suppliers := v_new_suppliers || r.id::text;
+            END IF;
+        END LOOP;
+
+        -- Merge by itself only when nothing is in doubt: one card on each side with that tax code, the same name,
+        -- and no other detail that says otherwise. tools/partner_audit.sql applies the same rule.
+        FOR r IN
+            WITH card AS (
+                SELECT s.source, s.id::text AS id, nullif(nullif(btrim(s.mst_kh_ncc), ''), '-') AS tax,
+                    portal_v2.partner_name_key(s.ten_congty) AS name_key, portal_v2.partner_name_key(s.dia_chi) AS address_key,
+                    nullif(regexp_replace(coalesce(s.dien_thoai, ''), '\D', '', 'g'), '') AS phone_key,
+                    nullif(lower(btrim(s.email)), '') AS email_key
+                FROM (SELECT 'customer' AS source, id, mst_kh_ncc, ten_congty, dia_chi, dien_thoai, email
+                      FROM public.tbldmkhachhang WHERE mst = v_mst
+                      UNION ALL
+                      SELECT 'supplier', id, mst_kh_ncc, ten_congty, dia_chi, dien_thoai, email
+                      FROM public.tbldmnhacungcap WHERE mst = v_mst) s
+            ), single AS (
+                SELECT c.*, count(*) OVER (PARTITION BY c.source, c.tax) AS same_tax FROM card c WHERE c.tax IS NOT NULL
+            )
+            SELECT c.id AS customer_id, s.id AS supplier_id
+            FROM single c JOIN single s ON s.tax = c.tax AND c.source = 'customer' AND s.source = 'supplier'
+            WHERE c.same_tax = 1 AND s.same_tax = 1 AND c.name_key = s.name_key
+              AND NOT coalesce(c.address_key <> s.address_key, false)
+              AND NOT coalesce(c.phone_key <> s.phone_key, false)
+              AND NOT coalesce(c.email_key <> s.email_key, false)
+              AND (c.id = ANY(v_new_customers) OR s.id = ANY(v_new_suppliers))
+            ORDER BY c.tax
+        LOOP
+            SELECT partner_id INTO v_one FROM portal_v2.partner_alias
+                WHERE mst = v_mst AND source = 'customer' AND old_id = r.customer_id;
+            SELECT partner_id INTO v_two FROM portal_v2.partner_alias
+                WHERE mst = v_mst AND source = 'supplier' AND old_id = r.supplier_id;
+            -- A pair a person already merged or separated again is left alone.
+            CONTINUE WHEN v_one = v_two
+                OR (SELECT count(*) FROM public.tblkhachhang_nhacungcap
+                    WHERE mst = v_mst AND id IN (v_one, v_two) AND gop_vao IS NULL) <> 2
+                OR EXISTS (SELECT FROM portal_v2.partner_merge m WHERE m.mst = v_mst
+                           AND (m.kept_id IN (v_one, v_two) OR m.merged_ids && ARRAY[v_one, v_two]));
+            PERFORM portal_v2.partner_merge_apply(v_mst, v_one, ARRAY[v_two], NULL, 'migration', gen_random_uuid(), NULL);
+            v_pairs := v_pairs + 1;
+        END LOOP;
+    END LOOP;
+    RETURN jsonb_build_object('cards', v_cards, 'merged_pairs', v_pairs);
+END $$;
+
+REVOKE EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_target_check(), portal_v2.partner_lock(text),
+    portal_v2.partner_lock_shared(text), portal_v2.partner_code(bigint), portal_v2.partner_last_number(text),
+    portal_v2.partner_code_taken(text, text), portal_v2.partner_resolve(text, text, text),
+    portal_v2.partner_resolve_set(text, text[], text[]), portal_v2.partner_source(text, boolean),
+    portal_v2.partner_match(text, text, text), portal_v2.partner_add(numeric, numeric),
+    portal_v2.partner_merge_apply(text, text, text[], jsonb, text, uuid, jsonb), portal_v2.partner_migrate_v1(text)
+    FROM PUBLIC;
+
+SELECT portal_v2.partner_migrate_v1(NULL);
+ANALYZE public.tblkhachhang_nhacungcap, portal_v2.partner_alias;
+
+COMMIT;

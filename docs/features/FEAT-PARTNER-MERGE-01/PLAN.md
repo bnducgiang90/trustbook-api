@@ -165,3 +165,4 @@ Không có view, trigger, khóa ngoại hay function `SECURITY DEFINER` nào kh�
 |---|---|---|
 | 0 | 16/12/2026 | Đúng mã nền và spec. Số liệu ở 4.1, danh sách ở 4.2 |
 | 1 | 16/12/2026 | `tools/partner_audit.sql`, `tools/partner_balance_compare.sql`, `db-test/seed-partner-data.sql`. `PartnerToolsDatabaseTests` 2/2 đạt |
+| 2 | 16/12/2026 | `portal-partner-v1.sql` (cột mới, `partner_alias`, `partner_merge`, chuyển dữ liệu, tự ghép, `partner_resolve`), `rollback/portal-partner-v1-rollback.sql`, thêm vào `ORDER`. AC-01, 02, 03, 13 (hàm kiểm mã), 17: `PartnerMigrationDatabaseTests` 8/8. `mvn test` 225 test, 0 lỗi. `VoucherDataTests` sửa danh sách `ORDER` mong đợi vì có thêm file mới |

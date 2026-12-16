@@ -141,7 +141,7 @@ class VoucherDataTests {
 
     @Test void migrationOrderGrantsAndGuards() throws Exception {
         assertTrue(Files.readString(Path.of("deploy/render/apply-migrations.py"))
-                .contains("'product-v5', 'portal-voucher-data-v1', 'portal-voucher-entry-v1', 'portal-voucher-numbering-v1'"));
+                .contains("'product-v5', 'portal-voucher-data-v1', 'portal-partner-v1', 'portal-voucher-entry-v1', 'portal-voucher-numbering-v1'"));
         String grants = sql("grants");
         String block = grants.substring(grants.indexOf("BEGIN;"),grants.indexOf("COMMIT;"));
         for (String name : new String[]{"account_detail_source","upsert_partner_bank_account","partner_profile_sync_v1"}) {
