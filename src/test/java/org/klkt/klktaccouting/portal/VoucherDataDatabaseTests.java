@@ -98,10 +98,9 @@ class VoucherDataDatabaseTests {
 
     @Test void profilesPrioritizeOneBankPairAndPreserveTenantScope() throws Exception {
         execute("""
-            insert into public.tbldmkhachhang(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai)
-                values ('9900000301','C1','0123','Buyer','001','',1);
-            insert into public.tbldmnhacungcap(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai)
-                values ('9900000301','S1','0123','Vendor','002','Supplier',1);
+            insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai,khach_hang,nha_cungcap,updated_by)
+                values ('9900000301','C1','0123','Buyer','001','',1,true,false,'test'),
+                       ('9900000301','S1','0123','Vendor','002','Supplier',1,false,true,'test');
             """);
         var profile = json.createObjectNode().put("mst","9900000301").put("mst_kh_ncc","0123")
                 .put("table_code","tbldmkhachhang").put("id","C1").put("has_email",true)

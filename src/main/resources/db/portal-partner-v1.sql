@@ -179,6 +179,73 @@ SELECT coalesce(portal_v2.partner_resolve(p_mst, p_source, p_code),
        AND CASE p_source WHEN 'customer' THEN khach_hang WHEN 'supplier' THEN nha_cungcap END))
 $$;
 
+-- Vouchers written by the purchase screen: its goods receipts and their payments.
+CREATE OR REPLACE FUNCTION portal_v2.purchase_headers(p_mst text)
+RETURNS SETOF text LANGUAGE sql STABLE AS $$
+SELECT header_id::text FROM purchase.receipt WHERE mst = p_mst AND header_id IS NOT NULL
+UNION
+SELECT p.header_id::text FROM purchase.payment p JOIN purchase.receipt r ON r.id = p.receipt WHERE r.mst = p_mst
+$$;
+
+-- TK 131 and 331 of a period by common partner (SPEC D1, D2). Accounts stay apart and nothing is offset; a code
+-- that names no partner keeps its own line, so the account totals always equal the ledger.
+CREATE OR REPLACE FUNCTION portal_v2.partner_debt_rows(p_mst text, p_from date, p_to date)
+RETURNS TABLE(account text, object text, resolved boolean, partner_code text, partner_name text, partner_tax_code text,
+    lines bigint, debit numeric, credit numeric) LANGUAGE sql STABLE AS $$
+WITH header AS (
+    SELECT portal_v2.purchase_headers(p_mst) AS id
+), line AS (
+    SELECT t.sohieutk::text AS account, nullif(t.doituong, '')::text AS code, t.so_tien_no, t.so_tien_co,
+        portal_v2.partner_source(t.sohieutk, h.id IS NOT NULL) AS source
+    FROM public.tblgiaodich_taikhoan t LEFT JOIN header h ON h.id = t.hdr_id
+    WHERE t.mst = p_mst AND t.ngay_ct >= p_from AND t.ngay_ct < p_to + 1 AND left(t.sohieutk, 3) IN ('131', '331')
+), grouped AS (
+    SELECT l.account, l.source, l.code, count(*) AS lines, sum(l.so_tien_no) AS debit, sum(l.so_tien_co) AS credit
+    FROM line l GROUP BY l.account, l.source, l.code
+), found AS (
+    SELECT r.* FROM (SELECT array_agg(g.source) AS sources, array_agg(g.code) AS codes FROM grouped g
+                     WHERE g.code IS NOT NULL) w
+    CROSS JOIN LATERAL portal_v2.partner_resolve_set(p_mst, w.sources, w.codes) r
+)
+SELECT g.account, coalesce(f.partner_id, g.code), f.partner_id IS NOT NULL, f.partner_id,
+    k.ten_congty::text, k.mst_kh_ncc::text, sum(g.lines)::bigint, sum(g.debit), sum(g.credit)
+FROM grouped g
+LEFT JOIN found f ON f.source = g.source AND f.code = g.code
+LEFT JOIN public.tblkhachhang_nhacungcap k ON k.mst = p_mst AND k.id = f.partner_id
+GROUP BY g.account, coalesce(f.partner_id, g.code), f.partner_id, k.ten_congty, k.mst_kh_ncc
+$$;
+
+-- Names for the object codes of ledger and entry lines (SPEC D3). The three arrays run side by side;
+-- p_sources is '' for an account that has no partner side.
+CREATE OR REPLACE FUNCTION portal_v2.object_names(p_mst text, p_accounts text[], p_sources text[], p_codes text[])
+RETURNS TABLE(account text, source text, code text, name text) LANGUAGE sql STABLE AS $$
+WITH wanted AS (
+    SELECT DISTINCT u.a, u.s, u.c FROM unnest(p_accounts, p_sources, p_codes) u(a, s, c) WHERE u.c <> ''
+), kind AS (
+    SELECT x.a, portal_v2.account_detail_source(p_mst, x.a) AS detail_source FROM (SELECT DISTINCT a FROM wanted) x
+), partner AS (
+    SELECT r.source, r.code, k.ten_congty::text AS name
+    FROM (SELECT array_agg(s) AS sources, array_agg(c) AS codes FROM wanted WHERE s <> '') w
+    CROSS JOIN LATERAL portal_v2.partner_resolve_set(p_mst, w.sources, w.codes) r
+    JOIN public.tblkhachhang_nhacungcap k ON k.mst = p_mst AND k.id = r.partner_id
+), detail AS (
+    SELECT d.sohieutk::text AS a, d.ma_chitiet::text AS c, min(d.ten_chitiet) AS name
+    FROM public.tbldmtaikhoan_chitiet d WHERE d.mst = p_mst GROUP BY 1, 2
+), employee AS (
+    SELECT e.ma_vattu::text AS c, min(e.ten_vattu) AS name FROM public.tbldmcanbo_141 e WHERE e.mst = p_mst GROUP BY 1
+)
+SELECT w.a, w.s, w.c, CASE
+    WHEN w.a LIKE '141%' THEN coalesce(e.name, d.name)
+    WHEN w.s <> '' AND k.detail_source = 'account_detail' THEN coalesce(d.name, p.name)
+    WHEN w.s <> '' THEN p.name
+    ELSE d.name END::text
+FROM wanted w
+JOIN kind k ON k.a = w.a
+LEFT JOIN partner p ON p.source = w.s AND p.code = w.c
+LEFT JOIN detail d ON d.a = w.a AND d.c = w.c
+LEFT JOIN employee e ON e.c = w.c
+$$;
+
 CREATE OR REPLACE FUNCTION portal_v2.partner_add(p_one numeric, p_two numeric)
 RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
 SELECT CASE WHEN p_one IS NOT NULL OR p_two IS NOT NULL THEN coalesce(p_one, 0) + coalesce(p_two, 0) END

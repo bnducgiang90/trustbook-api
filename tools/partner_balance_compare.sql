@@ -53,7 +53,7 @@ ORDER BY 1, 2;
 WITH header AS (
     SELECT u.mst, h.header_id
     FROM (SELECT DISTINCT mst::text AS mst FROM public.tblgiaodich_taikhoan) u
-    CROSS JOIN LATERAL portal_v2.purchase_headers(u.mst) h
+    CROSS JOIN LATERAL portal_v2.purchase_headers(u.mst) h(header_id)
 ), line AS (
     SELECT t.mst::text AS mst, t.sohieutk::text AS account, t.doituong::text AS code,
         portal_v2.partner_source(t.sohieutk, h.header_id IS NOT NULL) AS source,
@@ -69,7 +69,7 @@ SELECT g.mst, g.account, g.code, g.source,
     g.debit, g.credit, g.lines
 FROM grouped g
 LEFT JOIN portal_v2.partner_alias a ON a.mst = g.mst AND a.source = g.source AND a.old_id = g.code
-WHERE portal_v2.partner_resolve(g.mst, g.source, g.code) IS DISTINCT FROM g.code
+WHERE coalesce(portal_v2.partner_resolve(g.mst, g.source, g.code), g.code) <> g.code
 ORDER BY 1, 2, 3, 4;
 
 \endif

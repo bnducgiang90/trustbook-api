@@ -454,8 +454,8 @@ class VoucherEntryDatabaseTests {
 
     @Test void deactivatedBankAccountsStayHiddenAndPostedVouchersKeepThem() throws Exception {
         execute("""
-            insert into public.tbldmkhachhang(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai)
-                values ('%s','C1','0123456789','Buyer','001','Card bank',1)
+            insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai,khach_hang,updated_by)
+                values ('%s','C1','0123456789','Buyer','001','Card bank',1,true,'test')
             """.formatted(mst));
         call(db, "portal_v2.partner_profile_sync_v1", profile("001", true, "002", true));
         var request = payment("2026-01-05");

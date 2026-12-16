@@ -153,7 +153,7 @@ DECLARE
     v_active boolean;
     v_code text;
 BEGIN
-    IF v_mst IS NULL OR v_table NOT IN ('tbldmkhachhang','tbldmnhacungcap') THEN
+    IF v_mst IS NULL OR v_table NOT IN ('tbldmkhachhang','tbldmnhacungcap','tblkhachhang_nhacungcap') THEN
         RAISE EXCEPTION 'Đơn vị hoặc danh mục không hợp lệ.' USING ERRCODE='V0400';
     END IF;
     IF (p->>'has_email')::boolean THEN
@@ -163,11 +163,7 @@ BEGIN
         IF char_length(v_email)>254 OR v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' THEN
             RAISE EXCEPTION 'Email đối tác không hợp lệ.' USING ERRCODE='V0400';
         END IF;
-        IF v_table='tbldmkhachhang' THEN
-            UPDATE public.tbldmkhachhang SET email=v_email WHERE mst=v_mst AND id::text=v_id;
-        ELSE
-            UPDATE public.tbldmnhacungcap SET email=v_email WHERE mst=v_mst AND id::text=v_id;
-        END IF;
+        UPDATE public.tblkhachhang_nhacungcap SET email=v_email WHERE mst=v_mst AND id=v_id;
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Không tìm thấy đối tác để lưu email.' USING ERRCODE='V0400';
         END IF;

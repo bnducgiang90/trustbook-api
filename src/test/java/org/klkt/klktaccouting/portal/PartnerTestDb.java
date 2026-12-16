@@ -83,6 +83,17 @@ final class PartnerTestDb {
         }
     }
 
+    /** Calls a procedure of the application contract: JSON text in, refcursor out. */
+    static ArrayNode call(Connection db, String procedure, ObjectNode params) throws SQLException {
+        try (var statement = db.prepareStatement("call " + procedure + "(?::text,'partner_test'::refcursor)")) {
+            statement.setString(1, params.toString());
+            statement.execute();
+        }
+        ArrayNode found = query(db, "fetch all from partner_test");
+        execute(db, "close partner_test");
+        return found;
+    }
+
     static ArrayNode query(Connection db, String sql) throws SQLException {
         try (Statement statement = db.createStatement(); ResultSet result = statement.executeQuery(sql)) {
             return rows(result);
