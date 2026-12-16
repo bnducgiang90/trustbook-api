@@ -35,6 +35,8 @@ class BookTests {
         jdbc.update("insert into commerce.workspace(id,name,ends) values(?,'Lab',now()+interval '1 year')",wid);
         jdbc.update("insert into commerce.unit(mst,workspace,opened,mode,name) values('9900000001',?,'2026-01-01','household','Lab')",wid);
         jdbc.update("insert into portal_v2.unit_access values ('9900000001','lab-manager','manager',true)");
+        // Closing a month needs the unit's fiscal year to be open; rolled back with the test.
+        jdbc.update("insert into public.tbldmnamtaichinh(mst,namtc,trang_thai) values ('9900000001',2026,1)");
         scope=mapper.createObjectNode().put("mst","9900000001").put("uid","lab-manager")
                 .put("wid",wid.toString()).put("write",true).put("start","2026-11-01").put("end","2026-12-01");
     }
