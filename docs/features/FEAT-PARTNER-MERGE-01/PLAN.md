@@ -105,3 +105,63 @@ Lượt này **gộp cả `TASK-B4-REV` của Đợt 1**: soát phần Đợt 1 
 | Báo cáo chậm vì tra mã từng dòng | Tra theo tập dòng, có chỉ mục, đo ở AC-18 |
 | `tblkhachhang_nhacungcap` trên UAT đã có dữ liệu lạ | Migration dừng và báo |
 | Review gộp tìm ra lỗi ở Đợt 1 sau khi đã viết việc 1 | Sửa lỗi Đợt 1 ở PR riêng vào `feature/trustbook-commerce`, rồi cập nhật hai nhánh của việc 1. SPEC lệch thì trình lại |
+
+---
+
+## 4. Tiến độ BE (`TASK-C1-BE`)
+
+Người làm: worker `[DEV-BE]`, nhánh `feat/FEAT-PARTNER-MERGE-01-be`, mã nền `f1a23c7`, spec `33961b8`.
+
+### 4.1 Mã nền (bước 0, 16/12/2026)
+
+DB test `localhost:5433/trustbook_agent_test`, role `trustbook_agent`, dữ liệu giả. Đã áp mọi migration trong `ORDER` (trừ `purchase-workflow` chỉ chạy một lần).
+
+| Lệnh | Kết quả trên mã nền |
+|---|---|
+| `mvn test` | 215 test, 0 lỗi, 0 bỏ qua |
+| `ArchitectureCheck --all`, `--base f1a23c7` | 0 vi phạm |
+| `python tools/test_architecture.py` | 3 test đạt |
+| `python tools/route_trace.py` | 205 route và job, 402 procedure |
+
+Role `trustbook_agent_app` chưa có trên máy chủ test lúc bắt đầu.
+
+### 4.2 Mọi đường đọc, ghi `tbldmkhachhang` và `tbldmnhacungcap` tại mã nền
+
+**Đường ghi** (sau migration không còn đường nào được ghi):
+
+| Đường ghi | Được gọi từ |
+|---|---|
+| `public.sp_cate_upsert` (procedure chỉ có trong DB, ghi đè mọi cột) | `POST /dm/upsert` |
+| `public.sp_cate_update` (vai trò, `update_type=KH-NCC`, chỉ bảng khách hàng) | `POST /dm/update`, FE Đợt 1 đang gọi, **không có trong SPEC 5.1** |
+| `public.sp_cate_update_status` | `POST /dm/update-status` |
+| `portal_v2.partner_profile_sync_v1` (email), `portal-voucher-data-v1.sql` | `CateService` sau khi upsert |
+| `portal_v2.catalog_write_v1`, `portal-catalog-v1.sql` | `POST /dm/{customers,suppliers}/import` |
+| `portal_v2.catalog_copy_v1` mục `partners` | Sao chép danh mục giữa hai đơn vị |
+| `portal_v2.metadata_write_v1` (ghi bảng public khai trong `k_metadata`) | `/cate/*`. `k_metadata` của DB test đang rỗng, thu quyền vẫn chặn được |
+| `purchase.post_receipt`, `change_receipt`, `pay` | Không ghi hai bảng, nhưng kiểm mã theo bảng cũ |
+| `grants.sql` | Cấp `INSERT, UPDATE` cho role ứng dụng |
+
+**Đường đọc:**
+
+| Đường đọc | Dùng cho |
+|---|---|
+| `public.sp_core_get_list_data_by_user` | `POST /core/get-list-data`, màn nhập chứng từ của FE Đợt 1, **không có trong SPEC 5.1** |
+| `public.sp_cate_search`, `sp_cate_get_list_data` | Nhánh đối tác không còn được gọi từ Java (`/dm/search` đi qua `partner_search_v1`) |
+| `portal_v2.partner_search_v1` | `POST /dm/search` |
+| `portal_v2.read_view_v1`: `DASHBOARD`, `PARTNERS`, `PARTNER_BANKS` | `GET /portal/{view}` |
+| `portal_v2.account_detail_valid` (`portal-voucher-data-v1.sql`) | Kiểm đối tượng khi gửi, duyệt, ghi sổ |
+| `portal_v2.voucher_rows` (`portal-voucher-entry-v1.sql`) | Tên đối tác trên danh sách phiếu |
+| Phần nạp `partner_bank_account` từ cột `tai_khoan` (`portal-voucher-entry-v1.sql`) | Chạy khi áp migration |
+| `purchase.post_receipt`, `change_receipt`, `workspace`, `pay` (`portal-voucher-numbering-v1.sql`) | Màn Mua hàng |
+| `portal_v2.catalog_export_v1`, `catalog_existing_v1` | Xuất, nhập CSV |
+| `portal_v2.onboarding_state_v1` | Hướng dẫn bắt đầu |
+| `portal_v2.book_export_v1` và danh sách `RELATIONS` của `ExportService` | Xuất toàn bộ dữ liệu đơn vị |
+
+Không có view, trigger, khóa ngoại hay function `SECURITY DEFINER` nào khác ghi hai bảng này. `purchase-workflow.sql`, `purchase-ledger.sql` và các file trong `db/rollback/` chứa bản cũ của routine đã bị file sau ghi đè.
+
+### 4.3 Nhật ký theo bước
+
+| Bước | Ngày | Kết quả |
+|---|---|---|
+| 0 | 16/12/2026 | Đúng mã nền và spec. Số liệu ở 4.1, danh sách ở 4.2 |
+| 1 | 16/12/2026 | `tools/partner_audit.sql`, `tools/partner_balance_compare.sql`, `db-test/seed-partner-data.sql`. `PartnerToolsDatabaseTests` 2/2 đạt |
