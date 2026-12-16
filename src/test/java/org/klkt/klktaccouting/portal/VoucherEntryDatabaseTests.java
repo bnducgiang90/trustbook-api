@@ -481,4 +481,76 @@ class VoucherEntryDatabaseTests {
         assertEquals("f", scalar("select active from portal_v2.partner_bank_account where mst='" + mst + "' and account_number='001'"));
         assertEquals("001", scalar("select so_tknh from public.tblchungtu_hdr where id='" + posted.get("header_id").asText() + "'"));
     }
+
+    // ---- stock on issue (AC-09, AC-10) ----
+
+    /** Issues quantity of item A from warehouse K, where the year opens with 10. */
+    private ObjectNode issue(String day, int... quantities) {
+        var request = voucher("phieuxuatvattucongcu", day, "632", "156", 100);
+        var lines = ((ObjectNode) request.get("payload")).put("schemaVersion", 3).putArray("stockOut");
+        for (int quantity : quantities) {
+            lines.addObject().put("maKhoXuat", "K").put("maVatTu", "A").put("tenVatTu", "Item").put("tkNhap", "632")
+                    .put("tkXuat", "156").put("soLuong", quantity).put("dongHachToan", 1);
+        }
+        return request;
+    }
+
+    private JsonNode inventory(String from, String to) throws Exception {
+        var query = json.createObjectNode().put("view", "INVENTORY").put("mst", mst).put("from", from).put("to", to)
+                .put("ref", "").put("search", "").put("size", 500).put("offset", 0);
+        return call(db, "portal_v2.read_view_v1", query).get(0);
+    }
+
+    @Test void theBalanceOnAVoucherEqualsTheStockReport() throws Exception {
+        post(issue("2026-01-05", 3));
+        post(issue("2026-02-05", 2));
+        var january = inventory("2026-01-31", "2026-01-31");
+        assertEquals(7, january.get("closing_qty").asDouble());
+        assertEquals(7, january.get("on_hand").asDouble());
+        var later = issue("2026-01-31", 4, 4);
+        var warning = submit(later).get("warnings").get(0);
+        assertEquals("stock_short", warning.get("code").asText());
+        assertEquals(1, warning.get("line").asInt());
+        assertEquals("Dòng 1 · Vật tư A kho K: tồn 7, xuất 8, thiếu 1.", warning.get("message").asText());
+
+        // An item without an opening balance counts as zero on hand and keeps an empty closing quantity.
+        execute("""
+            insert into public.tblchungtu_dtl_nhapvattu(id,mst,hdr_id,ngay_ct,tk_no_ma_kho,ma_vattu,ten_vattu,soluong,thanh_tien)
+                values ('%1$sN','%1$s','%1$sN','2026-01-10','K','B','New',5,50)
+            """.formatted(mst));
+        var query = json.createObjectNode().put("view", "INVENTORY").put("mst", mst).put("from", "2026-01-31")
+                .put("to", "2026-01-31").put("ref", "").put("search", "New").put("size", 500).put("offset", 0);
+        var fresh = call(db, "portal_v2.read_view_v1", query).get(0);
+        assertTrue(fresh.get("closing_qty").isNull());
+        assertEquals(5, fresh.get("on_hand").asDouble());
+    }
+
+    private java.util.List<JsonNode> postTogether(String overstock) throws Exception {
+        settings("on_approve", overstock, false);
+        var first = issue("2026-01-05", 8);
+        var second = issue("2026-01-05", 8);
+        approve(first);
+        approve(second);
+        db.commit();
+        committed = true;
+        return together(first, second, "post", 2);
+    }
+
+    @Test void twoIssuesAtOnceCannotBothTakeTheLastStockWhenBlocking() throws Exception {
+        var results = postTogether("block");
+        var posted = results.stream().filter(r -> "posted".equals(r.path("state").asText())).toList();
+        var refused = results.stream().filter(r -> "stock_short".equals(r.path("code").asText())).toList();
+        assertEquals(1, posted.size(), results.toString());
+        assertEquals(1, refused.size(), results.toString());
+        assertEquals("stockOut", refused.get(0).get("errors").get(0).get("tab").asText());
+        assertEquals("1", scalar("select count(*) from public.tblchungtu_dtl_xuatvattu where mst='" + mst + "'"));
+        assertEquals("1", scalar("select max(stt_gs) from public.tblchungtu_hdr where mst='" + mst + "'"));
+    }
+
+    @Test void twoIssuesAtOnceBothPostWithAWarningWhenWarning() throws Exception {
+        var results = postTogether("warn");
+        assertTrue(results.stream().allMatch(r -> "posted".equals(r.path("state").asText())), results.toString());
+        assertEquals(1, results.stream().filter(r -> !r.get("warnings").isEmpty()).count(), results.toString());
+        assertEquals("2", scalar("select count(*) from public.tblchungtu_dtl_xuatvattu where mst='" + mst + "'"));
+    }
 }
