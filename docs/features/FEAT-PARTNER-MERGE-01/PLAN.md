@@ -170,3 +170,50 @@ Không có view, trigger, khóa ngoại hay function `SECURITY DEFINER` nào kh�
 | 4 | 16/12/2026 | `/dm/search`, `/dm/upsert`, `/dm/update-status`, `/dm/update`, `/core/get-list-data`, CSV (`customers`, `suppliers`, `partners` mới), sao chép danh mục, hướng dẫn bắt đầu, xuất dữ liệu đơn vị, `grants.sql`, `grants-check.sql`. AC-12, AC-13, AC-19 và phần "FE Đợt 1 vẫn thêm, sửa, ngừng dùng" của AC-16: `PartnerCatalogDatabaseTests` 5/5. **Phần "role ứng dụng bị từ chối ghi bảng cũ" của AC-16 chưa kiểm chứng.** `mvn test` 235 test, 0 lỗi. Test cũ đổi theo SPEC: `PartnerSearchDatabaseTests` tạo dữ liệu ở bảng chung; `VoucherDataTests`, `VoucherEntryTests` mock `partnerSave` thay `upsert`; `BookTests` 28 → 31 quan hệ xuất |
 | 5 | 16/12/2026 | Phiếu ghi sổ, phiếu nhập mua, thanh toán mua hàng và phiếu đang dở mang mã cũ được ghi theo đối tác chung; chọn đối tác chưa có vai trò thì thêm vai trò và ghi vào `lich_su`. AC-06 (phần ghi sổ), AC-10, AC-11 (phần BE): `PartnerPostingDatabaseTests` 3/3. `mvn test` 238 test, 0 lỗi. Fixture cũ đổi theo SPEC: `VoucherNumberingDatabaseTests`, `VoucherEntryDatabaseTests`, `seed-test-data.sql` tạo đối tác ở bảng chung. Thủ tục ghi sổ cũ chỉ có trong DB (đơn vị chưa bật duyệt) vẫn lưu mã như được gửi: báo cáo quy đổi đúng nhưng không tự thêm vai trò |
 | 6 | 16/12/2026 | 4 route `/portal/partner-merges` (controller, service, repository, 4 procedure). Xem trước là POST chỉ đọc, đơn vị chỉ xem vẫn dùng được. AC-04, 05, 06, 07, 08, 09 (hai giao dịch thật), 15, 18 (gợi ý ghép 5.000 đối tác khoảng 150 ms): `PartnerMergeDatabaseTests` 9/9. `mvn test` 247 test, 0 lỗi. `RouteContractTests` 201 → 205, `route_trace.py` 205 → 209 theo SPEC 5.2 |
+| 7 | 16/12/2026 | Tài liệu, cổng kiểm chứng, PR. Chặn `/cate/*` ghi bảng đối tác (4.4). Thử trên BE chạy thật bằng DB test, role owner: `api-smoke.py` 26/26, kịch bản đối tác 16/16. Cổng cuối: `mvn test` 248/0 lỗi, `mvn -DskipTests package` đạt, ArchitectureCheck `--base f1a23c7` và `--all` 0 vi phạm, `test_architecture.py` 3/3, `route_trace.py` 209 |
+
+### 4.4 Lưu ý hợp đồng cho FE (`TASK-C1-FE`)
+
+**4 route mới.** Lỗi trả `{message, code, errors}`.
+
+| Route | Trả |
+|---|---|
+| `GET /portal/partner-merges?tab=suggested\|done&search=&page=1&size=25` (`size` tối đa 100) | `{total, page, size, may_merge, rows}`. `suggested`: `{key, reason: "tax_code"\|"name", needs_check, partners[]}`. `done`: `{id, at, actor, kept, merged[], values{}, result, undone_at, undone_by, undo_reason, can_undo}`; `kept`, `merged` là thẻ trước khi ghép, `actor = "migration"` là lần tự ghép |
+| `POST /portal/partner-merges/preview` `{keep, merge[]}` | `{keep, partners[], conflicts[{field, values[{id, value}]}], after, versions{}, may_merge}`. Mỗi `partners[]` và `after` có thêm `du_no, du_co, du_no_ncc, du_co_ncc, turnover{"131": {lines, debit, credit}, "331": {…}}` (mọi kỳ) |
+| `POST /portal/partner-merges` `{id (UUID), keep, merge[], values{}, versions{}}` | `{id, partner}`. `versions` là bắt buộc, lấy từ preview |
+| `POST /portal/partner-merges/{id}/undo` `{reason}` (tối đa 500 ký tự) | `{id, partners[]}` |
+
+Thẻ đối tác: `id, name, tax_code, address, district, province, phone, email, director, accountant, business, roles[], active, version`.
+
+- `values` chỉ nhận 10 trường của SPEC 5.2 (`name, tax_code, address, district, province, phone, email, director, accountant, business`); không gửi trường thì giữ giá trị của `after`, gửi `null` hoặc rỗng là xóa (riêng `name` không được rỗng).
+- Người không phải quản trị đơn vị vẫn xem danh sách và xem trước; ghép và hoàn tác trả 403 `not_allowed`.
+- Ghép giữ nguyên trạng thái dùng/ngừng của đối tác giữ lại. Màn ghép nên hiện `active` của từng bên.
+- `/dm/*` lỗi đối tác trả thêm `errorCode`, `errorMessage` như cũ: 409 `partner_exists` (kèm `partners`), 409 `partner_merged` (`errors[0].kept_code`), 409 `version_conflict`, 404 `not_found`, 400 `validation_failed`.
+- `/dm/upsert` thành công **không trả mã mới cấp** (`data: null` như cũ). `table_code` mới chỉ ghi các trường được gửi; `is_new: true` với mã đã có trả 400.
+- Kết quả `/dm/search` bằng `table_code` cũ giữ dạng cũ, không có `version`. Đổi trạng thái đối tác áp dụng cho cả hai vai trò.
+- `POST /dm/update` (`update_type=KH-NCC`) và `POST /core/get-list-data` với hai `table_code` cũ đã chuyển sang danh mục mới (SPEC 5.1 không liệt kê, FE Đợt 1 đang gọi). `get-list-data` chỉ trả đối tác đang dùng.
+- `GET /portal/partners` có thêm `old_codes`.
+- Màn `/cate/*` không còn ghi được ba bảng đối tác (403).
+
+### 4.5 Kiểm chứng và phần chưa kiểm chứng
+
+| AC | Kết quả | Bằng chứng |
+|---|---|---|
+| 01, 02, 03, 17 | Đạt | `PartnerMigrationDatabaseTests` |
+| 04, 14, 18 | Đạt | `PartnerReportDatabaseTests`, `PartnerMergeDatabaseTests` |
+| 05, 07, 08, 09, 15 | Đạt | `PartnerMergeDatabaseTests` |
+| 06 | Đạt | So sổ và chứng từ trước/sau ở test chuyển đổi, ghi sổ, ghép |
+| 10, 11 | Đạt phần BE | `PartnerPostingDatabaseTests`; giao diện chờ FE |
+| 12, 13, 19 | Đạt | `PartnerCatalogDatabaseTests` |
+| 16 | **Đạt một phần** | FE Đợt 1 thêm, sửa, ngừng dùng: đạt. **Role ứng dụng bị từ chối ghi bảng cũ: chưa kiểm chứng** |
+| 20 | Chưa | Thuộc FE |
+
+Chưa kiểm chứng:
+
+- Quyền bằng role ứng dụng (`trustbook_agent_app` chưa có): `grants.sql` thật, `grants-check.sql`, `api-smoke.py`, AC-16. Mọi test đã chạy bằng role owner.
+- FE Đợt 1 (`01c8956`) chưa chạy thật với BE này; mới kiểm bằng test BE gửi đúng dạng dữ liệu của FE.
+- Dữ liệu thật: chưa chạy `tools/partner_audit.sql`, `tools/partner_balance_compare.sql` trên UAT. Cần chạy trước và sau khi áp migration.
+- `AC-18` đo trên máy test, không phải máy chủ triển khai. Bảng sổ không có chỉ mục theo `mst`, `doituong`.
+- Thủ tục ghi sổ cũ chỉ có trong DB (đơn vị chưa bật duyệt) lưu mã như được gửi: báo cáo quy đổi đúng nhưng không tự thêm vai trò.
+- Thẻ đã chuyển mà BE cũ sửa trong khoảng giữa migration và deploy không được chép lại khi chạy migration lần hai; chỉ thẻ mới thêm được chép.
+- File rollback không chép lại dư đầu vào bảng cũ cho các đối tác có tham gia ghép.
