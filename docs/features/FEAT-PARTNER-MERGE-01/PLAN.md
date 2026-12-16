@@ -173,6 +173,7 @@ Không có view, trigger, khóa ngoại hay function `SECURITY DEFINER` nào kh�
 | 6 | 16/12/2026 | 4 route `/portal/partner-merges` (controller, service, repository, 4 procedure). Xem trước là POST chỉ đọc, đơn vị chỉ xem vẫn dùng được. AC-04, 05, 06, 07, 08, 09 (hai giao dịch thật), 15, 18 (gợi ý ghép 5.000 đối tác khoảng 150 ms): `PartnerMergeDatabaseTests` 9/9. `mvn test` 247 test, 0 lỗi. `RouteContractTests` 201 → 205, `route_trace.py` 205 → 209 theo SPEC 5.2 |
 | 7 | 16/12/2026 | Tài liệu, cổng kiểm chứng, PR. Chặn `/cate/*` ghi bảng đối tác (4.4). Thử trên BE chạy thật bằng DB test, role owner: `api-smoke.py` 26/26, kịch bản đối tác 16/16. Cổng cuối: `mvn test` 248/0 lỗi, `mvn -DskipTests package` đạt, ArchitectureCheck `--base f1a23c7` và `--all` 0 vi phạm, `test_architecture.py` 3/3, `route_trace.py` 209 |
 | 8 | 16/12/2026 | Áp SPEC Rev 1.1. MST lưu trên sổ tính mọi thẻ mang MST đó, kể cả thẻ đã ghép, và MST cũ của đối tác giữ lại trong lần ghép chưa hoàn tác; chỉ nhận khi ra đúng một đối tác (`partner_resolve`, `partner_resolve_set`). Bỏ `partner_match` (còn chọn theo vai trò khi trùng MST). `updated_by` NOT NULL sau bước kiểm dữ liệu lạ; script rollback bỏ NOT NULL. `partner`, `partners[]` trả `is_customer`, `is_supplier` thay `roles[]`. Thêm 3 test AC-14 và ví dụ JSON ở 4.4 |
+| 9 | 16/12/2026 | Siết gửi duyệt theo SPEC 4.5: dòng TK 131, 331 ghi MST của nhiều đối tác bị `validation_failed` (`check_account_details` thêm tham số `p_one_partner`, gửi duyệt đặt `true`). Ghi sổ giữ hành vi cũ để phiếu đã gửi, đã duyệt không kẹt. Tài khoản nhóm 131, 331 không bắt chọn chi tiết chỉ từ chối MST trùng, chuỗi khác vẫn nhận như trước. `grants.sql`, REVOKE, rollback đã cập nhật. `PartnerPostingDatabaseTests` 6/6; `mvn test` 254 test, 0 lỗi; live `api-smoke.py` 26/26, kịch bản đối tác 18/18 |
 
 ### 4.4 Lưu ý hợp đồng cho FE (`TASK-C1-FE`)
 
@@ -198,9 +199,60 @@ theo SPEC 5.1.
 - `POST /dm/update` (`update_type=KH-NCC`) và `POST /core/get-list-data` với hai `table_code` cũ đã chuyển sang danh mục mới (SPEC 5.1 không liệt kê, FE Đợt 1 đang gọi). `get-list-data` chỉ trả đối tác đang dùng.
 - `GET /portal/partners` có thêm `old_codes`.
 - Màn `/cate/*` không còn ghi được ba bảng đối tác (403).
-- Chứng từ ghi bằng MST mà hai đối tác cùng mang vẫn ghi được, sổ giữ nguyên MST và báo cáo hiện "Chưa xác định";
-  hệ thống không tự chọn theo vai trò. FE nên gửi mã đối tác.
+- Gửi duyệt từ chối MST mà nhiều đối tác cùng mang trên dòng TK 131, 331 (ví dụ lỗi ở cuối mục này); hệ thống không
+  tự chọn theo vai trò. FE gửi mã đối tác.
 - `preview.after.version` là số phiên bản hiện tại của đối tác giữ lại; `versions` gửi khi ghép lấy từ `preview.versions`.
+
+#### Lỗi mới khi gửi duyệt: mã số thuế của nhiều đối tác
+
+Gửi duyệt (và gửi lại phiếu bị trả) từ chối dòng TK 131, 331 ghi mã số thuế mà nhiều đối tác cùng mang. FE đánh
+dấu đúng ô theo `errors[]` và cho người dùng chọn lại đối tác (gửi mã đối tác, không gửi MST). Mã đối tác, mã cũ và
+MST chỉ của một đối tác vẫn gửi được. Phiếu đã gửi hoặc đã duyệt từ trước vẫn duyệt, ghi sổ như cũ.
+
+```http
+POST /api/portal/voucher-reviews
+```
+
+Body gửi:
+
+```json
+{
+  "id": "817ff5b0-d945-442f-97e1-d2072634ea7e",
+  "day": "2026-02-10",
+  "kind": "chungtughiso",
+  "title": "Ví dụ MST trùng",
+  "payload": {
+    "currency": "VND",
+    "header": {
+      "tenDonVi": "Công ty TNHH Ví Dụ"
+    },
+    "entries": [
+      {
+        "debit": "131",
+        "credit": "511",
+        "amount": 1000,
+        "chiTietNo": "9724389536"
+      }
+    ]
+  }
+}
+```
+
+Trả 400:
+
+```json
+{
+  "message": "Dòng 1 · Chi tiết Nợ TK 131: mã số thuế 9724389536 có nhiều đối tác. Chọn lại đối tác ở dòng này.",
+  "code": "validation_failed",
+  "errors": [
+    {
+      "tab": "entries",
+      "line": 1,
+      "field": "chiTietNo"
+    }
+  ]
+}
+```
 
 #### Ví dụ JSON của bốn route (SPEC 5.2)
 
@@ -460,7 +512,7 @@ Trả 200:
 | 14 | Đạt | `PartnerReportDatabaseTests`; `PartnerMergeDatabaseTests`: trước ghép, sau ghép, sau hoàn tác, có và không có đối tác khác cùng MST, MST bên giữ lại đã đổi |
 | 05, 07, 08, 09, 15 | Đạt | `PartnerMergeDatabaseTests` |
 | 06 | Đạt | So sổ và chứng từ trước/sau ở test chuyển đổi, ghi sổ, ghép |
-| 10, 11 | Đạt phần BE | `PartnerPostingDatabaseTests`; giao diện chờ FE |
+| 10, 11 | Đạt phần BE | `PartnerPostingDatabaseTests` (gồm chặn MST của nhiều đối tác khi gửi duyệt); giao diện chờ FE |
 | 12, 13, 19 | Đạt | `PartnerCatalogDatabaseTests` |
 | 16 | **Đạt một phần** | FE Đợt 1 thêm, sửa, ngừng dùng: đạt. **Role ứng dụng bị từ chối ghi bảng cũ: chưa kiểm chứng** |
 | 20 | Chưa | Thuộc FE |
