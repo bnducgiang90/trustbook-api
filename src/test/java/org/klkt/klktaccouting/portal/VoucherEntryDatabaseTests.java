@@ -341,4 +341,144 @@ class VoucherEntryDatabaseTests {
         assertEquals("TS+26-3", posted.get("voucher_number").asText());
         assertEquals("TS+", scalar("select loai_chungtu from public.tblchungtu_hdr where id='" + posted.get("header_id").asText() + "'"));
     }
+
+    // ---- names, account details, employees and bank accounts (AC-06 to AC-08, AC-18, AC-19) ----
+
+    private ObjectNode header(ObjectNode request) {
+        return (ObjectNode) request.get("payload").get("header");
+    }
+
+    private ObjectNode entry(ObjectNode request) {
+        return (ObjectNode) request.get("payload").get("entries").get(0);
+    }
+
+    @Test void aNameIsRequiredAndOneOfTheTwoIsEnough() throws Exception {
+        var request = payment("2026-01-05");
+        header(request).remove("tenDonVi");
+        var refused = fails("portal_v2.review_submit_v1", request);
+        assertEquals(400, refused.get("status").asInt());
+        assertEquals("validation_failed", refused.get("code").asText());
+        assertEquals("header", refused.get("errors").get(0).get("tab").asText());
+        header(request).put("tenNguoiGiaoDich", "Khách lẻ");
+        assertEquals("pending", submit(request).get("state").asText());
+    }
+
+    private String employee(String unit, String code, String status, boolean isNew) throws Exception {
+        var params = json.createObjectNode().put("ma", code).put("ten", "Employee " + code).put("bo_phan", "Sales")
+                .put("chuc_vu", "Staff").put("trang_thai", status).put("is_new", isNew);
+        params.putObject("user").put("tax_code", unit);
+        return one("portal_v2.employee_save_v1", params).get("outcome").asText();
+    }
+
+    @Test void advanceAndOtherReceivablesNeedAValidDetail() throws Exception {
+        assertEquals("ok", employee(mst, "NV1", "1", true));
+        assertEquals("duplicate", employee(mst, "NV1", "1", true));
+        assertEquals("missing", employee(mst, "NV9", "1", false));
+        assertEquals("ok", employee(mst, "NV2", "0", true));
+        assertEquals("ok", employee(mst + "1", "NV3", "1", true));
+        var request = voucher("phieuchitienmat", "2026-01-05", "141", "1111", 100);
+        var refused = fails("portal_v2.review_submit_v1", request);
+        assertEquals("Dòng 1 · Chi tiết Nợ TK 141 chưa chọn nhân viên.", refused.get("message").asText());
+        assertEquals("chiTietNo", refused.get("errors").get(0).get("field").asText());
+        assertEquals(1, refused.get("errors").get(0).get("line").asInt());
+        for (String invalid : new String[]{"NV2", "NV3"}) {
+            entry(request).put("chiTietNo", invalid);
+            assertEquals("validation_failed", fails("portal_v2.review_submit_v1", request).get("code").asText(), invalid);
+        }
+        entry(request).put("chiTietNo", "NV1");
+        assertEquals("pending", submit(request).get("state").asText());
+
+        for (String account : new String[]{"1388", "3388"}) {
+            var other = voucher("phieuchitienmat", "2026-01-05", account, "1111", 100);
+            var undeclared = fails("portal_v2.review_submit_v1", other);
+            assertEquals("/dm-tai-khoan/quan-ly", undeclared.get("errors").get(0).get("link").asText(), account);
+        }
+
+        var accounts = call(db, "portal_v2.lookup_accounts_v1", json.createObjectNode().put("mst", mst));
+        for (var account : accounts) {
+            if (!"141".equals(account.get("sohieutk").asText())) continue;
+            assertEquals("account_detail", account.get("detail_source").asText());
+            assertEquals("employee", account.get("detail_kind").asText());
+        }
+        var details = call(db, "portal_v2.lookup_details_v1", json.createObjectNode().put("mst", mst).put("code", "141"));
+        assertEquals(1, details.size());
+        assertEquals("NV1", details.get(0).get("ma_chitiet").asText());
+
+        var search = json.createObjectNode().put("pageSize", 1).put("page", 2);
+        search.putObject("user").put("tax_code", mst);
+        var page = call(db, "portal_v2.employee_search_v1", search);
+        assertEquals("NV2", page.get(0).get("ma").asText());
+        assertEquals(2, page.get(0).get("total").asInt());
+    }
+
+    @Test void goodsAccountsWithoutStockLinesOnlyWarn() throws Exception {
+        execute("update public.tbldmtaikhoan set tk_vattu_hanghoa=1 where mst='" + mst + "' and sohieutk in ('152','1561')");
+        for (var request : new ObjectNode[]{voucher("phieuchitienmat", "2026-01-05", "1561", "1111", 100),
+                voucher("phieunhapvattucongcu", "2026-01-05", "1561", "331", 100)}) {
+            var sent = submit(request);
+            assertEquals("stock_detail_missing", sent.get("warnings").get(0).get("code").asText());
+            var approved = one("portal_v2.review_decide_v1", decision(request, 1, "approve"));
+            var posted = one("portal_v2.review_decide_v1", decision(request, approved.get("version").asInt(), "post"));
+            assertEquals("posted", posted.get("state").asText());
+            assertEquals("stock_detail_missing", posted.get("warnings").get(0).get("code").asText());
+        }
+        var linked = voucher("phieunhapvattucongcu", "2026-01-05", "156", "331", 100);
+        ((ObjectNode) linked.get("payload")).put("schemaVersion", 3).putArray("stockIn").addObject().put("maKhoNhap", "K")
+                .put("maVatTu", "A").put("tenVatTu", "Item").put("tkNhap", "156").put("tkXuat", "331").put("soLuong", 1)
+                .put("donGiaBan", 100).put("dongHachToan", 1);
+        assertTrue(submit(linked).get("warnings").isEmpty());
+    }
+
+    @Test void cashVouchersMayBePaidByTransfer() throws Exception {
+        var request = payment("2026-01-05");
+        header(request).put("hinhThucTT", "CK");
+        var posted = post(request);
+        assertEquals("CK", scalar("select hinhthuctt from public.tblchungtu_hdr where id='" + posted.get("header_id").asText() + "'"));
+    }
+
+    private ObjectNode profile(Object... accounts) {
+        var profile = json.createObjectNode().put("mst", mst).put("mst_kh_ncc", "0123456789").put("table_code", "tbldmkhachhang")
+                .put("id", "C1").put("has_email", false).put("sync_banks", true);
+        var banks = profile.putArray("bank_accounts");
+        for (int i = 0; i < accounts.length; i += 2) {
+            banks.addObject().put("code", (String) accounts[i]).put("name", "Bank").put("active", (boolean) accounts[i + 1]);
+        }
+        return profile;
+    }
+
+    private ArrayNode view(String view, String status) throws Exception {
+        var query = json.createObjectNode().put("view", view).put("mst", mst).put("ref", "0123456789").put("search", "")
+                .put("size", 500).put("offset", 0).put("status", status);
+        return call(db, "portal_v2.read_view_v1", query);
+    }
+
+    @Test void deactivatedBankAccountsStayHiddenAndPostedVouchersKeepThem() throws Exception {
+        execute("""
+            insert into public.tbldmkhachhang(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai)
+                values ('%s','C1','0123456789','Buyer','001','Card bank',1)
+            """.formatted(mst));
+        call(db, "portal_v2.partner_profile_sync_v1", profile("001", true, "002", true));
+        var request = payment("2026-01-05");
+        header(request).put("soTaiKhoan", "001").put("nganHang", "Bank");
+        var posted = post(request);
+
+        call(db, "portal_v2.partner_profile_sync_v1", profile("001", false, "002", true));
+        var inUse = view("PARTNER_BANKS", "");
+        assertEquals(1, inUse.size());
+        assertEquals("002", inUse.get(0).get("code").asText());
+        var all = view("PARTNER_BANKS", "all");
+        assertEquals(2, all.size());
+        assertTrue(all.toString().contains("\"active\":\"false\""));
+        assertEquals("002", view("PARTNERS", "").get(0).get("bank_account").asText());
+
+        // An older screen saves the partner again and no longer lists the hidden account.
+        var old = profile("002", true);
+        ((ObjectNode) old.get("bank_accounts").get(0)).remove("active");
+        call(db, "portal_v2.partner_profile_sync_v1", old);
+        var again = payment("2026-01-06");
+        header(again).put("soTaiKhoan", "001").put("nganHang", "Bank");
+        post(again);
+        assertEquals("f", scalar("select active from portal_v2.partner_bank_account where mst='" + mst + "' and account_number='001'"));
+        assertEquals("001", scalar("select so_tknh from public.tblchungtu_hdr where id='" + posted.get("header_id").asText() + "'"));
+    }
 }

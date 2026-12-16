@@ -18,6 +18,9 @@ import java.sql.SQLException;
 @RequiredArgsConstructor
 @Transactional(rollbackFor = Exception.class)
 public class CateService {
+    /** Employees tracked under account 141 have their own procedures; the generic catalog procedures do not know them. */
+    private static final String EMPLOYEES = "tbldmcanbo_141";
+
     private final CateRepository repository;
     private final CatalogGuard guard;
     private final ObjectMapper mapper;
@@ -53,6 +56,10 @@ public class CateService {
             case "list" -> repository.list(params);
             case "search" -> {
                 String table = params.path("table_code").asText();
+                if (EMPLOYEES.equals(table)) {
+                    params.remove("mst");
+                    yield repository.employeeSearch(params);
+                }
                 if (!"tbldmnhacungcap".equals(table) && !"tbldmkhachhang".equals(table)) {
                     yield repository.search(params);
                 }
@@ -123,7 +130,12 @@ public class CateService {
                         || entry.path("name").isContainerNode() || entry.path("bank_name").isContainerNode()) {
                     return badRequest("Kiểm tra số tài khoản (1–50 ký tự) và tên ngân hàng (tối đa 150 ký tự).");
                 }
-                normalized.addObject().put("code",code).put("name",name).put("is_default",entry.path("is_default").asBoolean());
+                if (entry.hasNonNull("active") && !entry.get("active").isBoolean()) {
+                    return badRequest("Trạng thái tài khoản ngân hàng không hợp lệ.");
+                }
+                // Older screens do not send the flag: what they list stays in use.
+                normalized.addObject().put("code",code).put("name",name).put("is_default",entry.path("is_default").asBoolean())
+                        .put("active",entry.path("active").asBoolean(true));
             }
         }
         params.remove("mst");
@@ -140,6 +152,22 @@ public class CateService {
             repository.syncPartnerProfile(sync.put("id",id));
         }
         return mapper.createObjectNode().put("errorCode","000").put("errorMessage","").putNull("data");
+    }
+
+    private JsonNode saveEmployee(ObjectNode params) throws SQLException {
+        for (String field : new String[]{"ma", "ten", "bo_phan", "chuc_vu", "trang_thai"}) {
+            if (params.path(field).isContainerNode()) return badRequest("Kiểm tra thông tin nhân viên.");
+        }
+        if (params.hasNonNull("is_new") && !params.get("is_new").isBoolean()) {
+            return badRequest("Kiểm tra thông tin nhân viên.");
+        }
+        params.remove("mst");
+        return switch (repository.employeeSave(params).required(0).required("outcome").asText()) {
+            case "duplicate" -> mapper.createObjectNode().put("errorCode","409")
+                    .put("errorMessage","Mã nhân viên đã có. Chọn mã khác.").put("message","Mã nhân viên đã có. Chọn mã khác.");
+            case "missing" -> badRequest("Không tìm thấy nhân viên để sửa.");
+            default -> mapper.createObjectNode().put("errorCode","000").put("errorMessage","").putNull("data");
+        };
     }
 
     public JsonNode write(JsonNode user,JsonNode input,JsonNode operation) throws SQLException {
@@ -159,6 +187,9 @@ public class CateService {
             scope.set("id",input.get("id"));
             if (guard.assetCodeTaken(scope).asBoolean()) return mapper.createObjectNode().put("errorCode","409")
                     .put("errorMessage","Mã tài sản đã có trong sổ của đơn vị. Chọn mã khác.");
+        }
+        if (EMPLOYEES.equals(table)) {
+            return "upsert".equals(action) ? saveEmployee(params) : badRequest("Danh mục nhân viên chỉ hỗ trợ thêm và sửa.");
         }
         if ("upsert".equals(action) && ("tbldmkhachhang".equals(table) || "tbldmnhacungcap".equals(table))) {
             return upsertPartner(user,params);
