@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | **Chương trình** | TrustBook Cloud v2 — Chứng từ, Hóa đơn & Lỗi Portal (Phần B) |
-| **Mốc nền hiện tại** | FE `klkt-accouting-web-v2`: `264e581df8e75950612bf80fa8cac3cdab07f1e4` (đã merge PR #1 Phần A, PR #2 B1, PR #3 B2) · BE `klktaccouting-v2`: `46236f576405376a307f37b7cec8cc18e9fd632c` (đã merge PR #1 `BE-04`, PR #2 B1, PR #4 `PORTAL_REV` B1, PR #5 B2, PR #6 `PORTAL_REV` B2; đã áp migration B1 & B2 lên local & Aiven) |
-| **Trạng thái** | `ACTIVE` — `BE-04`, `B1 (FEAT-PORTAL-L03-L04)` và `B2 (FEAT-VOUCHER-NUM-01)` đã đóng & nghiệm thu UAT; đang triển khai đợt **`B3 (FEAT-VOUCHER-DATA-01)`** (Human Gate 1 đã duyệt 14/12/2026 15:09 +07:00) |
+| **Mốc nền hiện tại** | FE `klkt-accouting-web-v2`: `805ce395f7cbea802d7e08ed16aa795e057180cf` (đã merge PR #1 Phần A, PR #2 B1, PR #3 B2, PR #4 B3) · BE `klktaccouting-v2`: `8ff2e27b5302000f8bedeafc616d341cb3de27c7` (đã merge PR #1 `BE-04`, PR #2 B1, PR #4 `PORTAL_REV` B1, PR #5 B2, PR #6 `PORTAL_REV` B2, PR #7 B3, PR #8 `PORTAL_REV` B3). Đã áp migration B1–B3 lên local & Aiven. Đã phát hành lên `main`: BE PR #9 `fe1b13db`, FE PR #5 `80a2bbe6` (14/12/2026) |
+| **Trạng thái** | `ACTIVE` · `BE-04`, `B1 (FEAT-PORTAL-L03-L04)`, `B2 (FEAT-VOUCHER-NUM-01)` và `B3 (FEAT-VOUCHER-DATA-01)` đã đóng & nghiệm thu UAT. Đợt tiếp theo: **`B4 (FEAT-INVOICE-TAX-01)`**, chưa có SPEC, chưa qua Human Gate 1. Còn nợ: chạy test tích hợp DB của B1–B3 trên DB test cô lập, xem [bảng tiến độ](v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao) |
 | **Ngày lập** | 2026-12-13 |
 | **Quy chuẩn áp dụng** | `AGENTS.md` (12 nguyên tắc SSOT), `klktaccouting-v2/AGENTS.md` (`Controller → Service → Repository → IDatabaseExecutor → procedure`, `JsonNode`, `ArchitectureCheck.java`), 2 Human Gates, Concurrency Cap ≤ 2, Reviewer Chat worker (`--mode chat --output artifact`) |
 
@@ -47,7 +47,7 @@ Mỗi đợt gồm **cặp BE + FE** đi qua đúng quy trình: `SPEC + PLAN` �
 ## 3. Chiến lược Thực thi & Quản trị Concurrency (Giới hạn ≤ 2 Worker)
 
 1. **Thứ tự khuyến nghị ít rủi ro nhất**:
-   - **Bước ngay bây giờ**: Chốt đóng mốc **`BE-04`** (commit & merge vào `feature/trustbook-commerce` của `klktaccouting-v2`).
+   - **Bước ngay bây giờ (15/12/2026)**: viết `SPEC` + `PLAN` đợt **`B4`** rồi trình Human Gate 1. `BE-04` và B1–B3 đã đóng.
    - **Mở đợt đầu tiên của Phần B**: **`B1` (`BE-NV1` + `FE-NV1` cho L03 & L04)** — phạm vi gọn nhất, giúp khóa sạch 4/4 lỗi portal Đợt 1 và kiểm chứng nhịp vận hành quy trình 2 Human Gates trên **repo BE (`klktaccouting-v2`)** kèm `ArchitectureCheck.java` + DB test cô lập!
    - Sau `B1`, triển khai tuần tự **`B2`** (cấp số) → **`B3`** (đối tác/chi tiết/giá bán) → **`B4`** (N:N & thuế) → **`B5`** (chờ phát hành & kỳ khóa).
 2. **Tối ưu thời gian trong giới hạn Concurrency Cap ≤ 2**:
