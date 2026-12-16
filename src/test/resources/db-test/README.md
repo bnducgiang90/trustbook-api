@@ -56,3 +56,31 @@ java -jar target/<tên file jar>.jar
 ```
 
 API ở `http://localhost:8081/api`. Không đặt `SPRING_MAIL_*` hay khóa Brevo để không gửi thư thật.
+
+## 5. Gọi thử API
+
+Khi BE đã chạy và hai người dùng giả đã có mật khẩu:
+
+```powershell
+$env:TB_SEED_PASSWORD = '<mật khẩu đã chọn ở mục 3>'
+python src/test/resources/db-test/api-smoke.py   # đặt TB_API nếu BE không ở http://localhost:8081
+```
+
+Kịch bản lập, gửi duyệt, duyệt, ghi sổ phiếu chi và bán hàng, điền hóa đơn sau, lưu thiết lập chứng từ, thêm và sửa nhân viên, ngừng dùng tài khoản ngân hàng, đọc danh sách và xuất dữ liệu. Mỗi lần chạy tạo thêm chứng từ mới.
+
+## 6. Thử quyền bằng role ứng dụng
+
+Role ứng dụng phải riêng cho test, không superuser, không sở hữu bảng nào. Người có quyền `CREATEROLE` tạo một lần:
+
+```sql
+CREATE ROLE trustbook_agent_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '<tự đặt>';
+GRANT CONNECT ON DATABASE trustbook_agent_test TO trustbook_agent_app;
+```
+
+Sau đó:
+
+1. Cấp quyền bằng role owner:
+   `psql -v ON_ERROR_STOP=1 -v app_role=trustbook_agent_app -h localhost -p 5433 -U trustbook_agent -d trustbook_agent_test -f src/main/resources/db/grants.sql`
+2. Kiểm chiều cấm, **đăng nhập bằng role ứng dụng**:
+   `psql -v ON_ERROR_STOP=1 -h localhost -p 5433 -U trustbook_agent_app -d trustbook_agent_test -f src/test/resources/db-test/grants-check.sql`
+3. Khởi động BE với `KLKT_V2_DB_USER=trustbook_agent_app` cùng mật khẩu của nó, rồi chạy `api-smoke.py` ở mục 5.

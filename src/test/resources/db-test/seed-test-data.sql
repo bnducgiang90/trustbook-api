@@ -54,6 +54,13 @@ insert into purchase.period(mst, month, is_open)
 select '9800000001', month::date, true from generate_series(date '2026-01-01', date '2026-12-01', interval '1 month') month
 on conflict do nothing;
 
+-- A workspace holding the unit; the data export route needs it. It deliberately has no member:
+-- a user who already owns a workspace would change how the signup tests open a new unit.
+insert into commerce.workspace(id, name, ends)
+values ('98000000-0000-4000-8000-0000000000aa', 'Không gian thử', timestamptz '2099-12-31') on conflict do nothing;
+insert into commerce.unit(mst, workspace, opened, mode, name)
+values ('9800000001', '98000000-0000-4000-8000-0000000000aa', '2026-01-01', 'sme', 'Công ty TNHH Dữ Liệu Thử') on conflict do nothing;
+
 -- Chart of accounts from the product's TT99 template.
 select public.sp_seed_unit_catalog('9800000001', 'TT99-2026', 'seed-test-data')
 where not exists (select 1 from public.tbldmtaikhoan where mst = '9800000001');
@@ -64,13 +71,14 @@ update public.tbldmtaikhoan set du_no_dau_ky = 5000000 where mst = '9800000001' 
 update public.tbldmtaikhoan set du_co_dau_ky = 15000000 where mst = '9800000001' and sohieutk = '4111' and coalesce(du_co_dau_ky, 0) = 0;
 
 insert into public.tbldmtaikhoan_chitiet(mst, sohieutk, ma_chitiet, ten_chitiet, du_no_dau_ky, du_co_dau_ky, su_dung, trang_thai) values
-    ('9800000001', '131', 'KH001', 'Khách hàng thử Một', 3000000, 0, true, 1),
-    ('9800000001', '131', 'KH002', 'Khách hàng thử Hai', 2000000, 0, true, 1)
+    ('9800000001', '131', '9800000101', 'Khách hàng thử Một', 3000000, 0, true, 1),
+    ('9800000001', '131', '9800000102', 'Khách hàng thử Hai', 2000000, 0, true, 1)
 on conflict do nothing;
 
 insert into public.tbldmkhachhang(id, mst, mst_kh_ncc, ten_congty, dia_chi, khach_hang, nha_cungcap, trang_thai)
 select seed.id, '9800000001', seed.tax, seed.name, 'Địa chỉ thử', seed.buys, seed.sells, 1
 from (values ('seed-khach-1', '9800000101', 'Khách hàng thử Một', true, false),
+             ('seed-khach-2', '9800000102', 'Khách hàng thử Hai', true, false),
              ('seed-ncc-1', '9800000201', 'Nhà cung cấp thử', false, true)) seed(id, tax, name, buys, sells)
 where not exists (select 1 from public.tbldmkhachhang k where k.id = seed.id);
 
