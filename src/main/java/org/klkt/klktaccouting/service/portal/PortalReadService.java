@@ -11,10 +11,17 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Locale;
+import java.util.Set;
 
 @Service
 @Transactional(readOnly = true, rollbackFor = SQLException.class)
 public class PortalReadService {
+    private static final Set<String> VOUCHER_KIND_KEYS = Set.of("", "phieuthutienmat", "phieuchitienmat", "chungtunganhang",
+            "purchase.receipt", "banhangthutiensau", "phieunhapvattucongcu", "chungtuluuchuyennoibo", "tangtaisan",
+            "giamtaisan", "chungtughiso", "phieuxuatvattucongcu", "khauhaotaisan");
+    private static final Set<String> APPROVAL = Set.of("", "draft", "pending", "approved", "returned");
+    private static final Set<String> POSTING = Set.of("", "posted", "unposted");
+    private static final Set<String> INVOICE = Set.of("", "pending", "issued");
     private final PortalReadRepository repository;
     private final ObjectMapper mapper;
 
@@ -42,10 +49,30 @@ public class PortalReadService {
             return error("range");
         }
 
+        String kind = query.path("kind").asText(), approval = query.path("approval").asText();
+        String posting = query.path("posting").asText(), invoice = query.path("invoice").asText();
+        String status = query.path("status").asText();
+        boolean voucherQuery = view == PortalView.VOUCHER_LIST || view == PortalView.VOUCHER_COUNTS;
+        if (voucherQuery && (!VOUCHER_KIND_KEYS.contains(kind) || !APPROVAL.contains(approval)
+                || !POSTING.contains(posting) || !INVOICE.contains(invoice))) {
+            return error("filter");
+        }
+        if (voucherQuery && !context.hasNonNull("uid")) return error("scope");
+
         long offset = (page - 1L) * size;
         var result = mapper.createObjectNode().put("mst",mst).put("from",from.toString()).put("to",to.toString());
-        var records = repository.read(result.deepCopy().put("view",view.name()).put("ref",ref)
-                .put("search",search.strip()).put("size",size).put("offset",offset));
+        var params = result.deepCopy().put("view",view.name()).put("ref",ref)
+                .put("search",search.strip()).put("size",size).put("offset",offset);
+        if (view == PortalView.PARTNER_BANKS) params.put("status", status);
+        if (voucherQuery) {
+            params.put("uid", context.get("uid").asText()).put("kind", kind).put("approval", approval)
+                    .put("posting", posting).put("invoice", invoice);
+        }
+        // Catalogs and menu counts are complete lists, the other views are paged.
+        if (view == PortalView.VOUCHER_KINDS) return complete(result, repository.voucherKinds(params));
+        if (view == PortalView.VOUCHER_COUNTS) return complete(result, repository.voucherCounts(params));
+        if (view == PortalView.TAXABLE_GOODS) return complete(result, repository.taxableGoods(params));
+        var records = view == PortalView.VOUCHER_LIST ? repository.voucherList(params) : repository.read(params);
         // The left join provides the count even if the requested page has no records.
         var count = records.required(0).required("total");
         if (!count.isIntegralNumber()) throw new SQLException("Invalid report count");
@@ -57,6 +84,12 @@ public class PortalReadService {
                 rows.add(row);
             }
         }
+        return result;
+    }
+
+    private JsonNode complete(ObjectNode result, JsonNode records) {
+        result.put("total", records.size());
+        result.set("rows", records);
         return result;
     }
 

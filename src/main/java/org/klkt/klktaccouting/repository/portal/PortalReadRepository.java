@@ -19,6 +19,22 @@ public class PortalReadRepository {
         return database.executeProcedureToJson("portal_v2.read_view_v1", Map.of("p_params",params.toString()));
     }
 
+    public JsonNode voucherKinds(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.voucher_kinds_v1", Map.of("p_params",params.toString()));
+    }
+
+    public JsonNode voucherList(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.voucher_list_v1", Map.of("p_params",params.toString()));
+    }
+
+    public JsonNode voucherCounts(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.voucher_counts_v1", Map.of("p_params",params.toString()));
+    }
+
+    public JsonNode taxableGoods(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.taxable_goods_v1", Map.of("p_params",params.toString()));
+    }
+
     public JsonNode workload(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("portal_v2.workload_v1", Map.of("p_params",params.toString()));
     }

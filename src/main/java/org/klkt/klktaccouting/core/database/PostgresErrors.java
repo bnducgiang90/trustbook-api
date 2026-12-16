@@ -6,6 +6,12 @@ import org.postgresql.util.PSQLException;
 public final class PostgresErrors {
     private PostgresErrors() {}
 
+    /** JSON detail the database attached to a business error, or null. */
+    public static String detail(SQLException error) {
+        return error instanceof PSQLException pg && pg.getServerErrorMessage() != null
+                ? pg.getServerErrorMessage().getDetail() : null;
+    }
+
     public static String message(SQLException error, String fallback) {
         return error instanceof PSQLException pg && pg.getServerErrorMessage() != null
                 ? pg.getServerErrorMessage().getMessage() : fallback;

@@ -31,5 +31,9 @@ public enum PortalView {
     BANKS,
     CONTACTS,
     PAYMENT_METHODS,
-    CURRENCIES
+    CURRENCIES,
+    VOUCHER_KINDS,
+    VOUCHER_LIST,
+    VOUCHER_COUNTS,
+    TAXABLE_GOODS
 }

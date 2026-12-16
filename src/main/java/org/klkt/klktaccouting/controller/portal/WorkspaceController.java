@@ -3,6 +3,7 @@ package org.klkt.klktaccouting.controller.portal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.klkt.klktaccouting.exception.VoucherRuleErrors;
 import org.klkt.klktaccouting.service.portal.WorkspaceService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -12,6 +13,7 @@ import java.sql.SQLException;
 import java.util.Map;
 import java.util.UUID;
 
+@VoucherRuleErrors
 @RestController
 @RequestMapping("/api/portal/work/{category}")
 public class WorkspaceController {

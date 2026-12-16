@@ -39,12 +39,7 @@ public class VoucherService {
         } catch(DateTimeException e){throw bad("Kiểm tra ngày chứng từ.");}
     }
 
-    private void validateHeader(JsonNode header, String kind) {
-        String method = header.path("hinhThucTT").asText("").trim();
-        if (("phieuthutienmat".equals(kind) || "phieuchitienmat".equals(kind))
-                && !method.isEmpty() && !"TM".equalsIgnoreCase(method) && !"Tiền mặt".equalsIgnoreCase(method)) {
-            throw bad("Phiếu thu/chi tiền mặt bắt buộc hình thức thanh toán là Tiền mặt (TM).");
-        }
+    private void validateHeader(JsonNode header) {
         String email = header.path("email").asText("").trim();
         if (header.path("email").isContainerNode() || email.length()>254
                 || (!email.isEmpty() && !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))) {
@@ -116,7 +111,7 @@ public class VoucherService {
         int places=foreign?2:0;
         JsonNode lines=payload.path("entries");
         if(!lines.isArray() || lines.isEmpty() || lines.size()>1000)throw bad("Cần ít nhất một dòng hạch toán.");
-        validateHeader(payload.path("header"),kind);
+        validateHeader(payload.path("header"));
         validateStock(payload.path("stockIn"),true,places,lines.size());
         validateStock(payload.path("stockOut"),false,places,lines.size());
         boolean cashDebit=false,cashCredit=false,bank=false;
@@ -183,6 +178,8 @@ public class VoucherService {
         var params = scope(context).put("id",Objects.toString(scalar(input,"id",UUID.class),null))
                 .put("kind",scalar(input,"kind",String.class)).put("title",scalar(input,"title",String.class))
                 .put("day",Objects.toString(scalar(input,"day",LocalDate.class),null));
+        // The version lets the database tell a resend from a request made before the voucher was returned.
+        if (input.hasNonNull("version")) params.put("version",scalar(input,"version",Integer.class));
         params.set("payload",input.required("payload"));
         return vouchers.submit(params).required(0);
     }
