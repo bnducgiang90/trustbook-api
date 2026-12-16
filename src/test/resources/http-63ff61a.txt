@@ -177,6 +177,7 @@ POST /api/portal/periods/unlock
 POST /api/portal/shares
 POST /api/portal/voucher-reviews
 POST /api/portal/voucher-reviews/{id}
+POST /api/portal/voucher-reviews/{id}/invoice
 POST /api/purchases/{mst}/{period}/{id}
 POST /api/purchases/{mst}/{period}/{id}/payments
 PUT /api/account/avatar

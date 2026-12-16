@@ -21,6 +21,7 @@ public class VoucherService {
     private final VoucherRepository vouchers;
     private static final Set<String> KINDS=Set.of("phieuthutienmat","phieuchitienmat","banhangthutiensau","phieunhapvattucongcu",
         "phieuxuatvattucongcu","chungtunganhang","chungtughiso","chungtuluuchuyennoibo","tangtaisan","giamtaisan","khauhaotaisan");
+    private static final Set<String> INVOICE_TEXT=Set.of("mauHoaDon","kyHieu","soHoaDon","ngayHoaDon","maTraCuu","reason");
 
     public VoucherService(ObjectMapper json, VoucherRepository vouchers) {
         this.json = json;
@@ -171,6 +172,27 @@ public class VoucherService {
                 .put("validReason",reason != null && !reason.isBlank() && reason.length() <= 500)
                 .put("version",Objects.requireNonNullElse(scalar(input,"version",Integer.class),0));
         return vouchers.decide(params).required(0);
+    }
+
+    /** Number of a sales invoice issued after posting. Money and the voucher itself cannot be sent. */
+    public JsonNode invoice(JsonNode context, JsonNode input) throws SQLException {
+        if (!input.isObject()) throw bad("Yêu cầu không hợp lệ.");
+        var params = scope(context);
+        for (var fields = input.fields(); fields.hasNext();) {
+            var field = fields.next();
+            String name = field.getKey();
+            var value = field.getValue();
+            boolean number = "version".equals(name) || "line".equals(name);
+            if (!number && !INVOICE_TEXT.contains(name)) throw bad("Trường không được sửa sau khi ghi sổ: " + name + ".");
+            if (number ? !value.isIntegralNumber() || !value.canConvertToInt() : !value.isNull() && !value.isTextual()) {
+                throw bad("Kiểm tra giá trị của " + name + ".");
+            }
+            params.set(name, value);
+        }
+        if (!input.has("version") || !input.has("line") || input.path("line").asInt() < 1) {
+            throw bad("Thiếu phiên bản hoặc dòng hóa đơn.");
+        }
+        return vouchers.invoice(params).required(0);
     }
 
     public JsonNode submit(JsonNode context, JsonNode input) throws SQLException {

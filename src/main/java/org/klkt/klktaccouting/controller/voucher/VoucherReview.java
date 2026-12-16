@@ -52,6 +52,12 @@ public class VoucherReview {
         service.period(context(user),input);
     }
 
+    @PostMapping("/{id}/invoice")
+    public JsonNode invoice(@RequestAttribute("user") Map<String,Object> user, @PathVariable UUID id,
+                            @RequestBody JsonNode input) throws SQLException {
+        return service.invoice(context(user).put("id",id.toString()),input);
+    }
+
     @PostMapping("/{id}")
     public JsonNode decide(@RequestAttribute("user") Map<String,Object> user, @PathVariable UUID id,
                            @RequestBody JsonNode input) throws SQLException {

@@ -553,4 +553,147 @@ class VoucherEntryDatabaseTests {
         assertEquals(1, results.stream().filter(r -> !r.get("warnings").isEmpty()).count(), results.toString());
         assertEquals("2", scalar("select count(*) from public.tblchungtu_dtl_xuatvattu where mst='" + mst + "'"));
     }
+
+    // ---- taxable goods, non-deductible tax and invoices issued later (AC-11 to AC-14, AC-24) ----
+
+    /** Goods bought for 1,000,000 with 10% tax, received into stock. */
+    private ObjectNode goods(boolean nonDeductible) {
+        var request = voucher("phieunhapvattucongcu", "2026-01-05", "156", "331", 1_000_000);
+        var payload = (ObjectNode) request.get("payload");
+        payload.put("schemaVersion", 3);
+        var line = payload.putArray("stockIn").addObject().put("maKhoNhap", "K").put("maVatTu", "A").put("tenVatTu", "Item")
+                .put("tkNhap", "156").put("tkXuat", "331").put("soLuong", 1).put("donGiaBan", 1_000_000).put("dongHachToan", 1);
+        var invoice = payload.putArray("invoiceIn").addObject().put("soHoaDon", "1").put("kyHieu", "C26").put("ngayHoaDon", "2026-01-05")
+                .put("maSoThue", "0123456789").put("nguoiMuaBan", "Seller").put("tienHang", 1_000_000).put("thueSuat", 10)
+                .put("tienThue", 100_000).put("tongTien", 1_100_000).put("tkThueDauVao", "1331").put("hangHoaChiuThue", "10%");
+        if (nonDeductible) {
+            invoice.put("khongKhauTru", true);
+            line.put("thueKhongKhauTru", 100_000);
+        } else {
+            ((com.fasterxml.jackson.databind.node.ArrayNode) payload.get("entries")).addObject()
+                    .put("debit", "1331").put("credit", "331").put("amount", 100_000);
+        }
+        return request;
+    }
+
+    private void resend(ObjectNode request, int version) throws Exception {
+        one("portal_v2.review_decide_v1", decision(request, version, "return"));
+    }
+
+    private JsonNode vat() throws Exception {
+        var query = json.createObjectNode().put("view", "VAT").put("mst", mst).put("from", "2026-01-01").put("to", "2026-12-31")
+                .put("ref", "").put("search", "").put("size", 500).put("offset", 0);
+        for (var row : call(db, "portal_v2.read_view_v1", query)) if ("Mua vào".equals(row.get("kind").asText())) return row;
+        return null;
+    }
+
+    @Test void nonDeductibleTaxBecomesPartOfTheGoodsHoweverOftenItIsToggled() throws Exception {
+        var request = goods(true);
+        submit(request);
+        resend(request, 1);
+        var unmarked = goods(false).put("id", request.get("id").asText());
+        submit(unmarked);
+        resend(request, 3);
+        var posted = post(goods(true).put("id", request.get("id").asText()));
+        String header = posted.get("header_id").asText();
+        assertEquals("0", scalar("select count(*) from public.tblchungtu_dtl_hachtoan where hdr_id='" + header + "' and tk_no like '133%'"));
+        assertEquals("1100000", scalar("select trim_scale(sum(so_tien))::text from public.tblchungtu_dtl_hachtoan where hdr_id='" + header + "'"));
+        assertEquals("1100000", scalar("select trim_scale(sum(thanh_tien))::text from public.tblchungtu_dtl_nhapvattu where hdr_id='" + header + "'"));
+        assertEquals("t|32", scalar("select concat_ws('|',khong_khau_tru,ma_loai_thuesuat) from public.tblchungtu_dtl_hoadon where hdr_id='" + header + "'"));
+        // [24] keeps all input tax, [25] only what can be deducted.
+        var declared = vat();
+        assertEquals(100_000, declared.get("tax").asDouble());
+        assertEquals(0, declared.get("deductible_tax").asDouble());
+    }
+
+    @Test void theAllocationMustMatchTheMarkedTaxInAnyCurrency() throws Exception {
+        var request = voucher("phieuchitienmat", "2026-01-05", "6422", "1111", 1);
+        var payload = (ObjectNode) request.get("payload");
+        payload.put("currency", "USD").put("rate", 25000);
+        var lines = payload.putArray("entries");
+        for (String part : new String[]{"3.33", "3.33", "3.33"}) {
+            lines.addObject().put("debit", "6422").put("credit", "1111").put("amount", 33.33).put("thueKhongKhauTru", part);
+        }
+        payload.putArray("invoiceIn").addObject().put("soHoaDon", "2").put("kyHieu", "C26").put("ngayHoaDon", "2026-01-05")
+                .put("maSoThue", "0123456789").put("nguoiMuaBan", "Seller").put("tienHang", 99.99).put("thueSuat", 10)
+                .put("tienThue", 10.00).put("tongTien", 109.99).put("khongKhauTru", true);
+        var refused = fails("portal_v2.review_submit_v1", request);
+        assertEquals("invoiceIn", refused.get("errors").get(0).get("tab").asText());
+        ((ObjectNode) lines.get(2)).put("thueKhongKhauTru", "3.34");
+        var posted = post(request);
+        String header = posted.get("header_id").asText();
+        assertEquals("2749750", scalar("select trim_scale(sum(so_tien))::text from public.tblchungtu_dtl_hachtoan where hdr_id='" + header + "'"));
+    }
+
+    private ObjectNode sale(String number) {
+        var request = voucher("banhangthutiensau", "2026-01-05", "131", "511", 100);
+        var line = ((ObjectNode) request.get("payload")).putArray("invoiceOut").addObject().put("nguoiMuaBan", "Retail")
+                .put("tienHang", 100).put("thueSuat", 10).put("tienThue", 10).put("tongTien", 110).put("hangHoaChiuThue", "32");
+        if (number != null) line.put("soHoaDon", number).put("kyHieu", "C26").put("ngayHoaDon", "2026-01-05").put("maSoThue", "0123456789");
+        return request;
+    }
+
+    private ObjectNode invoice(ObjectNode request, String user, int version, String number, String day, String reason) {
+        return json.createObjectNode().put("mst", mst).put("uid", user).put("year", 2026).put("id", request.get("id").asText())
+                .put("version", version).put("line", 1).put("mauHoaDon", "1").put("kyHieu", "C26").put("soHoaDon", number)
+                .put("ngayHoaDon", day).put("maTraCuu", "").put("reason", reason);
+    }
+
+    @Test void withoutThePendingSettingASaleNeedsItsInvoiceNumber() throws Exception {
+        var request = sale(null);
+        var approved = approve(request);
+        assertEquals("validation_failed", fails("portal_v2.review_decide_v1",
+                decision(request, approved.get("version").asInt(), "post")).get("code").asText());
+    }
+
+    @Test void thePendingInvoiceIsFilledInLaterWithoutTouchingMoneyDateOrNumber() throws Exception {
+        settings("on_approve", "warn", true);
+        var request = sale(null);
+        assertEquals("pending", submit(request).get("invoice_status").asText());
+        one("portal_v2.review_decide_v1", decision(request, 1, "approve"));
+        var posted = one("portal_v2.review_decide_v1", decision(request, 2, "post"));
+        String header = posted.get("header_id").asText();
+        String before = scalar("select concat_ws('|',ngay_ct,stt_gs,kyhieu_ct) from public.tblchungtu_hdr where id='" + header + "'");
+        String money = scalar("select concat_ws('|',ngay_ct,tien_hang,thue,tongtien) from public.tblchungtu_dtl_hoadon_banra where hdr_id='" + header + "'");
+
+        var filled = one("portal_v2.review_invoice_v1", invoice(request, "author", 3, "125", "2026-02-10", ""));
+        assertEquals(4, filled.get("version").asInt());
+        assertEquals("issued", filled.get("invoice_status").asText());
+        assertEquals("125", filled.get("invoice_lines").get(0).get("soHoaDon").asText());
+        assertEquals(before, scalar("select concat_ws('|',ngay_ct,stt_gs,kyhieu_ct) from public.tblchungtu_hdr where id='" + header + "'"));
+        assertEquals(money, scalar("select concat_ws('|',ngay_ct,tien_hang,thue,tongtien) from public.tblchungtu_dtl_hoadon_banra where hdr_id='" + header + "'"));
+
+        // The same values again, even with the old version, return the stored result.
+        assertEquals(4, one("portal_v2.review_invoice_v1", invoice(request, "author", 3, "125", "2026-02-10", "")).get("version").asInt());
+        var author = fails("portal_v2.review_invoice_v1", invoice(request, "author", 4, "126", "2026-02-10", "typo"));
+        assertEquals(403, author.get("status").asInt());
+        assertEquals("validation_failed",
+                fails("portal_v2.review_invoice_v1", invoice(request, "reviewer", 4, "126", "2026-02-10", "")).get("code").asText());
+        assertEquals("version_conflict",
+                fails("portal_v2.review_invoice_v1", invoice(request, "reviewer", 3, "126", "2026-02-10", "typo")).get("code").asText());
+        assertEquals("not_found",
+                fails("portal_v2.review_invoice_v1", invoice(request, "stranger", 4, "126", "2026-02-10", "typo")).get("code").asText());
+
+        execute("insert into portal_v2.period_lock(mst,month,locked_by) values ('" + mst + "','2026-02-01','boss')");
+        var locked = fails("portal_v2.review_invoice_v1", invoice(request, "reviewer", 4, "126", "2026-02-10", "typo"));
+        assertEquals("period_locked", locked.get("code").asText());
+        execute("delete from portal_v2.period_lock where mst='" + mst + "'");
+        assertEquals(5, one("portal_v2.review_invoice_v1", invoice(request, "reviewer", 4, "126", "2026-02-10", "typo")).get("version").asInt());
+
+        // Another sale cannot take the same series, number and year.
+        var other = sale(null);
+        other.put("id", UUID.randomUUID().toString());
+        var second = post(other);
+        var duplicate = fails("portal_v2.review_invoice_v1", invoice(other, "author", second.get("version").asInt(), "126", "2026-03-01", ""));
+        assertEquals("invoice_duplicate", duplicate.get("code").asText());
+        assertEquals(409, duplicate.get("status").asInt());
+    }
+
+    @Test void anInvoiceRecordedAtPostingCannotBeReplaced() throws Exception {
+        var request = sale("9");
+        var posted = post(request);
+        var refused = fails("portal_v2.review_invoice_v1",
+                invoice(request, "reviewer", posted.get("version").asInt(), "10", "2026-01-05", "typo"));
+        assertEquals("invoice_already_issued", refused.get("code").asText());
+    }
 }

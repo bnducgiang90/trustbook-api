@@ -134,4 +134,20 @@ class VoucherEntryTests {
         line.put("credit", "1121");
         assertThrows(IllegalArgumentException.class, () -> service.submit(context(), input));
     }
+
+    @Test void invoiceFillInRefusesAnyOtherField() throws Exception {
+        var repository = mock(VoucherRepository.class);
+        var rows = json.createArrayNode();
+        rows.addObject().put("state", "posted");
+        when(repository.invoice(any())).thenReturn(rows);
+        var service = new VoucherService(json, repository);
+        var input = json.createObjectNode().put("version", 4).put("line", 1).put("soHoaDon", "125").put("ngayHoaDon", "2026-12-16");
+        service.invoice(context().put("id", "x"), input);
+        for (String field : new String[]{"tienThue", "day", "mst", "uid"}) {
+            assertThrows(IllegalArgumentException.class, () -> service.invoice(context(), input.deepCopy().put(field, "1")), field);
+        }
+        assertThrows(IllegalArgumentException.class, () -> service.invoice(context(), input.deepCopy().put("line", 0)));
+        assertThrows(IllegalArgumentException.class, () -> service.invoice(context(), input.deepCopy().put("version", "4")));
+        verify(repository, times(1)).invoice(any());
+    }
 }
