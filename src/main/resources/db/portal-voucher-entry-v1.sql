@@ -323,31 +323,45 @@ BEGIN
 END $$;
 
 -- Kind of a saved draft: the new key when present, otherwise the stored display name.
+-- Both run once per draft in the list and in the menu counts, so they are plpgsql to reuse their plans.
 CREATE OR REPLACE FUNCTION portal_v2.draft_kind(p_details jsonb) RETURNS text
-LANGUAGE sql STABLE AS $$
-    SELECT coalesce(
-        (SELECT k.kind FROM portal_v2.voucher_kind k WHERE k.kind = p_details->>'kindKey'),
-        (SELECT k.kind FROM portal_v2.voucher_kind k
-         WHERE replace(p_details->>'kind', U&'\2013', '-') IN (k.name, k.menu_name) ORDER BY k.menu_order LIMIT 1));
-$$;
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    result text;
+BEGIN
+    SELECT k.kind INTO result FROM portal_v2.voucher_kind k WHERE k.kind = p_details->>'kindKey';
+    IF result IS NULL THEN
+        SELECT k.kind INTO result FROM portal_v2.voucher_kind k
+        WHERE replace(p_details->>'kind', U&'\2013', '-') IN (k.name, k.menu_name) ORDER BY k.menu_order LIMIT 1;
+    END IF;
+    RETURN result;
+END $$;
 
 -- Draft amounts in VND, or null while the accounting lines are incomplete. The rate may be typed Vietnamese style.
 CREATE OR REPLACE FUNCTION portal_v2.draft_amount(p_details jsonb) RETURNS numeric
-LANGUAGE sql IMMUTABLE AS $$
-    WITH lines AS (
-        SELECT x->>'amount' AS amount FROM jsonb_array_elements(portal_v2.rows_of(p_details,'entries')) x
-        WHERE coalesce(x->>'debit','') <> '' OR coalesce(x->>'credit','') <> '' OR coalesce(x->>'amount','') <> ''
-    ), rate AS (
-        SELECT CASE
-            WHEN upper(coalesce(nullif(p_details->>'currency',''),'VND')) = 'VND' THEN 1
-            WHEN p_details->>'rate' ~ '^\d{1,3}(\.\d{3})+(,\d+)?$' THEN replace(replace(p_details->>'rate','.',''),',','.')::numeric
-            WHEN p_details->>'rate' ~ '^\d+([.,]\d+)?$' THEN replace(p_details->>'rate',',','.')::numeric
-        END AS value
-    )
-    SELECT CASE WHEN count(*) > 0 AND bool_and(coalesce(amount,'') ~ '^\d+(\.\d+)?$')
-        THEN round(sum(CASE WHEN amount ~ '^\d+(\.\d+)?$' THEN amount::numeric END) * (SELECT value FROM rate)) END
-    FROM lines;
-$$;
+LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+    line jsonb;
+    amount text;
+    total numeric;
+    rate text := p_details->>'rate';
+    factor numeric := 1;
+BEGIN
+    IF jsonb_typeof(p_details->'entries') IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
+    FOR line IN SELECT value FROM jsonb_array_elements(p_details->'entries') LOOP
+        amount := coalesce(line->>'amount','');
+        IF coalesce(line->>'debit','') = '' AND coalesce(line->>'credit','') = '' AND amount = '' THEN CONTINUE; END IF;
+        IF amount !~ '^\d+(\.\d+)?$' THEN RETURN NULL; END IF;
+        total := coalesce(total, 0) + amount::numeric;
+    END LOOP;
+    IF upper(coalesce(nullif(p_details->>'currency',''),'VND')) <> 'VND' THEN
+        factor := CASE
+            WHEN rate ~ '^\d{1,3}(\.\d{3})+(,\d+)?$' THEN replace(replace(rate,'.',''),',','.')::numeric
+            WHEN rate ~ '^\d+([.,]\d+)?$' THEN replace(rate,',','.')::numeric
+        END;
+    END IF;
+    RETURN round(total * factor);
+END $$;
 
 -- Every voucher the user may see, one row each, at its furthest state (SPEC A7, A8).
 -- voucher_list_v1 and voucher_counts_v1 both read this, so menu numbers always match the list.

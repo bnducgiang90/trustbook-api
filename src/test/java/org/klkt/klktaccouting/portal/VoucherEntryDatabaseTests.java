@@ -696,4 +696,183 @@ class VoucherEntryDatabaseTests {
                 invoice(request, "reviewer", posted.get("version").asInt(), "10", "2026-01-05", "typo"));
         assertEquals("invoice_already_issued", refused.get("code").asText());
     }
+
+    // ---- list and menu counts, resending, speed and upgrade (AC-15, AC-16, AC-20 to AC-23) ----
+
+    private ObjectNode listQuery(String user) {
+        return json.createObjectNode().put("mst", mst).put("uid", user).put("from", "2026-01-01").put("to", "2026-12-31")
+                .put("search", "").put("ref", "").put("size", 500).put("offset", 0);
+    }
+
+    private long total(String user, String... filters) throws Exception {
+        var query = listQuery(user);
+        for (int i = 0; i < filters.length; i += 2) query.put(filters[i], filters[i + 1]);
+        return call(db, "portal_v2.voucher_list_v1", query).get(0).get("total").asLong();
+    }
+
+    private JsonNode counts(String user, String kind, String... filters) throws Exception {
+        var query = listQuery(user);
+        for (int i = 0; i < filters.length; i += 2) query.put(filters[i], filters[i + 1]);
+        for (var row : call(db, "portal_v2.voucher_counts_v1", query)) if (kind.equals(row.get("kind").asText())) return row;
+        return fail("no count row " + kind);
+    }
+
+    @Test void menuCountsMatchTheListAndAVoucherShowsOnce() throws Exception {
+        var sent = payment("2026-01-05");
+        one("portal_v2.work_save_v1", draft(sent, 0));
+        submit(sent);
+        var unsent = payment("2026-01-06");
+        one("portal_v2.work_save_v1", draft(unsent, 0));
+        post(voucher("phieuthutienmat", "2026-01-07", "1111", "131", 250));
+        // A posted voucher from before the menu existed, of a type no menu item covers.
+        execute("""
+            insert into public.tblchungtu_hdr(id,mst,kyhieu_ct,stt_gs,loai_chungtu,ngay_ct,noi_dung)
+                values ('%1$sX','%1$s','XX-1',90,'XX','2026-01-08','Old')
+            """.formatted(mst));
+
+        var all = counts("author", "all");
+        assertEquals(4, all.get("total").asLong());
+        assertEquals(1, all.get("draft").asLong());
+        assertEquals(1, all.get("pending").asLong());
+        assertEquals(2, all.get("posted").asLong());
+        long sum = 0;
+        var rows = call(db, "portal_v2.voucher_counts_v1", listQuery("author"));
+        assertEquals(13, rows.size());
+        for (var row : rows) {
+            if ("all".equals(row.get("kind").asText())) continue;
+            sum += row.get("total").asLong();
+            assertEquals(row.get("total").asLong(), total("author", "kind", row.get("kind").asText()), row.get("kind").asText());
+        }
+        assertEquals(all.get("total").asLong(), sum + 1);
+        assertEquals(all.get("total").asLong(), total("author"));
+        for (String[] filter : new String[][]{{"approval", "draft"}, {"posting", "posted"}, {"search", "buyer"}}) {
+            assertEquals(counts("author", "all", filter).get("total").asLong(), total("author", filter), filter[0]);
+        }
+
+        var listed = call(db, "portal_v2.voucher_list_v1", listQuery("author").put("ref", sent.get("id").asText()));
+        assertEquals(1, listed.size());
+        assertEquals("review", listed.get(0).get("source").asText());
+        assertEquals("pending", listed.get(0).get("approval").asText());
+        assertEquals("100", listed.get(0).get("amount").asText());
+        assertTrue(listed.get(0).get("mine").asBoolean());
+
+        // A reviewer sees what was sent, never somebody else's draft; an outsider only the books.
+        assertEquals(3, total("reviewer"));
+        assertEquals(0, counts("reviewer", "all").get("draft").asLong());
+        assertEquals(0, total("reviewer", "approval", "draft"));
+        assertEquals(2, total("outsider"));
+    }
+
+    @Test void draftAmountsAreInDongOrLeftBlank() throws Exception {
+        String amount = "select portal_v2.draft_amount('%s'::jsonb)::text";
+        assertEquals("50001", scalar(amount.formatted(
+                "{\"currency\":\"USD\",\"rate\":\"25.000,5\",\"entries\":[{\"debit\":\"1111\",\"amount\":\"2\"},{}]}")));
+        assertNull(scalar(amount.formatted("{\"entries\":[{\"debit\":\"1111\",\"amount\":\"\"}]}")));
+        assertNull(scalar(amount.formatted("{}")));
+    }
+
+    @Test void resendingGetsTheEarlierAnswer() throws Exception {
+        var request = payment("2026-01-05");
+        submit(request);
+        assertEquals(1, submit(request).get("version").asInt());
+        var changed = request.deepCopy();
+        changed.put("title", "Changed");
+        assertEquals("version_conflict", fails("portal_v2.review_submit_v1", changed).get("code").asText());
+
+        var returned = one("portal_v2.review_decide_v1", decision(request, 1, "return"));
+        assertEquals(returned, one("portal_v2.review_decide_v1", decision(request, 1, "return")));
+        var late = request.deepCopy().put("version", 1);
+        var conflict = fails("portal_v2.review_submit_v1", late);
+        assertEquals(409, conflict.get("status").asInt());
+        assertEquals("version_conflict", conflict.get("code").asText());
+
+        var again = request.deepCopy().put("version", 2);
+        assertEquals(3, submit(again).get("version").asInt());
+        var approved = one("portal_v2.review_decide_v1", decision(request, 3, "approve"));
+        var posted = one("portal_v2.review_decide_v1", decision(request, approved.get("version").asInt(), "post"));
+        var resent = submit(again);
+        assertEquals("posted", resent.get("state").asText());
+        assertEquals(posted.get("header_id"), resent.get("header_id"));
+        assertEquals("1", scalar("select count(*) from public.tblchungtu_hdr where mst='" + mst + "'"));
+    }
+
+    @Test void theCurrentScreensStillWork() throws Exception {
+        // Exactly what the released frontend sends: no kind key, version or other new field.
+        var cash = payment("2026-01-05");
+        var sale = voucher("banhangthutiensau", "2026-01-05", "131", "511", 100);
+        ((ObjectNode) sale.get("payload")).putArray("invoiceOut").addObject().put("soHoaDon", "7").put("kyHieu", "C26")
+                .put("ngayHoaDon", "2026-01-05").put("maSoThue", "0123456789").put("nguoiMuaBan", "Buyer").put("tienHang", 100)
+                .put("thueSuat", 10).put("tienThue", 10).put("tongTien", 110);
+        for (var request : new ObjectNode[]{cash, sale}) {
+            var old = draft(request, 0);
+            ((ObjectNode) old.get("details")).remove("kindKey");
+            one("portal_v2.work_save_v1", old);
+            assertEquals("posted", post(request).get("state").asText());
+        }
+    }
+
+    @Test void twentyThousandVouchersListAndCountWithinASecond() throws Exception {
+        execute("""
+            create temp table bulk on commit drop as
+                select n, gen_random_uuid() as id, date '2026-01-01' + (n %% 360) as day from generate_series(1,20000) n;
+            insert into public.tblchungtu_hdr(id,mst,kyhieu_ct,stt_gs,loai_chungtu,ngay_ct,noi_dung,ten_donvi)
+                select '%1$sP'||n,'%1$s','PC26-'||n,n,'PC',day,'Bulk','Buyer' from bulk where n<=15000;
+            insert into public.tblchungtu_dtl_hachtoan(id,mst,hdr_id,ngay_ct,dong_ct,tk_no,tk_co,so_tien)
+                select '%1$sD'||n,'%1$s','%1$sP'||n,day,1,'331','1111',100 from bulk where n<=15000;
+            insert into portal_v2.voucher_review(mst,id,author,day,kind,title,payload,state,version,history,header_id)
+                select '%1$s',id,'author',day,'phieuchitienmat','Bulk','{"header":{"tenDonVi":"Buyer"},"entries":[{"amount":100}]}',
+                    'posted',3,'[]','%1$sP'||n from bulk where n<=10000;
+            insert into portal_v2.work_item(mst,owner_id,category,item_id,title,work_date,details)
+                select '%1$s','author','vouchers',id,'Bulk',day,'{"kindKey":"phieuchitienmat","entries":[{"debit":"331","amount":"100"}]}'
+                from bulk where n>15000;
+            analyze public.tblchungtu_hdr; analyze public.tblchungtu_dtl_hachtoan; analyze portal_v2.voucher_review;
+            analyze portal_v2.work_item
+            """.formatted(mst));
+        var query = listQuery("author").put("size", 25);
+        long start = System.nanoTime();
+        var page = call(db, "portal_v2.voucher_list_v1", query);
+        long listMillis = (System.nanoTime() - start) / 1_000_000;
+        start = System.nanoTime();
+        var all = counts("author", "all");
+        long countMillis = (System.nanoTime() - start) / 1_000_000;
+        System.out.println("AC-22 voucher_list " + listMillis + " ms, voucher_counts " + countMillis + " ms");
+        assertEquals(20_000, page.get(0).get("total").asLong());
+        assertEquals(20_000, all.get("total").asLong());
+        assertTrue(listMillis < 1000, "list " + listMillis);
+        assertTrue(countMillis < 1000, "counts " + countMillis);
+    }
+
+    private void migrate(String file) throws Exception {
+        String sql = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/db", file + ".sql"))
+                .replaceAll("(?im)^(BEGIN|COMMIT);[ \\t]*\\r?$", "");
+        execute(sql);
+    }
+
+    private String definitions() throws SQLException {
+        return scalar("""
+            select md5(string_agg(pg_get_functiondef(p.oid), '' order by p.oid::regprocedure::text))
+            from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('portal_v2','purchase','commerce')
+            """);
+    }
+
+    @Test void theUpgradeRepeatsAndRollsBackKeepingData() throws Exception {
+        settings("on_create", "block", true);
+        var request = payment("2026-01-05");
+        one("portal_v2.work_save_v1", draft(request, 0));
+        var files = new String[]{"portal-voucher-data-v1", "portal-voucher-entry-v1", "portal-voucher-numbering-v1",
+                "portal-review-v1", "portal-work-v1", "portal-read-v1", "portal-lookup-v1", "commerce-book-v1"};
+        for (var file : files) migrate(file);
+        String upgraded = definitions();
+        for (var file : files) migrate(file);
+        assertEquals(upgraded, definitions());
+
+        migrate("rollback/portal-voucher-entry-v1-rollback");
+        assertEquals("0", scalar("select count(*) from pg_proc where proname in ('voucher_list_v1','review_invoice_v1','fail')"));
+        assertEquals("0", scalar("select count(*) from pg_proc where proname in ('review_submit_v1','work_save_v1','post_voucher') "
+                + "and prosrc like '%assert_number_scope%'"));
+        assertEquals("on_create", scalar("select numbering from portal_v2.voucher_setting where mst='" + mst + "'"));
+        assertEquals("PC26-1", scalar("select voucher_number from portal_v2.voucher_number_registry where mst='" + mst + "'"));
+        for (var file : files) migrate(file);
+        assertEquals(upgraded, definitions());
+    }
 }
