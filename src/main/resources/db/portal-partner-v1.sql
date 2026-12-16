@@ -281,9 +281,44 @@ RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
 SELECT CASE WHEN p_one IS NOT NULL OR p_two IS NOT NULL THEN coalesce(p_one, 0) + coalesce(p_two, 0) END
 $$;
 
+-- What the kept card looks like after one more card is merged into it: openings and roles add up, and what the kept
+-- card leaves blank is taken from the other one. The preview and the merge both use this.
+CREATE OR REPLACE FUNCTION portal_v2.partner_combine(kept public.tblkhachhang_nhacungcap, other public.tblkhachhang_nhacungcap)
+RETURNS public.tblkhachhang_nhacungcap LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    kept.du_no := portal_v2.partner_add(kept.du_no, other.du_no);
+    kept.du_co := portal_v2.partner_add(kept.du_co, other.du_co);
+    kept.du_no_ncc := portal_v2.partner_add(kept.du_no_ncc, other.du_no_ncc);
+    kept.du_co_ncc := portal_v2.partner_add(kept.du_co_ncc, other.du_co_ncc);
+    kept.khach_hang := coalesce(kept.khach_hang, false) OR coalesce(other.khach_hang, false);
+    kept.nha_cungcap := coalesce(kept.nha_cungcap, false) OR coalesce(other.nha_cungcap, false);
+    kept.mst_kh_ncc := coalesce(nullif(nullif(kept.mst_kh_ncc, ''), '-'), nullif(nullif(other.mst_kh_ncc, ''), '-'), kept.mst_kh_ncc);
+    kept.ten_congty := coalesce(nullif(kept.ten_congty, ''), other.ten_congty);
+    kept.dia_chi := coalesce(nullif(kept.dia_chi, ''), other.dia_chi);
+    kept.huyen := coalesce(nullif(kept.huyen, ''), other.huyen);
+    kept.tinh := coalesce(nullif(kept.tinh, ''), other.tinh);
+    kept.dien_thoai := coalesce(nullif(kept.dien_thoai, ''), other.dien_thoai);
+    kept.ten_giamdoc := coalesce(nullif(kept.ten_giamdoc, ''), other.ten_giamdoc);
+    kept.ten_ketoan := coalesce(nullif(kept.ten_ketoan, ''), other.ten_ketoan);
+    kept.linh_vuc_kd := coalesce(nullif(kept.linh_vuc_kd, ''), other.linh_vuc_kd);
+    kept.email := coalesce(nullif(kept.email, ''), other.email);
+    kept.tai_khoan := coalesce(nullif(kept.tai_khoan, ''), other.tai_khoan);
+    kept.ngan_hang := coalesce(nullif(kept.ngan_hang, ''), other.ngan_hang);
+    RETURN kept;
+END $$;
+
+-- Ledger lines on TK 131 and 331 written with this very code; an undo compares it with the number at the merge.
+CREATE OR REPLACE FUNCTION portal_v2.partner_role_lines(p_mst text, p_id text)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+SELECT jsonb_build_object('131', count(*) FILTER (WHERE left(sohieutk, 3) = '131'),
+                          '331', count(*) FILTER (WHERE left(sohieutk, 3) = '331'))
+FROM public.tblgiaodich_taikhoan WHERE mst = p_mst AND doituong = p_id
+$$;
+
 -- Merge partners already validated by the caller, who holds partner_lock. Old codes follow gop_vao (SPEC C4).
+-- p_values are the fields the user chose, under the names of the API.
 CREATE OR REPLACE FUNCTION portal_v2.partner_merge_apply(p_mst text, p_kept text, p_merged text[], p_values jsonb,
-    p_actor text, p_id uuid, p_request jsonb)
+    p_actor text, p_id uuid, p_request jsonb, p_lines jsonb DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     kept public.tblkhachhang_nhacungcap;
@@ -294,31 +329,14 @@ DECLARE
 BEGIN
     SELECT * INTO STRICT kept FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND id = p_kept FOR UPDATE;
     v_before := jsonb_build_object('kept', to_jsonb(kept),
+        'lines', coalesce(p_lines, portal_v2.partner_role_lines(p_mst, p_kept)),
         'merged', (SELECT jsonb_agg(to_jsonb(k) ORDER BY array_position(p_merged, k.id::text))
                    FROM public.tblkhachhang_nhacungcap k WHERE k.mst = p_mst AND k.id = ANY(p_merged)),
         'repointed', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'gop_vao', k.gop_vao)), '[]'::jsonb)
                       FROM public.tblkhachhang_nhacungcap k WHERE k.mst = p_mst AND k.gop_vao = ANY(p_merged)));
     FOREACH v_code IN ARRAY p_merged LOOP
         SELECT * INTO STRICT other FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND id = v_code FOR UPDATE;
-        kept.du_no := portal_v2.partner_add(kept.du_no, other.du_no);
-        kept.du_co := portal_v2.partner_add(kept.du_co, other.du_co);
-        kept.du_no_ncc := portal_v2.partner_add(kept.du_no_ncc, other.du_no_ncc);
-        kept.du_co_ncc := portal_v2.partner_add(kept.du_co_ncc, other.du_co_ncc);
-        kept.khach_hang := coalesce(kept.khach_hang, false) OR coalesce(other.khach_hang, false);
-        kept.nha_cungcap := coalesce(kept.nha_cungcap, false) OR coalesce(other.nha_cungcap, false);
-        -- What the kept card leaves blank is taken from the first merged card that has it.
-        kept.mst_kh_ncc := coalesce(nullif(nullif(kept.mst_kh_ncc, ''), '-'), nullif(nullif(other.mst_kh_ncc, ''), '-'), kept.mst_kh_ncc);
-        kept.ten_congty := coalesce(nullif(kept.ten_congty, ''), other.ten_congty);
-        kept.dia_chi := coalesce(nullif(kept.dia_chi, ''), other.dia_chi);
-        kept.huyen := coalesce(nullif(kept.huyen, ''), other.huyen);
-        kept.tinh := coalesce(nullif(kept.tinh, ''), other.tinh);
-        kept.dien_thoai := coalesce(nullif(kept.dien_thoai, ''), other.dien_thoai);
-        kept.ten_giamdoc := coalesce(nullif(kept.ten_giamdoc, ''), other.ten_giamdoc);
-        kept.ten_ketoan := coalesce(nullif(kept.ten_ketoan, ''), other.ten_ketoan);
-        kept.linh_vuc_kd := coalesce(nullif(kept.linh_vuc_kd, ''), other.linh_vuc_kd);
-        kept.email := coalesce(nullif(kept.email, ''), other.email);
-        kept.tai_khoan := coalesce(nullif(kept.tai_khoan, ''), other.tai_khoan);
-        kept.ngan_hang := coalesce(nullif(kept.ngan_hang, ''), other.ngan_hang);
+        kept := portal_v2.partner_combine(kept, other);
     END LOOP;
     IF v ? 'name' THEN kept.ten_congty := nullif(btrim(v->>'name'), ''); END IF;
     IF v ? 'tax_code' THEN kept.mst_kh_ncc := nullif(btrim(v->>'tax_code'), ''); END IF;
@@ -361,6 +379,7 @@ DECLARE
     v_pairs integer := 0;
     v_one text;
     v_two text;
+    v_counts jsonb;
 BEGIN
     FOR v_mst IN
         SELECT u.mst FROM (SELECT mst FROM public.tbldmkhachhang UNION SELECT mst FROM public.tbldmnhacungcap) u
@@ -370,6 +389,7 @@ BEGIN
         v_last := portal_v2.partner_last_number(v_mst);
         v_new_customers := '{}';
         v_new_suppliers := '{}';
+        v_counts := NULL;
         FOR r IN
             SELECT c.* FROM (
                 SELECT 'customer' AS source, k.id, k.mst_kh_ncc, k.ten_congty, k.du_no, k.du_co, k.dia_chi, k.huyen, k.tinh,
@@ -448,7 +468,15 @@ BEGIN
                     WHERE mst = v_mst AND id IN (v_one, v_two) AND gop_vao IS NULL) <> 2
                 OR EXISTS (SELECT FROM portal_v2.partner_merge m WHERE m.mst = v_mst
                            AND (m.kept_id IN (v_one, v_two) OR m.merged_ids && ARRAY[v_one, v_two]));
-            PERFORM portal_v2.partner_merge_apply(v_mst, v_one, ARRAY[v_two], NULL, 'migration', gen_random_uuid(), NULL);
+            -- The ledger has no index on the object code, so it is read once for all pairs of the unit.
+            IF v_counts IS NULL THEN
+                SELECT coalesce(jsonb_object_agg(l.doituong, l.lines), '{}'::jsonb) INTO v_counts FROM (
+                    SELECT doituong, jsonb_build_object('131', count(*) FILTER (WHERE left(sohieutk, 3) = '131'),
+                        '331', count(*) FILTER (WHERE left(sohieutk, 3) = '331')) AS lines
+                    FROM public.tblgiaodich_taikhoan WHERE mst = v_mst AND doituong <> '' GROUP BY doituong) l;
+            END IF;
+            PERFORM portal_v2.partner_merge_apply(v_mst, v_one, ARRAY[v_two], NULL, 'migration', gen_random_uuid(), NULL,
+                coalesce(v_counts->v_one, '{"131":0,"331":0}'::jsonb));
             v_pairs := v_pairs + 1;
         END LOOP;
     END LOOP;
@@ -661,8 +689,362 @@ BEGIN
     OPEN p_result FOR SELECT 'ok' AS outcome, v_id AS id;
 END $$;
 
+-- ---- merging partners (SPEC 3.C, 5.2) ----
+CREATE OR REPLACE FUNCTION portal_v2.partner_card(k public.tblkhachhang_nhacungcap)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+SELECT jsonb_build_object('id', k.id, 'name', k.ten_congty, 'tax_code', k.mst_kh_ncc, 'address', k.dia_chi,
+    'district', k.huyen, 'province', k.tinh, 'phone', k.dien_thoai, 'email', k.email, 'director', k.ten_giamdoc,
+    'accountant', k.ten_ketoan, 'business', k.linh_vuc_kd,
+    'roles', to_jsonb(array_remove(ARRAY[CASE WHEN k.khach_hang THEN 'customer' END,
+                                         CASE WHEN k.nha_cungcap THEN 'supplier' END], NULL)),
+    'active', coalesce(k.trang_thai, 1) = 1, 'version', k.version)
+$$;
+
+-- Only the unit manager merges and undoes (SPEC C6).
+CREATE OR REPLACE FUNCTION portal_v2.partner_manager(p_mst text, p_uid text)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+SELECT EXISTS (SELECT FROM portal_v2.unit_access WHERE mst = p_mst AND user_id = p_uid AND role = 'manager')
+$$;
+
+-- The 2 to 10 partners of {keep, merge[]}, the kept one first. Codes of another unit are simply not found.
+CREATE OR REPLACE FUNCTION portal_v2.partner_selection(p_mst text, p jsonb)
+RETURNS text[] LANGUAGE plpgsql AS $$
+DECLARE
+    v_merge jsonb := CASE WHEN jsonb_typeof(p->'merge') = 'array' THEN p->'merge' ELSE '[]'::jsonb END;
+    v_ids text[];
+    v_id text;
+    v_target text;
+    v_field text;
+BEGIN
+    IF coalesce(jsonb_typeof(p->'keep'), '') <> 'string' OR btrim(p->>'keep') = ''
+       OR jsonb_array_length(v_merge) NOT BETWEEN 1 AND 9
+       OR EXISTS (SELECT FROM jsonb_array_elements(v_merge) e WHERE jsonb_typeof(e) <> 'string') THEN
+        PERFORM portal_v2.fail('V0400', 'validation_failed', 'Chọn đối tác giữ lại và từ 1 đến 9 đối tác ghép vào.');
+    END IF;
+    v_ids := ARRAY[p->>'keep'] || ARRAY(SELECT e FROM jsonb_array_elements_text(v_merge) WITH ORDINALITY x(e, n) ORDER BY n);
+    IF (SELECT count(DISTINCT x) FROM unnest(v_ids) x) <> cardinality(v_ids) THEN
+        PERFORM portal_v2.fail('V0400', 'validation_failed', 'Mỗi đối tác chỉ chọn một lần.');
+    END IF;
+    FOREACH v_id IN ARRAY v_ids LOOP
+        v_field := CASE WHEN v_id = v_ids[1] THEN 'keep' ELSE 'merge' END;
+        SELECT gop_vao INTO v_target FROM public.tblkhachhang_nhacungcap WHERE mst = p_mst AND id = v_id;
+        IF NOT FOUND THEN
+            PERFORM portal_v2.fail('V0404', 'not_found', 'Không tìm thấy đối tác.');
+        ELSIF v_target IS NOT NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'V0409', MESSAGE = 'Đối tác ' || v_id || ' đã được ghép vào ' || v_target || '.',
+                DETAIL = jsonb_build_object('code', 'partner_merged', 'errors', jsonb_build_array(
+                    jsonb_build_object('field', v_field, 'partner_code', v_id, 'kept_code', v_target)))::text;
+        END IF;
+    END LOOP;
+    RETURN v_ids;
+END $$;
+
+-- Suggested groups (same tax code; same name where a tax code is missing) and the merge history.
+CREATE OR REPLACE PROCEDURE portal_v2.partner_merge_list_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := p->>'mst';
+    v_tab text := coalesce(nullif(p->>'tab', ''), 'suggested');
+    v_page integer := coalesce((p->>'page')::integer, 1);
+    v_size integer := coalesce((p->>'size')::integer, 25);
+    v_term text := lower(btrim(coalesce(p->>'search', '')));
+    v_name text := portal_v2.partner_name_key(p->>'search');
+    v_may boolean := portal_v2.partner_manager(p->>'mst', p->>'uid');
+BEGIN
+    IF v_tab NOT IN ('suggested', 'done') OR v_page < 1 OR v_size < 1 OR v_size > 100 THEN
+        PERFORM portal_v2.fail('V0400', 'validation_failed', 'Bộ lọc danh sách ghép không hợp lệ.');
+    END IF;
+
+    IF v_tab = 'suggested' THEN
+        OPEN p_result FOR
+        WITH old_code AS (
+            SELECT DISTINCT partner_id FROM portal_v2.partner_alias
+            WHERE mst = v_mst AND v_term <> '' AND position(v_term IN lower(old_id)) > 0
+        ), card AS (
+            SELECT k.id::text AS id, nullif(nullif(btrim(k.mst_kh_ncc), ''), '-') AS tax,
+                portal_v2.partner_name_key(k.ten_congty) AS name_key,
+                v_term = '' OR position(v_term IN lower(k.id)) > 0 OR position(v_term IN lower(coalesce(k.mst_kh_ncc, ''))) > 0
+                    OR coalesce(position(v_name IN portal_v2.partner_name_key(k.ten_congty)) > 0, false)
+                    OR o.partner_id IS NOT NULL AS hit
+            FROM public.tblkhachhang_nhacungcap k LEFT JOIN old_code o ON o.partner_id = k.id
+            WHERE k.mst = v_mst AND k.gop_vao IS NULL
+        ), grp AS (
+            SELECT 'tax:' || tax AS key, 'tax_code' AS reason, false AS needs_check,
+                array_agg(id ORDER BY id) AS ids, bool_or(hit) AS hit
+            FROM card WHERE tax IS NOT NULL GROUP BY tax HAVING count(*) > 1
+            UNION ALL
+            -- Two different tax codes are two legal persons: then only the cards without one are put together.
+            SELECT 'name:' || name_key, 'name', true,
+                CASE WHEN count(DISTINCT tax) > 1 THEN array_agg(id ORDER BY id) FILTER (WHERE tax IS NULL)
+                     ELSE array_agg(id ORDER BY id) END,
+                CASE WHEN count(DISTINCT tax) > 1 THEN bool_or(hit) FILTER (WHERE tax IS NULL) ELSE bool_or(hit) END
+            FROM card WHERE name_key IS NOT NULL GROUP BY name_key HAVING count(*) > 1 AND bool_or(tax IS NULL)
+        ), found AS (
+            SELECT * FROM grp WHERE cardinality(ids) > 1 AND hit
+        ), shown AS (
+            SELECT * FROM found ORDER BY needs_check, key LIMIT v_size OFFSET (v_page - 1) * v_size
+        ), member AS (
+            SELECT s.key, jsonb_agg(portal_v2.partner_card(k) ORDER BY k.id) AS partners
+            FROM shown s CROSS JOIN LATERAL unnest(s.ids) m(id)
+            JOIN public.tblkhachhang_nhacungcap k ON k.mst = v_mst AND k.id = m.id
+            GROUP BY s.key
+        )
+        SELECT (SELECT count(*) FROM found)::integer AS total, v_page AS page, v_size AS size, v_may AS may_merge,
+            coalesce((SELECT jsonb_agg(jsonb_build_object('key', s.key, 'reason', s.reason, 'needs_check', s.needs_check,
+                    'partners', m.partners) ORDER BY s.needs_check, s.key)
+                FROM shown s JOIN member m ON m.key = s.key), '[]'::jsonb) AS rows;
+        RETURN;
+    END IF;
+
+    OPEN p_result FOR
+    WITH found AS (
+        SELECT m.* FROM portal_v2.partner_merge m WHERE m.mst = v_mst AND (v_term = ''
+            OR EXISTS (SELECT FROM jsonb_array_elements(jsonb_build_array(m.before->'kept') || (m.before->'merged')) c
+                       WHERE position(v_term IN lower(c->>'id')) > 0
+                          OR position(v_term IN lower(coalesce(c->>'mst_kh_ncc', ''))) > 0
+                          OR coalesce(position(v_name IN portal_v2.partner_name_key(c->>'ten_congty')) > 0, false)))
+    ), shown AS (
+        SELECT * FROM found ORDER BY at DESC, id LIMIT v_size OFFSET (v_page - 1) * v_size
+    )
+    SELECT (SELECT count(*) FROM found)::integer AS total, v_page AS page, v_size AS size, v_may AS may_merge,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('id', s.id, 'at', s.at, 'actor', s.actor,
+                'kept', portal_v2.partner_card(jsonb_populate_record(NULL::public.tblkhachhang_nhacungcap, s.before->'kept')),
+                'merged', (SELECT jsonb_agg(portal_v2.partner_card(jsonb_populate_record(NULL::public.tblkhachhang_nhacungcap, c))
+                                            ORDER BY n) FROM jsonb_array_elements(s.before->'merged') WITH ORDINALITY x(c, n)),
+                'values', coalesce(s.kept_values, '{}'::jsonb),
+                'result', portal_v2.partner_card(jsonb_populate_record(NULL::public.tblkhachhang_nhacungcap, s.before->'after')),
+                'undone_at', s.undone_at, 'undone_by', s.undone_by, 'undo_reason', s.undo_reason,
+                'can_undo', v_may AND s.undone_at IS NULL AND NOT EXISTS (
+                    SELECT FROM portal_v2.partner_merge n WHERE n.mst = v_mst AND n.undone_at IS NULL AND n.at > s.at
+                        AND (n.kept_id = s.kept_id OR s.kept_id = ANY(n.merged_ids))))
+            ORDER BY s.at DESC, s.id) FROM shown s), '[]'::jsonb) AS rows;
+END $$;
+
+-- What would happen: each card with its openings and TK 131/331 turnover, the fields that differ, and the result.
+CREATE OR REPLACE PROCEDURE portal_v2.partner_merge_preview_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := p->>'mst';
+    v_ids text[];
+    v_after public.tblkhachhang_nhacungcap;
+    v_other public.tblkhachhang_nhacungcap;
+    v_id text;
+    v_partners jsonb;
+    v_total jsonb;
+BEGIN
+    v_ids := portal_v2.partner_selection(v_mst, p);
+    WITH line AS (
+        SELECT partner_code AS id, left(account, 3) AS account, sum(lines) AS lines, sum(debit) AS debit,
+            sum(credit) AS credit
+        FROM portal_v2.partner_debt_rows(v_mst, date '1900-01-01', date '9999-12-31')
+        WHERE partner_code = ANY(v_ids) GROUP BY 1, 2
+    ), side AS (
+        SELECT i.id, i.n, a.account, coalesce(l.lines, 0) AS lines, coalesce(l.debit, 0) AS debit,
+            coalesce(l.credit, 0) AS credit
+        FROM unnest(v_ids) WITH ORDINALITY i(id, n)
+        CROSS JOIN (VALUES ('131'), ('331')) a(account)
+        LEFT JOIN line l ON l.id = i.id AND l.account = a.account
+    ), turnover AS (
+        SELECT s.id, s.n, jsonb_object_agg(s.account,
+            jsonb_build_object('lines', s.lines, 'debit', s.debit, 'credit', s.credit)) AS sides
+        FROM side s GROUP BY s.id, s.n
+    )
+    SELECT (SELECT jsonb_agg(portal_v2.partner_card(k) || jsonb_build_object('du_no', k.du_no, 'du_co', k.du_co,
+                    'du_no_ncc', k.du_no_ncc, 'du_co_ncc', k.du_co_ncc, 'turnover', t.sides) ORDER BY t.n)
+            FROM turnover t JOIN public.tblkhachhang_nhacungcap k ON k.mst = v_mst AND k.id = t.id),
+        (SELECT jsonb_object_agg(a.account, jsonb_build_object('lines', a.lines, 'debit', a.debit, 'credit', a.credit))
+         FROM (SELECT account, sum(lines) AS lines, sum(debit) AS debit, sum(credit) AS credit FROM side GROUP BY account) a)
+    INTO v_partners, v_total;
+
+    SELECT * INTO v_after FROM public.tblkhachhang_nhacungcap WHERE mst = v_mst AND id = v_ids[1];
+    FOREACH v_id IN ARRAY v_ids[2:] LOOP
+        SELECT * INTO v_other FROM public.tblkhachhang_nhacungcap WHERE mst = v_mst AND id = v_id;
+        v_after := portal_v2.partner_combine(v_after, v_other);
+    END LOOP;
+
+    OPEN p_result FOR
+    SELECT v_ids[1] AS keep, v_partners AS partners,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('field', d.field, 'values', d.options) ORDER BY d.n) FROM (
+            SELECT f.field, f.n,
+                jsonb_agg(jsonb_build_object('id', c.card->>'id', 'value', c.card->>f.field) ORDER BY c.m) AS options
+            FROM unnest(ARRAY['name', 'tax_code', 'address', 'district', 'province', 'phone', 'email', 'director',
+                              'accountant', 'business']) WITH ORDINALITY f(field, n)
+            CROSS JOIN jsonb_array_elements(v_partners) WITH ORDINALITY c(card, m)
+            WHERE coalesce(btrim(c.card->>f.field), '') NOT IN ('', '-')
+            GROUP BY f.field, f.n HAVING count(DISTINCT btrim(c.card->>f.field)) > 1) d), '[]'::jsonb) AS conflicts,
+        portal_v2.partner_card(v_after) || jsonb_build_object('du_no', v_after.du_no, 'du_co', v_after.du_co,
+            'du_no_ncc', v_after.du_no_ncc, 'du_co_ncc', v_after.du_co_ncc, 'turnover', v_total) AS after,
+        (SELECT jsonb_object_agg(c->>'id', c->'version') FROM jsonb_array_elements(v_partners) c) AS versions,
+        portal_v2.partner_manager(v_mst, p->>'uid') AS may_merge;
+END $$;
+
+-- Merge. The same id with the same content answers as the first time, so a repeated request merges once.
+CREATE OR REPLACE PROCEDURE portal_v2.partner_merge_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := p->>'mst';
+    v_values jsonb := CASE WHEN coalesce(jsonb_typeof(p->'values'), 'null') = 'null' THEN '{}'::jsonb ELSE p->'values' END;
+    v_request jsonb;
+    v_id uuid;
+    v_ids text[];
+    v_field text;
+    v_value jsonb;
+    v_limit integer;
+    v_code text;
+    v_version integer;
+    done portal_v2.partner_merge;
+BEGIN
+    IF NOT portal_v2.partner_manager(v_mst, p->>'uid') THEN
+        PERFORM portal_v2.fail('V0403', 'not_allowed', 'Chỉ quản trị đơn vị được ghép đối tác.');
+    END IF;
+    IF coalesce(p->>'id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+        PERFORM portal_v2.fail('V0400', 'validation_failed', 'Mã yêu cầu ghép không hợp lệ.');
+    END IF;
+    v_id := (p->>'id')::uuid;
+    IF jsonb_typeof(v_values) <> 'object' THEN
+        PERFORM portal_v2.fail('V0400', 'validation_failed', 'Thông tin giữ lại không hợp lệ.');
+    END IF;
+    -- Only these fields, with the lengths of their columns (SPEC 5.2).
+    FOR v_field, v_value IN SELECT key, value FROM jsonb_each(v_values) LOOP
+        v_limit := CASE v_field WHEN 'name' THEN 150 WHEN 'tax_code' THEN 15 WHEN 'address' THEN 150 WHEN 'district' THEN 50
+            WHEN 'province' THEN 50 WHEN 'phone' THEN 30 WHEN 'email' THEN 254 WHEN 'director' THEN 30
+            WHEN 'accountant' THEN 30 WHEN 'business' THEN 100 END;
+        IF v_limit IS NULL OR jsonb_typeof(v_value) NOT IN ('string', 'null')
+           OR length(btrim(coalesce(v_values->>v_field, ''))) > v_limit
+           OR (v_field = 'name' AND btrim(coalesce(v_values->>v_field, '')) = '') THEN
+            RAISE EXCEPTION USING ERRCODE = 'V0400', MESSAGE = 'Thông tin giữ lại không hợp lệ.',
+                DETAIL = jsonb_build_object('code', 'validation_failed', 'errors',
+                    jsonb_build_array(jsonb_build_object('field', 'values.' || v_field)))::text;
+        END IF;
+    END LOOP;
+    v_request := jsonb_build_object('keep', p->'keep', 'merge', p->'merge', 'values', v_values, 'versions', p->'versions');
+
+    PERFORM portal_v2.partner_lock(v_mst);
+    SELECT * INTO done FROM portal_v2.partner_merge WHERE id = v_id;
+    IF FOUND THEN
+        IF done.mst <> v_mst OR done.request IS DISTINCT FROM v_request THEN
+            PERFORM portal_v2.fail('V0400', 'validation_failed', 'Mã yêu cầu ghép đã dùng cho nội dung khác.');
+        END IF;
+        OPEN p_result FOR SELECT v_id::text AS id, portal_v2.partner_card(
+            jsonb_populate_record(NULL::public.tblkhachhang_nhacungcap, done.before->'after')) AS partner;
+        RETURN;
+    END IF;
+
+    v_ids := portal_v2.partner_selection(v_mst, p);
+    FOREACH v_code IN ARRAY v_ids LOOP
+        IF coalesce(jsonb_typeof(p->'versions'->v_code), '') <> 'number' THEN
+            PERFORM portal_v2.fail('V0400', 'validation_failed', 'Thiếu phiên bản của đối tác đã xem.');
+        END IF;
+        SELECT version INTO v_version FROM public.tblkhachhang_nhacungcap WHERE mst = v_mst AND id = v_code;
+        IF (p->'versions'->>v_code)::numeric <> v_version THEN
+            PERFORM portal_v2.fail('V0409', 'version_conflict', 'Đối tác đã được sửa. Xem lại trước khi ghép.');
+        END IF;
+    END LOOP;
+    PERFORM portal_v2.partner_merge_apply(v_mst, v_ids[1], v_ids[2:], v_values, p->>'uid', v_id, v_request);
+    OPEN p_result FOR SELECT v_id::text AS id, portal_v2.partner_card(k) AS partner
+        FROM public.tblkhachhang_nhacungcap k WHERE k.mst = v_mst AND k.id = v_ids[1];
+END $$;
+
+-- Undo the latest merge of a partner (SPEC C5). Vouchers posted after the merge stay with the kept partner.
+CREATE OR REPLACE PROCEDURE portal_v2.partner_merge_undo_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := p->>'mst';
+    v_uid text := p->>'uid';
+    v_reason text := btrim(coalesce(p->>'reason', ''));
+    m portal_v2.partner_merge;
+    cur public.tblkhachhang_nhacungcap;
+    v_b jsonb;
+    v_a jsonb;
+    v_c jsonb;
+    v_restored jsonb;
+    v_lines jsonb;
+    v_key text;
+    v_account text;
+    v_result jsonb;
+BEGIN
+    IF NOT portal_v2.partner_manager(v_mst, v_uid) THEN
+        PERFORM portal_v2.fail('V0403', 'not_allowed', 'Chỉ quản trị đơn vị được hoàn tác ghép đối tác.');
+    END IF;
+    IF v_reason = '' OR length(v_reason) > 500 THEN
+        PERFORM portal_v2.fail('V0400', 'validation_failed', 'Nhập lý do hoàn tác, tối đa 500 ký tự.');
+    END IF;
+    PERFORM portal_v2.partner_lock(v_mst);
+    SELECT * INTO m FROM portal_v2.partner_merge WHERE mst = v_mst AND id::text = lower(p->>'id') FOR UPDATE;
+    IF NOT FOUND THEN
+        PERFORM portal_v2.fail('V0404', 'not_found', 'Không tìm thấy lần ghép.');
+    END IF;
+    IF m.undone_at IS NOT NULL THEN
+        OPEN p_result FOR SELECT m.id::text AS id, m.before->'undone' AS partners;
+        RETURN;
+    END IF;
+    IF EXISTS (SELECT FROM portal_v2.partner_merge n WHERE n.mst = v_mst AND n.undone_at IS NULL AND n.at > m.at
+               AND (n.kept_id = m.kept_id OR m.kept_id = ANY(n.merged_ids))) THEN
+        PERFORM portal_v2.fail('V0409', 'merge_not_latest', 'Hoàn tác lần ghép sau của đối tác này trước.');
+    END IF;
+
+    UPDATE public.tblkhachhang_nhacungcap SET gop_vao = NULL, version = version + 1, updated_by = v_uid, updated_at = now()
+    WHERE mst = v_mst AND id = ANY(m.merged_ids);
+    UPDATE public.tblkhachhang_nhacungcap k SET gop_vao = r.gop_vao
+    FROM jsonb_to_recordset(m.before->'repointed') r(id text, gop_vao text) WHERE k.mst = v_mst AND k.id = r.id;
+
+    -- The kept card: what the merge changed goes back, what somebody changed afterwards stays.
+    SELECT * INTO STRICT cur FROM public.tblkhachhang_nhacungcap WHERE mst = v_mst AND id = m.kept_id FOR UPDATE;
+    v_b := m.before->'kept';
+    v_a := m.before->'after';
+    v_c := to_jsonb(cur);
+    v_restored := v_c;
+    FOREACH v_key IN ARRAY ARRAY['mst_kh_ncc', 'ten_congty', 'dia_chi', 'huyen', 'tinh', 'dien_thoai', 'ten_giamdoc',
+                                 'ten_ketoan', 'linh_vuc_kd', 'email', 'tai_khoan', 'ngan_hang'] LOOP
+        IF v_c->v_key = v_a->v_key THEN
+            v_restored := jsonb_set(v_restored, ARRAY[v_key], v_b->v_key);
+        END IF;
+    END LOOP;
+    -- Openings typed after the merge are kept: only the amount the merge added is taken away.
+    FOREACH v_key IN ARRAY ARRAY['du_no', 'du_co', 'du_no_ncc', 'du_co_ncc'] LOOP
+        IF v_c->v_key = v_a->v_key THEN
+            v_restored := jsonb_set(v_restored, ARRAY[v_key], v_b->v_key);
+        ELSIF v_a->v_key IS DISTINCT FROM v_b->v_key THEN
+            v_restored := jsonb_set(v_restored, ARRAY[v_key], to_jsonb(coalesce((v_c->>v_key)::numeric, 0)
+                - (coalesce((v_a->>v_key)::numeric, 0) - coalesce((v_b->>v_key)::numeric, 0))));
+        END IF;
+    END LOOP;
+    -- A role that came with the merge goes away, unless the partner was posted on that account afterwards.
+    v_lines := portal_v2.partner_role_lines(v_mst, m.kept_id);
+    FOR v_key, v_account IN VALUES ('khach_hang', '131'), ('nha_cungcap', '331') LOOP
+        IF v_c->v_key = v_a->v_key AND v_c->v_key = 'true'::jsonb AND v_b->v_key IS DISTINCT FROM 'true'::jsonb
+           AND (v_lines->>v_account)::bigint <= (m.before->'lines'->>v_account)::bigint THEN
+            v_restored := jsonb_set(v_restored, ARRAY[v_key], 'false'::jsonb);
+        END IF;
+    END LOOP;
+    cur := jsonb_populate_record(cur, v_restored);
+    IF cur.khach_hang IS NOT TRUE AND cur.nha_cungcap IS NOT TRUE THEN
+        cur.khach_hang := (v_b->>'khach_hang')::boolean;
+        cur.nha_cungcap := (v_b->>'nha_cungcap')::boolean;
+    END IF;
+    UPDATE public.tblkhachhang_nhacungcap SET du_no = cur.du_no, du_co = cur.du_co, du_no_ncc = cur.du_no_ncc,
+        du_co_ncc = cur.du_co_ncc, khach_hang = cur.khach_hang, nha_cungcap = cur.nha_cungcap,
+        mst_kh_ncc = cur.mst_kh_ncc, ten_congty = cur.ten_congty, dia_chi = cur.dia_chi, huyen = cur.huyen,
+        tinh = cur.tinh, dien_thoai = cur.dien_thoai, ten_giamdoc = cur.ten_giamdoc, ten_ketoan = cur.ten_ketoan,
+        linh_vuc_kd = cur.linh_vuc_kd, email = cur.email, tai_khoan = cur.tai_khoan, ngan_hang = cur.ngan_hang,
+        version = version + 1, updated_by = v_uid, updated_at = now()
+    WHERE mst = v_mst AND id = m.kept_id;
+
+    SELECT jsonb_agg(portal_v2.partner_card(k) ORDER BY array_position(m.kept_id || m.merged_ids, k.id::text))
+        INTO v_result FROM public.tblkhachhang_nhacungcap k WHERE k.mst = v_mst AND k.id = ANY(m.kept_id || m.merged_ids);
+    UPDATE portal_v2.partner_merge SET undone_by = v_uid, undone_at = clock_timestamp(), undo_reason = v_reason,
+        before = before || jsonb_build_object('undone', v_result) WHERE id = m.id;
+    OPEN p_result FOR SELECT m.id::text AS id, v_result AS partners;
+END $$;
+
 REVOKE EXECUTE ON PROCEDURE portal_v2.partner_options_v1(text, refcursor), portal_v2.partner_save_v1(text, refcursor),
-    portal_v2.partner_status_v1(text, refcursor), portal_v2.partner_roles_v1(text, refcursor) FROM PUBLIC;
+    portal_v2.partner_status_v1(text, refcursor), portal_v2.partner_roles_v1(text, refcursor),
+    portal_v2.partner_merge_list_v1(text, refcursor), portal_v2.partner_merge_preview_v1(text, refcursor),
+    portal_v2.partner_merge_v1(text, refcursor), portal_v2.partner_merge_undo_v1(text, refcursor) FROM PUBLIC;
 
 REVOKE EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_target_check(), portal_v2.partner_lock(text),
     portal_v2.purchase_headers(text), portal_v2.partner_debt_rows(text, date, date),
@@ -672,7 +1054,10 @@ REVOKE EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_t
     portal_v2.partner_code_taken(text, text), portal_v2.partner_resolve(text, text, text),
     portal_v2.partner_resolve_set(text, text[], text[]), portal_v2.partner_source(text, boolean),
     portal_v2.partner_match(text, text, text), portal_v2.partner_add(numeric, numeric),
-    portal_v2.partner_merge_apply(text, text, text[], jsonb, text, uuid, jsonb), portal_v2.partner_migrate_v1(text)
+    portal_v2.partner_merge_apply(text, text, text[], jsonb, text, uuid, jsonb, jsonb), portal_v2.partner_migrate_v1(text),
+    portal_v2.partner_combine(public.tblkhachhang_nhacungcap, public.tblkhachhang_nhacungcap),
+    portal_v2.partner_role_lines(text, text), portal_v2.partner_card(public.tblkhachhang_nhacungcap),
+    portal_v2.partner_manager(text, text), portal_v2.partner_selection(text, jsonb)
     FROM PUBLIC;
 
 SELECT portal_v2.partner_migrate_v1(NULL);

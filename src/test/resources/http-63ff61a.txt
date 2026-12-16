@@ -72,6 +72,7 @@ GET /api/portal/onboarding
 GET /api/portal/opening
 GET /api/portal/opening/{tab}/columns
 GET /api/portal/opening/{tab}/export
+GET /api/portal/partner-merges
 GET /api/portal/periods
 GET /api/portal/settings/vouchers
 GET /api/portal/shares/mine
@@ -172,6 +173,9 @@ POST /api/portal/onboarding/steps/{step}
 POST /api/portal/opening/lock
 POST /api/portal/opening/unlock
 POST /api/portal/opening/{tab}/import
+POST /api/portal/partner-merges
+POST /api/portal/partner-merges/preview
+POST /api/portal/partner-merges/{id}/undo
 POST /api/portal/periods/lock
 POST /api/portal/periods/unlock
 POST /api/portal/shares

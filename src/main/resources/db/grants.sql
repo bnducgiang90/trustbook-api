@@ -482,10 +482,15 @@ GRANT EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_lo
     portal_v2.partner_resolve(text,text,text), portal_v2.partner_resolve_set(text,text[],text[]),
     portal_v2.partner_source(text,boolean), portal_v2.partner_match(text,text,text),
     portal_v2.partner_add_role(text,text,text,text,text), portal_v2.partner_post_code(text,text,text,text,text),
-    portal_v2.partner_add(numeric,numeric), portal_v2.partner_merge_apply(text,text,text[],jsonb,text,uuid,jsonb),
+    portal_v2.partner_add(numeric,numeric), portal_v2.partner_merge_apply(text,text,text[],jsonb,text,uuid,jsonb,jsonb),
     portal_v2.purchase_headers(text), portal_v2.partner_debt_rows(text,date,date),
     portal_v2.object_names(text,text[],text[],text[]),
     portal_v2.partner_matches(text,text,int,text,text,text), portal_v2.partner_import_code(text,text,text),
-    portal_v2.partner_copy(text,text,text) TO :"app_role";
+    portal_v2.partner_copy(text,text,text),
+    portal_v2.partner_combine(public.tblkhachhang_nhacungcap,public.tblkhachhang_nhacungcap),
+    portal_v2.partner_role_lines(text,text), portal_v2.partner_card(public.tblkhachhang_nhacungcap),
+    portal_v2.partner_manager(text,text), portal_v2.partner_selection(text,jsonb) TO :"app_role";
 GRANT EXECUTE ON PROCEDURE portal_v2.partner_options_v1(text,refcursor), portal_v2.partner_save_v1(text,refcursor),
-    portal_v2.partner_status_v1(text,refcursor), portal_v2.partner_roles_v1(text,refcursor) TO :"app_role";
+    portal_v2.partner_status_v1(text,refcursor), portal_v2.partner_roles_v1(text,refcursor),
+    portal_v2.partner_merge_list_v1(text,refcursor), portal_v2.partner_merge_preview_v1(text,refcursor),
+    portal_v2.partner_merge_v1(text,refcursor), portal_v2.partner_merge_undo_v1(text,refcursor) TO :"app_role";
