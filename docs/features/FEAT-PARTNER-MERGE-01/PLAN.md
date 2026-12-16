@@ -110,7 +110,8 @@ Lượt này **gộp cả `TASK-B4-REV` của Đợt 1**: soát phần Đợt 1 
 
 ## 4. Tiến độ BE (`TASK-C1-BE`)
 
-Người làm: worker `[DEV-BE]`, nhánh `feat/FEAT-PARTNER-MERGE-01-be`, mã nền `f1a23c7`, spec `33961b8`.
+Người làm: worker `[DEV-BE]`, nhánh `feat/FEAT-PARTNER-MERGE-01-be`, mã nền `f1a23c7`, spec `32484c5` (Rev 1.1; bắt đầu
+bằng `33961b8`, Rev 1.0).
 
 ### 4.1 Mã nền (bước 0, 16/12/2026)
 
@@ -171,6 +172,7 @@ Không có view, trigger, khóa ngoại hay function `SECURITY DEFINER` nào kh�
 | 5 | 16/12/2026 | Phiếu ghi sổ, phiếu nhập mua, thanh toán mua hàng và phiếu đang dở mang mã cũ được ghi theo đối tác chung; chọn đối tác chưa có vai trò thì thêm vai trò và ghi vào `lich_su`. AC-06 (phần ghi sổ), AC-10, AC-11 (phần BE): `PartnerPostingDatabaseTests` 3/3. `mvn test` 238 test, 0 lỗi. Fixture cũ đổi theo SPEC: `VoucherNumberingDatabaseTests`, `VoucherEntryDatabaseTests`, `seed-test-data.sql` tạo đối tác ở bảng chung. Thủ tục ghi sổ cũ chỉ có trong DB (đơn vị chưa bật duyệt) vẫn lưu mã như được gửi: báo cáo quy đổi đúng nhưng không tự thêm vai trò |
 | 6 | 16/12/2026 | 4 route `/portal/partner-merges` (controller, service, repository, 4 procedure). Xem trước là POST chỉ đọc, đơn vị chỉ xem vẫn dùng được. AC-04, 05, 06, 07, 08, 09 (hai giao dịch thật), 15, 18 (gợi ý ghép 5.000 đối tác khoảng 150 ms): `PartnerMergeDatabaseTests` 9/9. `mvn test` 247 test, 0 lỗi. `RouteContractTests` 201 → 205, `route_trace.py` 205 → 209 theo SPEC 5.2 |
 | 7 | 16/12/2026 | Tài liệu, cổng kiểm chứng, PR. Chặn `/cate/*` ghi bảng đối tác (4.4). Thử trên BE chạy thật bằng DB test, role owner: `api-smoke.py` 26/26, kịch bản đối tác 16/16. Cổng cuối: `mvn test` 248/0 lỗi, `mvn -DskipTests package` đạt, ArchitectureCheck `--base f1a23c7` và `--all` 0 vi phạm, `test_architecture.py` 3/3, `route_trace.py` 209 |
+| 8 | 16/12/2026 | Áp SPEC Rev 1.1. MST lưu trên sổ tính mọi thẻ mang MST đó, kể cả thẻ đã ghép, và MST cũ của đối tác giữ lại trong lần ghép chưa hoàn tác; chỉ nhận khi ra đúng một đối tác (`partner_resolve`, `partner_resolve_set`). Bỏ `partner_match` (còn chọn theo vai trò khi trùng MST). `updated_by` NOT NULL sau bước kiểm dữ liệu lạ; script rollback bỏ NOT NULL. `partner`, `partners[]` trả `is_customer`, `is_supplier` thay `roles[]`. Thêm 3 test AC-14 và ví dụ JSON ở 4.4 |
 
 ### 4.4 Lưu ý hợp đồng cho FE (`TASK-C1-FE`)
 
@@ -183,7 +185,9 @@ Không có view, trigger, khóa ngoại hay function `SECURITY DEFINER` nào kh�
 | `POST /portal/partner-merges` `{id (UUID), keep, merge[], values{}, versions{}}` | `{id, partner}`. `versions` là bắt buộc, lấy từ preview |
 | `POST /portal/partner-merges/{id}/undo` `{reason}` (tối đa 500 ký tự) | `{id, partners[]}` |
 
-Thẻ đối tác: `id, name, tax_code, address, district, province, phone, email, director, accountant, business, roles[], active, version`.
+Thẻ đối tác: `id, name, tax_code, address, district, province, phone, email, director, accountant, business, is_customer,
+is_supplier, active, version`. Thẻ trong `partners` của lỗi `/dm/upsert` `partner_exists` vẫn là `{id, name, address, roles}`
+theo SPEC 5.1.
 
 - `values` chỉ nhận 10 trường của SPEC 5.2 (`name, tax_code, address, district, province, phone, email, director, accountant, business`); không gửi trường thì giữ giá trị của `after`, gửi `null` hoặc rỗng là xóa (riêng `name` không được rỗng).
 - Người không phải quản trị đơn vị vẫn xem danh sách và xem trước; ghép và hoàn tác trả 403 `not_allowed`.
@@ -194,13 +198,266 @@ Thẻ đối tác: `id, name, tax_code, address, district, province, phone, emai
 - `POST /dm/update` (`update_type=KH-NCC`) và `POST /core/get-list-data` với hai `table_code` cũ đã chuyển sang danh mục mới (SPEC 5.1 không liệt kê, FE Đợt 1 đang gọi). `get-list-data` chỉ trả đối tác đang dùng.
 - `GET /portal/partners` có thêm `old_codes`.
 - Màn `/cate/*` không còn ghi được ba bảng đối tác (403).
+- Chứng từ ghi bằng MST mà hai đối tác cùng mang vẫn ghi được, sổ giữ nguyên MST và báo cáo hiện "Chưa xác định";
+  hệ thống không tự chọn theo vai trò. FE nên gửi mã đối tác.
+- `preview.after.version` là số phiên bản hiện tại của đối tác giữ lại; `versions` gửi khi ghép lấy từ `preview.versions`.
+
+#### Ví dụ JSON của bốn route (SPEC 5.2)
+
+Ghi lại từ BE chạy thật trên DB test với hai đối tác giả cùng MST, khác địa chỉ. Mã, MST, id lần ghép, giờ và
+người làm là của lần chạy đó. Không lược trường nào.
+
+**1a. Gợi ý ghép**
+
+```http
+GET /api/portal/partner-merges?tab=suggested&search=9714714809&page=1&size=20
+```
+
+Trả 200:
+
+```json
+{
+  "total": 1,
+  "page": 1,
+  "size": 20,
+  "may_merge": true,
+  "rows": [
+    {
+      "key": "tax:9714714809",
+      "reason": "tax_code",
+      "partners": [
+        {
+          "id": "DT00005", "name": "Công ty TNHH Ví Dụ", "email": null, "phone": null, "active": true,
+          "address": "1 Lê Lợi, Đà Nẵng", "version": 1, "business": null, "director": null, "district": null,
+          "province": null, "tax_code": "9714714809", "accountant": null, "is_customer": true,
+          "is_supplier": false
+        },
+        {
+          "id": "DT00006", "name": "Công ty TNHH Ví Dụ", "email": null, "phone": null, "active": true,
+          "address": "25 Trần Phú, Đà Nẵng", "version": 1, "business": null, "director": null, "district": null,
+          "province": null, "tax_code": "9714714809", "accountant": null, "is_customer": false,
+          "is_supplier": true
+        }
+      ],
+      "needs_check": false
+    }
+  ]
+}
+```
+
+**1b. Lịch sử đã ghép (sau bước 3)**
+
+```http
+GET /api/portal/partner-merges?tab=done&search=9714714809
+```
+
+Trả 200:
+
+```json
+{
+  "total": 1,
+  "page": 1,
+  "size": 25,
+  "may_merge": true,
+  "rows": [
+    {
+      "at": "2026-12-16T21:51:27.11776+07:00",
+      "id": "0f921585-2013-415c-adf6-1645909a4cd0",
+      "kept": {
+        "id": "DT00005", "name": "Công ty TNHH Ví Dụ", "email": null, "phone": null, "active": true,
+        "address": "1 Lê Lợi, Đà Nẵng", "version": 1, "business": null, "director": null, "district": null,
+        "province": null, "tax_code": "9714714809", "accountant": null, "is_customer": true, "is_supplier": false
+      },
+      "actor": "98000000-0000-4000-8000-000000000001",
+      "merged": [
+        {
+          "id": "DT00006", "name": "Công ty TNHH Ví Dụ", "email": null, "phone": null, "active": true,
+          "address": "25 Trần Phú, Đà Nẵng", "version": 1, "business": null, "director": null, "district": null,
+          "province": null, "tax_code": "9714714809", "accountant": null, "is_customer": false,
+          "is_supplier": true
+        }
+      ],
+      "result": {
+        "id": "DT00005", "name": "Công ty TNHH Ví Dụ", "email": null, "phone": null, "active": true,
+        "address": "1 Lê Lợi, Đà Nẵng", "version": 2, "business": null, "director": null, "district": null,
+        "province": null, "tax_code": "9714714809", "accountant": null, "is_customer": true, "is_supplier": true
+      },
+      "values": {"address": "1 Lê Lợi, Đà Nẵng"},
+      "can_undo": true,
+      "undone_at": null,
+      "undone_by": null,
+      "undo_reason": null
+    }
+  ]
+}
+```
+
+**2. Xem trước**
+
+```http
+POST /api/portal/partner-merges/preview
+```
+
+Body gửi:
+
+```json
+{"keep": "DT00005", "merge": ["DT00006"]}
+```
+
+Trả 200:
+
+```json
+{
+  "keep": "DT00005",
+  "partners": [
+    {
+      "id": "DT00005",
+      "name": "Công ty TNHH Ví Dụ",
+      "du_co": null,
+      "du_no": 1500000,
+      "email": null,
+      "phone": null,
+      "active": true,
+      "address": "1 Lê Lợi, Đà Nẵng",
+      "version": 1,
+      "business": null,
+      "director": null,
+      "district": null,
+      "province": null,
+      "tax_code": "9714714809",
+      "turnover": {"131": {"debit": 0, "lines": 0, "credit": 0}, "331": {"debit": 0, "lines": 0, "credit": 0}},
+      "du_co_ncc": null,
+      "du_no_ncc": null,
+      "accountant": null,
+      "is_customer": true,
+      "is_supplier": false
+    },
+    {
+      "id": "DT00006",
+      "name": "Công ty TNHH Ví Dụ",
+      "du_co": null,
+      "du_no": null,
+      "email": null,
+      "phone": null,
+      "active": true,
+      "address": "25 Trần Phú, Đà Nẵng",
+      "version": 1,
+      "business": null,
+      "director": null,
+      "district": null,
+      "province": null,
+      "tax_code": "9714714809",
+      "turnover": {"131": {"debit": 0, "lines": 0, "credit": 0}, "331": {"debit": 0, "lines": 0, "credit": 0}},
+      "du_co_ncc": null,
+      "du_no_ncc": null,
+      "accountant": null,
+      "is_customer": false,
+      "is_supplier": true
+    }
+  ],
+  "conflicts": [
+    {
+      "field": "address",
+      "values": [{"id": "DT00005", "value": "1 Lê Lợi, Đà Nẵng"}, {"id": "DT00006", "value": "25 Trần Phú, Đà Nẵng"}]
+    }
+  ],
+  "after": {
+    "id": "DT00005",
+    "name": "Công ty TNHH Ví Dụ",
+    "du_co": null,
+    "du_no": 1500000,
+    "email": null,
+    "phone": null,
+    "active": true,
+    "address": "1 Lê Lợi, Đà Nẵng",
+    "version": 1,
+    "business": null,
+    "director": null,
+    "district": null,
+    "province": null,
+    "tax_code": "9714714809",
+    "turnover": {"131": {"debit": 0, "lines": 0, "credit": 0}, "331": {"debit": 0, "lines": 0, "credit": 0}},
+    "du_co_ncc": null,
+    "du_no_ncc": null,
+    "accountant": null,
+    "is_customer": true,
+    "is_supplier": true
+  },
+  "versions": {"DT00005": 1, "DT00006": 1},
+  "may_merge": true
+}
+```
+
+**3. Ghép**
+
+```http
+POST /api/portal/partner-merges
+```
+
+Body gửi:
+
+```json
+{
+  "keep": "DT00005",
+  "merge": ["DT00006"],
+  "id": "0f921585-2013-415c-adf6-1645909a4cd0",
+  "versions": {"DT00005": 1, "DT00006": 1},
+  "values": {"address": "1 Lê Lợi, Đà Nẵng"}
+}
+```
+
+Trả 200:
+
+```json
+{
+  "id": "0f921585-2013-415c-adf6-1645909a4cd0",
+  "partner": {
+    "id": "DT00005", "name": "Công ty TNHH Ví Dụ", "email": null, "phone": null, "active": true,
+    "address": "1 Lê Lợi, Đà Nẵng", "version": 2, "business": null, "director": null, "district": null,
+    "province": null, "tax_code": "9714714809", "accountant": null, "is_customer": true, "is_supplier": true
+  }
+}
+```
+
+**4. Hoàn tác**
+
+```http
+POST /api/portal/partner-merges/0f921585-2013-415c-adf6-1645909a4cd0/undo
+```
+
+Body gửi:
+
+```json
+{"reason": "Ghép nhầm"}
+```
+
+Trả 200:
+
+```json
+{
+  "id": "0f921585-2013-415c-adf6-1645909a4cd0",
+  "partners": [
+    {
+      "id": "DT00005", "name": "Công ty TNHH Ví Dụ", "email": null, "phone": null, "active": true,
+      "address": "1 Lê Lợi, Đà Nẵng", "version": 3, "business": null, "director": null, "district": null,
+      "province": null, "tax_code": "9714714809", "accountant": null, "is_customer": true, "is_supplier": false
+    },
+    {
+      "id": "DT00006", "name": "Công ty TNHH Ví Dụ", "email": null, "phone": null, "active": true,
+      "address": "25 Trần Phú, Đà Nẵng", "version": 3, "business": null, "director": null, "district": null,
+      "province": null, "tax_code": "9714714809", "accountant": null, "is_customer": false, "is_supplier": true
+    }
+  ]
+}
+```
 
 ### 4.5 Kiểm chứng và phần chưa kiểm chứng
 
 | AC | Kết quả | Bằng chứng |
 |---|---|---|
 | 01, 02, 03, 17 | Đạt | `PartnerMigrationDatabaseTests` |
-| 04, 14, 18 | Đạt | `PartnerReportDatabaseTests`, `PartnerMergeDatabaseTests` |
+| 04, 18 | Đạt | `PartnerReportDatabaseTests`, `PartnerMergeDatabaseTests` |
+| 14 | Đạt | `PartnerReportDatabaseTests`; `PartnerMergeDatabaseTests`: trước ghép, sau ghép, sau hoàn tác, có và không có đối tác khác cùng MST, MST bên giữ lại đã đổi |
 | 05, 07, 08, 09, 15 | Đạt | `PartnerMergeDatabaseTests` |
 | 06 | Đạt | So sổ và chứng từ trước/sau ở test chuyển đổi, ghi sổ, ghép |
 | 10, 11 | Đạt phần BE | `PartnerPostingDatabaseTests`; giao diện chờ FE |
