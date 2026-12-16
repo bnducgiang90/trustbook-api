@@ -136,10 +136,14 @@ Không mở thêm reviewer thiết kế riêng. Theo quy trình 4 Pha, bước n
 | `python tools/test_architecture.py` | 3/3 đạt |
 | `python tools/route_trace.py` | 205 tuyến và job. `RouteContractTests` có 201 tuyến HTTP |
 | `mvn -DskipTests package` | Đạt |
-| `mvn test` | 215 test: 200 đạt, 12 lỗi, 3 bỏ qua |
+| `mvn test -Dreview.month=2026-01 -Dreview.mst=9800000001` | 215 test: 215 đạt, 0 lỗi, 0 bỏ qua |
+| `api-smoke.py` (BE chạy trên DB test, **role owner**) | 26/26 bước đạt |
 
-- 12 lỗi nằm ở `BookTests` (2), `SignupTests` (8), `StaffDataTests` (2). Cùng 12 lỗi xuất hiện khi chạy trên mã nền `8ff2e27` sau rollback: DB test chỉ có cấu trúc, thiếu `k_users` và năm tài chính.
-- 3 test bỏ qua vì DB test không có dữ liệu danh mục, chứng từ, và thiếu tham số `review.month`.
+**Dữ liệu test** (`src/test/resources/db-test/`, cách dùng ở `README.md`):
+
+- `seed-test-data.sql`: dữ liệu giả, chạy lại được, chỉ chạy trên DB test; đơn vị MST `9800000001`. Không nằm trong `ORDER`.
+- Trước khi có dữ liệu này: 200 đạt, 12 lỗi (`BookTests` 2, `SignupTests` 8, `StaffDataTests` 2), 3 bỏ qua.
+- `BookTests` được thêm một dòng ở phần chuẩn bị (mở năm 2026 cho đơn vị mà test tự tạo). Không sửa assertion nào. Con số 28 tệp xuất đã đạt trong lần chạy thật.
 
 **Nền DB test** (Orchestrator chấp nhận làm nền kiểm chứng ngày 16/12/2026):
 
@@ -154,7 +158,7 @@ Không mở thêm reviewer thiết kế riêng. Theo quy trình 4 Pha, bước n
 
 **Tiêu chí:** AC-01 đến AC-16, AC-18 đến AC-20, AC-22, AC-23 đạt bằng test BE. AC-17 thuộc FE. AC-21 mới thử bằng dữ liệu đúng dạng FE cũ gửi, chưa chạy FE thật. AC-24 BE trả đủ số `[24]`, `[25]`; tờ khai do FE lập.
 
-**Chưa kiểm chứng:** `grants.sql` mới thử trong transaction rồi rollback, chưa chạy ứng dụng bằng role ứng dụng. Chưa thử trên bản cấu trúc UAT. Chưa đối soát số liệu thật.
+**Chưa kiểm chứng:** **Phân quyền bằng role ứng dụng đang chờ**: `trustbook_agent` không có `CREATEROLE`, cần Human tạo role `trustbook_agent_app`. `grants.sql` mới thử trong transaction rồi rollback; kịch bản kiểm chiều cấm `grants-check.sql` đã viết nhưng chưa chạy bằng role ứng dụng. Chưa thử trên bản cấu trúc UAT. Chưa đối soát số liệu thật.
 
 **Còn lại của bước 8:** `docs/PLAN-PHASE-B.md` và bảng tiến độ FE/BE chờ PR #10 merge (đang mở ngày 16/12/2026), rồi cập nhật trên bản mới.
 
