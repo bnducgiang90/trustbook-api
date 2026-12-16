@@ -425,7 +425,218 @@ BEGIN
     RETURN jsonb_build_object('cards', v_cards, 'merged_pairs', v_pairs);
 END $$;
 
+-- ---- catalogue screens (SPEC 5.1) ----
+-- The three table codes of POST /dm/*: the two old ones keep working and only force their role.
+
+-- The partner choices of the entry screens, in the columns the old catalogue procedure returned.
+CREATE OR REPLACE PROCEDURE portal_v2.partner_options_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_table text := lower(coalesce(p->>'table_code', ''));
+    v_role text;
+    v_page integer := coalesce((p->>'page')::smallint - 1, 0);
+    v_size integer := coalesce((p->>'size')::smallint, 50);
+BEGIN
+    IF v_table NOT IN ('tbldmkhachhang', 'tbldmnhacungcap', 'tblkhachhang_nhacungcap') THEN
+        RAISE EXCEPTION 'Danh mục không hợp lệ.' USING ERRCODE = 'V0400';
+    END IF;
+    v_role := CASE v_table WHEN 'tbldmkhachhang' THEN 'customer' WHEN 'tbldmnhacungcap' THEN 'supplier'
+                           ELSE nullif(p->>'role', '') END;
+    OPEN p_result FOR
+    SELECT k.id, k.mst, k.mst_kh_ncc, k.ten_congty,
+        CASE WHEN v_table = 'tbldmnhacungcap' THEN k.du_no_ncc ELSE k.du_no END AS du_no,
+        CASE WHEN v_table = 'tbldmnhacungcap' THEN k.du_co_ncc ELSE k.du_co END AS du_co,
+        k.dia_chi, k.huyen, k.tinh, k.dien_thoai, k.ten_giamdoc, k.ten_ketoan, k.linh_vuc_kd, k.khach_hang,
+        k.nha_cungcap, k.tai_khoan, k.ngan_hang, k.cap
+    FROM public.tblkhachhang_nhacungcap k
+    WHERE k.mst = p #>> '{user,tax_code}' AND k.gop_vao IS NULL AND coalesce(k.trang_thai, 1) = 1
+      AND (v_role IS NULL OR (v_role = 'customer' AND k.khach_hang) OR (v_role = 'supplier' AND k.nha_cungcap))
+    ORDER BY k.id DESC LIMIT v_size OFFSET v_page * v_size;
+END $$;
+
+-- Add or edit a partner. Old table codes overwrite the card as before; the new table code writes only the fields it
+-- sends. Returns one row: outcome ok | exists | merged | version_conflict | taken | invalid.
+CREATE OR REPLACE PROCEDURE portal_v2.partner_save_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := nullif(p #>> '{user,tax_code}', '');
+    v_actor text := coalesce(nullif(p #>> '{user,uid}', ''), 'user');
+    v_table text := lower(coalesce(p->>'table_code', ''));
+    v_full boolean;
+    v_role text;
+    v_id text := nullif(btrim(p->>'id'), '');
+    v_tax text;
+    v_message text;
+    v_partners jsonb;
+    v_number bigint;
+    cur public.tblkhachhang_nhacungcap;
+    v_exists boolean := false;
+BEGIN
+    IF v_mst IS NULL OR v_table NOT IN ('tbldmkhachhang', 'tbldmnhacungcap', 'tblkhachhang_nhacungcap') THEN
+        RAISE EXCEPTION 'Đơn vị hoặc danh mục không hợp lệ.' USING ERRCODE = 'V0400';
+    END IF;
+    v_full := v_table <> 'tblkhachhang_nhacungcap';
+    v_role := CASE v_table WHEN 'tbldmkhachhang' THEN 'customer' WHEN 'tbldmnhacungcap' THEN 'supplier'
+                           ELSE nullif(p->>'role', '') END;
+    PERFORM portal_v2.partner_lock(v_mst);
+    IF v_id IS NOT NULL THEN
+        SELECT * INTO cur FROM public.tblkhachhang_nhacungcap WHERE mst = v_mst AND id = v_id FOR UPDATE;
+        v_exists := FOUND;
+    END IF;
+
+    IF v_exists AND cur.gop_vao IS NOT NULL THEN
+        OPEN p_result FOR SELECT 'merged' AS outcome, v_id AS id, cur.gop_vao::text AS kept;
+        RETURN;
+    ELSIF v_exists AND coalesce((p->>'is_new')::boolean, false) THEN
+        OPEN p_result FOR SELECT 'taken' AS outcome, v_id AS id;
+        RETURN;
+    ELSIF v_exists AND p->>'version' IS NOT NULL AND p->>'version' <> cur.version::text THEN
+        OPEN p_result FOR SELECT 'version_conflict' AS outcome, v_id AS id;
+        RETURN;
+    ELSIF NOT v_exists AND v_id IS NOT NULL AND portal_v2.partner_code_taken(v_mst, v_id) THEN
+        OPEN p_result FOR SELECT 'taken' AS outcome, v_id AS id;
+        RETURN;
+    ELSIF NOT v_exists AND length(v_id) > 15 THEN
+        OPEN p_result FOR SELECT 'invalid' AS outcome, v_id AS id, 'Mã đối tác tối đa 15 ký tự.' AS message;
+        RETURN;
+    END IF;
+
+    IF v_full OR p ? 'mst_kh_ncc' THEN cur.mst_kh_ncc := nullif(btrim(p->>'mst_kh_ncc'), ''); END IF;
+    IF v_full OR p ? 'ten_congty' THEN cur.ten_congty := p->>'ten_congty'; END IF;
+    IF v_full OR p ? 'dia_chi' THEN cur.dia_chi := p->>'dia_chi'; END IF;
+    IF v_full OR p ? 'huyen' THEN cur.huyen := p->>'huyen'; END IF;
+    IF v_full OR p ? 'tinh' THEN cur.tinh := p->>'tinh'; END IF;
+    IF v_full OR p ? 'dien_thoai' THEN cur.dien_thoai := p->>'dien_thoai'; END IF;
+    IF v_full OR p ? 'ten_giamdoc' THEN cur.ten_giamdoc := p->>'ten_giamdoc'; END IF;
+    IF v_full OR p ? 'ten_ketoan' THEN cur.ten_ketoan := p->>'ten_ketoan'; END IF;
+    IF v_full OR p ? 'linh_vuc_kd' THEN cur.linh_vuc_kd := p->>'linh_vuc_kd'; END IF;
+    IF v_full OR p ? 'tai_khoan' THEN cur.tai_khoan := p->>'tai_khoan'; END IF;
+    IF v_full OR p ? 'ngan_hang' THEN cur.ngan_hang := p->>'ngan_hang'; END IF;
+    IF v_full OR p ? 'cap' THEN cur.cap := nullif(p->>'cap', '')::integer; END IF;
+    -- One old screen is one side: its openings are that side's openings.
+    IF v_table = 'tbldmkhachhang' OR (NOT v_full AND p ? 'du_no') THEN cur.du_no := nullif(p->>'du_no', '')::numeric; END IF;
+    IF v_table = 'tbldmkhachhang' OR (NOT v_full AND p ? 'du_co') THEN cur.du_co := nullif(p->>'du_co', '')::numeric; END IF;
+    IF v_table = 'tbldmnhacungcap' THEN
+        cur.du_no_ncc := nullif(p->>'du_no', '')::numeric;
+        cur.du_co_ncc := nullif(p->>'du_co', '')::numeric;
+    ELSIF NOT v_full THEN
+        IF p ? 'du_no_ncc' THEN cur.du_no_ncc := nullif(p->>'du_no_ncc', '')::numeric; END IF;
+        IF p ? 'du_co_ncc' THEN cur.du_co_ncc := nullif(p->>'du_co_ncc', '')::numeric; END IF;
+    END IF;
+    cur.khach_hang := coalesce(nullif(p->>'khach_hang', '')::boolean, cur.khach_hang, false) OR v_role IS NOT DISTINCT FROM 'customer';
+    cur.nha_cungcap := coalesce(nullif(p->>'nha_cungcap', '')::boolean, cur.nha_cungcap, false) OR v_role IS NOT DISTINCT FROM 'supplier';
+    IF v_full OR p ? 'trang_thai' THEN cur.trang_thai := coalesce(nullif(p->>'trang_thai', '')::smallint, 1); END IF;
+    IF NOT (cur.khach_hang OR cur.nha_cungcap) THEN
+        OPEN p_result FOR SELECT 'invalid' AS outcome, v_id AS id, 'Chọn ít nhất một vai trò: khách hàng hoặc nhà cung cấp.' AS message;
+        RETURN;
+    END IF;
+
+    IF NOT v_exists THEN
+        v_tax := nullif(cur.mst_kh_ncc, '-');
+        -- Old screens cannot answer the question, so only the new table code is asked (SPEC 5.1).
+        IF NOT v_full AND v_tax IS NOT NULL AND NOT coalesce((p->>'allow_duplicate')::boolean, false) THEN
+            SELECT jsonb_agg(jsonb_build_object('id', k.id, 'name', k.ten_congty, 'address', k.dia_chi, 'roles',
+                    to_jsonb(array_remove(ARRAY[CASE WHEN k.khach_hang THEN 'customer' END,
+                                                CASE WHEN k.nha_cungcap THEN 'supplier' END], NULL))) ORDER BY k.id)
+                INTO v_partners FROM public.tblkhachhang_nhacungcap k
+                WHERE k.mst = v_mst AND k.mst_kh_ncc = v_tax AND k.gop_vao IS NULL;
+            IF v_partners IS NOT NULL THEN
+                OPEN p_result FOR SELECT 'exists' AS outcome, v_id AS id, v_partners AS partners;
+                RETURN;
+            END IF;
+        END IF;
+        IF v_id IS NULL THEN
+            v_number := portal_v2.partner_last_number(v_mst) + 1;
+            v_id := portal_v2.partner_code(v_number);
+        END IF;
+        INSERT INTO public.tblkhachhang_nhacungcap(id, mst, mst_kh_ncc, ten_congty, du_no, du_co, du_no_ncc, du_co_ncc,
+            dia_chi, huyen, tinh, dien_thoai, ten_giamdoc, ten_ketoan, linh_vuc_kd, khach_hang, nha_cungcap, tai_khoan,
+            ngan_hang, cap, trang_thai, updated_by, updated_at)
+        VALUES (v_id, v_mst, cur.mst_kh_ncc, cur.ten_congty, cur.du_no, cur.du_co, cur.du_no_ncc, cur.du_co_ncc,
+            cur.dia_chi, cur.huyen, cur.tinh, cur.dien_thoai, cur.ten_giamdoc, cur.ten_ketoan, cur.linh_vuc_kd,
+            cur.khach_hang, cur.nha_cungcap, cur.tai_khoan, cur.ngan_hang, cur.cap, coalesce(cur.trang_thai, 1),
+            v_actor, now());
+    ELSE
+        UPDATE public.tblkhachhang_nhacungcap SET mst_kh_ncc = cur.mst_kh_ncc, ten_congty = cur.ten_congty,
+            du_no = cur.du_no, du_co = cur.du_co, du_no_ncc = cur.du_no_ncc, du_co_ncc = cur.du_co_ncc,
+            dia_chi = cur.dia_chi, huyen = cur.huyen, tinh = cur.tinh, dien_thoai = cur.dien_thoai,
+            ten_giamdoc = cur.ten_giamdoc, ten_ketoan = cur.ten_ketoan, linh_vuc_kd = cur.linh_vuc_kd,
+            khach_hang = cur.khach_hang, nha_cungcap = cur.nha_cungcap, tai_khoan = cur.tai_khoan,
+            ngan_hang = cur.ngan_hang, cap = cur.cap, trang_thai = cur.trang_thai, version = version + 1,
+            updated_by = v_actor, updated_at = now()
+        WHERE mst = v_mst AND id = v_id;
+    END IF;
+    OPEN p_result FOR SELECT 'ok' AS outcome, v_id AS id;
+END $$;
+
+-- Deactivate or use again (SPEC A5: nothing is deleted). A partner is one thing, so both roles follow.
+CREATE OR REPLACE PROCEDURE portal_v2.partner_status_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := nullif(p #>> '{user,tax_code}', '');
+    v_id text := nullif(btrim(p->>'id'), '');
+    v_target text;
+BEGIN
+    IF v_mst IS NULL OR coalesce(p->>'trang_thai', '') NOT IN ('0', '1') THEN
+        RAISE EXCEPTION 'Trạng thái đối tác không hợp lệ.' USING ERRCODE = 'V0400';
+    END IF;
+    PERFORM portal_v2.partner_lock(v_mst);
+    SELECT gop_vao INTO v_target FROM public.tblkhachhang_nhacungcap WHERE mst = v_mst AND id = v_id FOR UPDATE;
+    IF NOT FOUND THEN
+        OPEN p_result FOR SELECT 'missing' AS outcome, v_id AS id;
+    ELSIF v_target IS NOT NULL THEN
+        OPEN p_result FOR SELECT 'merged' AS outcome, v_id AS id, v_target AS kept;
+    ELSE
+        UPDATE public.tblkhachhang_nhacungcap SET trang_thai = (p->>'trang_thai')::smallint, version = version + 1,
+            updated_by = coalesce(nullif(p #>> '{user,uid}', ''), 'user'), updated_at = now()
+        WHERE mst = v_mst AND id = v_id;
+        OPEN p_result FOR SELECT 'ok' AS outcome, v_id AS id;
+    END IF;
+END $$;
+
+-- POST /dm/update of the Đợt 1 screens (update_type KH-NCC): the two role boxes of a card.
+CREATE OR REPLACE PROCEDURE portal_v2.partner_roles_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := nullif(p #>> '{user,tax_code}', '');
+    v_id text := nullif(btrim(p->>'id'), '');
+    cur public.tblkhachhang_nhacungcap;
+BEGIN
+    IF coalesce(p->>'update_type', '') <> 'KH-NCC' THEN
+        OPEN p_result FOR SELECT 'ok' AS outcome, v_id AS id;
+        RETURN;
+    END IF;
+    PERFORM portal_v2.partner_lock(v_mst);
+    SELECT * INTO cur FROM public.tblkhachhang_nhacungcap WHERE mst = v_mst AND id = v_id FOR UPDATE;
+    IF NOT FOUND THEN
+        OPEN p_result FOR SELECT 'missing' AS outcome, v_id AS id;
+        RETURN;
+    ELSIF cur.gop_vao IS NOT NULL THEN
+        OPEN p_result FOR SELECT 'merged' AS outcome, v_id AS id, cur.gop_vao::text AS kept;
+        RETURN;
+    END IF;
+    cur.khach_hang := coalesce(nullif(p->>'khach_hang', '')::boolean, cur.khach_hang, false);
+    cur.nha_cungcap := coalesce(nullif(p->>'nha_cungcap', '')::boolean, cur.nha_cungcap, false);
+    IF NOT (cur.khach_hang OR cur.nha_cungcap) THEN
+        OPEN p_result FOR SELECT 'invalid' AS outcome, v_id AS id, 'Chọn ít nhất một vai trò: khách hàng hoặc nhà cung cấp.' AS message;
+        RETURN;
+    END IF;
+    UPDATE public.tblkhachhang_nhacungcap SET khach_hang = cur.khach_hang, nha_cungcap = cur.nha_cungcap,
+        version = version + 1, updated_by = coalesce(nullif(p #>> '{user,uid}', ''), 'user'), updated_at = now()
+    WHERE mst = v_mst AND id = v_id;
+    OPEN p_result FOR SELECT 'ok' AS outcome, v_id AS id;
+END $$;
+
+REVOKE EXECUTE ON PROCEDURE portal_v2.partner_options_v1(text, refcursor), portal_v2.partner_save_v1(text, refcursor),
+    portal_v2.partner_status_v1(text, refcursor), portal_v2.partner_roles_v1(text, refcursor) FROM PUBLIC;
+
 REVOKE EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_target_check(), portal_v2.partner_lock(text),
+    portal_v2.purchase_headers(text), portal_v2.partner_debt_rows(text, date, date),
+    portal_v2.object_names(text, text[], text[], text[]),
     portal_v2.partner_lock_shared(text), portal_v2.partner_code(bigint), portal_v2.partner_last_number(text),
     portal_v2.partner_code_taken(text, text), portal_v2.partner_resolve(text, text, text),
     portal_v2.partner_resolve_set(text, text[], text[]), portal_v2.partner_source(text, boolean),

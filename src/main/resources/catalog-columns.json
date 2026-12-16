@@ -280,6 +280,100 @@
       }
     ]
   },
+  "partners": {
+    "key": "partners",
+    "title": "Đối tác",
+    "keys": [
+      "id"
+    ],
+    "chart": false,
+    "accountField": null,
+    "needsWarehouse": false,
+    "example": {
+      "id": "DT00001",
+      "mst_kh_ncc": "0109876543",
+      "ten_congty": "Công ty CP Vật tư Bình Minh",
+      "dia_chi": "5 Nguyễn Trãi, Thanh Xuân",
+      "tinh": "Hà Nội",
+      "dien_thoai": "",
+      "ten_giamdoc": "",
+      "tai_khoan": "",
+      "ngan_hang": "",
+      "vai_tro": "Khách hàng / Nhà cung cấp"
+    },
+    "columns": [
+      {
+        "field": "id",
+        "label": "Mã đối tác",
+        "kind": "code",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "mst_kh_ncc",
+        "label": "Mã số thuế",
+        "kind": "mst",
+        "required": false,
+        "max": 14
+      },
+      {
+        "field": "ten_congty",
+        "label": "Tên đối tác",
+        "kind": "text",
+        "required": true,
+        "max": 255
+      },
+      {
+        "field": "dia_chi",
+        "label": "Địa chỉ",
+        "kind": "text",
+        "required": false,
+        "max": 255
+      },
+      {
+        "field": "tinh",
+        "label": "Tỉnh, thành phố",
+        "kind": "text",
+        "required": false,
+        "max": 100
+      },
+      {
+        "field": "dien_thoai",
+        "label": "Điện thoại",
+        "kind": "text",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "ten_giamdoc",
+        "label": "Người đại diện",
+        "kind": "text",
+        "required": false,
+        "max": 100
+      },
+      {
+        "field": "tai_khoan",
+        "label": "Số tài khoản ngân hàng",
+        "kind": "text",
+        "required": false,
+        "max": 30
+      },
+      {
+        "field": "ngan_hang",
+        "label": "Ngân hàng",
+        "kind": "text",
+        "required": false,
+        "max": 150
+      },
+      {
+        "field": "vai_tro",
+        "label": "Vai trò",
+        "kind": "text",
+        "required": false,
+        "max": 50
+      }
+    ]
+  },
   "warehouses": {
     "key": "warehouses",
     "title": "Kho hàng",

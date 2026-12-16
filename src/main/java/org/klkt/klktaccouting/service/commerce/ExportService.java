@@ -27,7 +27,7 @@ public class ExportService {
         "public.tblchungtu_dtl_hachtoan","public.tblchungtu_dtl_nhapvattu","public.tblchungtu_dtl_hoadon",
         "public.tblchungtu_dtl_hoadon_banra","public.tblgiaodich_taikhoan","public.tblgiaodich_vattu",
         "public.tblchungtu_dtl_xuatvattu","public.tbldmtaisan","public.tbldmchiphi_tratruoc","public.tblchungtu_dtl_tangtaisan",
-        "public.tblchungtu_dtl_giamtaisan","public.tblchungtu_dtl_khaohao","public.tbldmnhacungcap","portal_v2.voucher_review",
+        "public.tblchungtu_dtl_giamtaisan","public.tblchungtu_dtl_khaohao","public.tbldmnhacungcap","public.tblkhachhang_nhacungcap","portal_v2.partner_alias","portal_v2.partner_merge","portal_v2.voucher_review",
         "portal_v2.invoice_inbox","portal_v2.work_item","purchase.receipt","purchase.payment",
         "public.tbldmcanbo_141","portal_v2.partner_bank_account");
 

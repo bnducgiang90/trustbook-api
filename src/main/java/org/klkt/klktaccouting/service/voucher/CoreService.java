@@ -9,10 +9,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
+import java.util.Locale;
+import java.util.Set;
 
 @Service
 @Transactional(rollbackFor = Exception.class)
 public class CoreService {
+    private static final Set<String> PARTNER_TABLES =
+            Set.of("tbldmkhachhang", "tbldmnhacungcap", "tblkhachhang_nhacungcap");
     private final CoreRepository repository;
     private final VoucherService vouchers;
     private final ObjectMapper mapper;
@@ -26,7 +30,9 @@ public class CoreService {
     public JsonNode list(JsonNode user, JsonNode input) throws SQLException {
         ObjectNode params = input.deepCopy();
         params.set("user",user);
-        return repository.list(params);
+        // Partner choices come from the common catalogue; every other list is still the database procedure's.
+        return PARTNER_TABLES.contains(input.path("table_code").asText().toLowerCase(Locale.ROOT))
+                ? repository.partnerOptions(params) : repository.list(params);
     }
 
     public JsonNode upsert(JsonNode user, JsonNode input) throws SQLException {

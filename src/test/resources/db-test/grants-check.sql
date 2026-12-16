@@ -58,6 +58,16 @@ begin
         select format('update public.%I set mst = mst where false', t)
         from unnest(array['tblchungtu_dtl_xuatvattu', 'tblchungtu_dtl_tangtaisan', 'tblchungtu_dtl_giamtaisan',
             'tblchungtu_dtl_khaohao', 'tblgiaodich_ngoaite']) t;
+    -- One partner catalogue (FEAT-PARTNER-MERGE-01): the old catalogues are read only, nothing is deleted.
+    insert into denied_statement values
+        ('insert into public.tbldmkhachhang select * from public.tbldmkhachhang where false'),
+        ('update public.tbldmkhachhang set ten_congty = ten_congty where false'),
+        ('insert into public.tbldmnhacungcap select * from public.tbldmnhacungcap where false'),
+        ('update public.tbldmnhacungcap set ten_congty = ten_congty where false'),
+        ('delete from public.tblkhachhang_nhacungcap where false'),
+        ('update portal_v2.partner_alias set partner_id = partner_id where false'),
+        ('delete from portal_v2.partner_alias where false'),
+        ('delete from portal_v2.partner_merge where false');
     -- No schema changes.
     insert into denied_statement values
         ('truncate public.tblchungtu_hdr'),

@@ -59,6 +59,17 @@ public class TransferService {
         return CatalogColumns.column(spec,field).get("label").asText();
     }
 
+    /** Reads the role cell into the two role flags. A blank cell keeps the roles of a partner already there. */
+    private boolean roles(ObjectNode row) {
+        String text = row.path("vai_tro").asText("").toLowerCase(Locale.ROOT).strip();
+        if (row.path("vai_tro").isNull() || text.isEmpty()) return row.path("_existing").asBoolean();
+        boolean both = text.equals("cả hai");
+        boolean customer = both || text.contains("khách hàng");
+        boolean supplier = both || text.contains("nhà cung cấp");
+        row.put("khach_hang",customer).put("nha_cungcap",supplier);
+        return customer || supplier;
+    }
+
     private void issue(ArrayNode issues,int line,String column,String message) {
         issues.addObject().put("row",line).put("column",column).put("message",message);
     }
@@ -94,8 +105,11 @@ public class TransferService {
         var rows = mapper.createArrayNode();
         var seen = new HashMap<String,Integer>();
         var existing = new HashSet<String>();
+        // Partner codes that name nobody any more: old codes of the other catalogue (FEAT-PARTNER-MERGE-01).
+        var taken = new HashSet<String>();
         // The first cursor acquires the transaction lock shared by all imports of this table.
-        for (var row : repository.existing(params)) existing.add(key(spec,row));
+        for (var row : repository.existing(params)) (row.path("usable").asBoolean(true) ? existing : taken).add(key(spec,row));
+        boolean partners = Set.of("customers","suppliers","partners").contains(catalog);
         var accounts = new HashSet<String>();
         var warehouses = new HashSet<String>();
         for (var ref : repository.references(params)) {
@@ -120,6 +134,19 @@ public class TransferService {
                     continue;
                 }
                 row.put("_existing",existing.contains(k));
+                if (partners && !existing.contains(k)) {
+                    String wanted = row.path("id").asText("");
+                    if (taken.contains(k) || wanted.length() > 15) {
+                        issue(issues,line,label(spec,"id"),taken.contains(k)
+                                ? "Mã "+wanted+" đã được dùng. Chọn mã khác hoặc để trống."
+                                : "Mã đối tác mới tối đa 15 ký tự.");
+                        continue;
+                    }
+                }
+            }
+            if (catalog.equals("partners") && !roles(row)) {
+                issue(issues,line,label(spec,"vai_tro"),"Ghi vai trò: Khách hàng, Nhà cung cấp, hoặc Khách hàng / Nhà cung cấp.");
+                continue;
             }
             String accountField = spec.path("accountField").asText(null);
             if (accountField != null && !accounts.contains(row.path(accountField).asText(""))) {
