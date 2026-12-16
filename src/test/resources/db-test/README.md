@@ -50,9 +50,12 @@ $hash = 'System.out.println(new org.springframework.security.crypto.bcrypt.BCryp
 
 Với các biến `KLKT_V2_*` ở mục 2:
 
-```
+Dùng JDK 17: build bằng JDK mới hơn sẽ lỗi vì Lombok. Tại gốc repo BE (PowerShell):
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 mvn -DskipTests package
-java -jar target/<tên file jar>.jar
+& "$env:JAVA_HOME\bin\java.exe" -jar target\klktaccouting-v2-2.0.0-SNAPSHOT.jar
 ```
 
 API ở `http://localhost:8081/api`. Không đặt `SPRING_MAIL_*` hay khóa Brevo để không gửi thư thật.
