@@ -459,26 +459,39 @@ LANGUAGE sql STABLE AS $$
     UNION ALL SELECT * FROM ledger;
 $$;
 
+-- Parameters are read into typed variables once: an expression on jsonb would be evaluated again for every row.
+-- Plans are always built for the actual unit and dates; a generic plan of this union takes many seconds.
 CREATE OR REPLACE PROCEDURE portal_v2.voucher_list_v1(IN p_params text, INOUT p_result refcursor)
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET plan_cache_mode = force_custom_plan AS $$
 DECLARE
     p jsonb := p_params::jsonb;
+    v_mst text := p->>'mst';
+    v_uid text := p->>'uid';
     v_ref text := coalesce(p->>'ref','');
+    -- A link to one voucher finds it whatever period is selected.
+    v_from date := CASE WHEN coalesce(p->>'ref','') = '' THEN (p->>'from')::date END;
+    v_to date := CASE WHEN coalesce(p->>'ref','') = '' THEN (p->>'to')::date END;
+    v_kind text := coalesce(p->>'kind','');
+    v_approval text := coalesce(p->>'approval','');
+    v_posting text := coalesce(p->>'posting','');
+    v_invoice text := coalesce(p->>'invoice','');
+    v_search text := lower(coalesce(p->>'search',''));
+    v_size integer := (p->>'size')::integer;
+    v_offset bigint := (p->>'offset')::bigint;
 BEGIN
     OPEN p_result FOR
     WITH found AS (
-        SELECT r.* FROM portal_v2.voucher_rows(p->>'mst', p->>'uid',
-            CASE WHEN v_ref = '' THEN (p->>'from')::date END, CASE WHEN v_ref = '' THEN (p->>'to')::date END) r
+        SELECT r.* FROM portal_v2.voucher_rows(v_mst, v_uid, v_from, v_to) r
         WHERE (v_ref = '' OR v_ref IN (r.id, r.document_id, r.review_id))
-          AND (coalesce(p->>'kind','') = '' OR r.kind = p->>'kind')
-          AND (coalesce(p->>'approval','') = '' OR r.approval = p->>'approval')
-          AND (coalesce(p->>'posting','') = '' OR r.posting = p->>'posting')
-          AND (coalesce(p->>'invoice','') = '' OR r.invoice_status = p->>'invoice')
-          AND (coalesce(p->>'search','') = '' OR
-               strpos(lower(concat_ws(' ', r.number, r.book_number, r.title, r.partner, r.date, r.amount)), lower(p->>'search')) > 0)
+          AND (v_kind = '' OR r.kind = v_kind)
+          AND (v_approval = '' OR r.approval = v_approval)
+          AND (v_posting = '' OR r.posting = v_posting)
+          AND (v_invoice = '' OR r.invoice_status = v_invoice)
+          AND (v_search = '' OR
+               strpos(lower(concat_ws(' ', r.number, r.book_number, r.title, r.partner, r.date, r.amount)), v_search) > 0)
     ), batch AS (
         SELECT * FROM found f ORDER BY f.date DESC, f.number DESC NULLS LAST, f.id
-        LIMIT (p->>'size')::integer OFFSET (p->>'offset')::bigint
+        LIMIT v_size OFFSET v_offset
     )
     SELECT (SELECT count(*) FROM found) AS total, b.*
     FROM (VALUES (1)) single(n) LEFT JOIN batch b ON true
@@ -486,18 +499,27 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE PROCEDURE portal_v2.voucher_counts_v1(IN p_params text, INOUT p_result refcursor)
-LANGUAGE plpgsql AS $$
-DECLARE p jsonb := p_params::jsonb;
+LANGUAGE plpgsql SET plan_cache_mode = force_custom_plan AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := p->>'mst';
+    v_uid text := p->>'uid';
+    v_from date := (p->>'from')::date;
+    v_to date := (p->>'to')::date;
+    v_approval text := coalesce(p->>'approval','');
+    v_posting text := coalesce(p->>'posting','');
+    v_invoice text := coalesce(p->>'invoice','');
+    v_search text := lower(coalesce(p->>'search',''));
 BEGIN
     OPEN p_result FOR
     WITH found AS (
         SELECT r.kind, r.approval, r.posting
-        FROM portal_v2.voucher_rows(p->>'mst', p->>'uid', (p->>'from')::date, (p->>'to')::date) r
-        WHERE (coalesce(p->>'approval','') = '' OR r.approval = p->>'approval')
-          AND (coalesce(p->>'posting','') = '' OR r.posting = p->>'posting')
-          AND (coalesce(p->>'invoice','') = '' OR r.invoice_status = p->>'invoice')
-          AND (coalesce(p->>'search','') = '' OR
-               strpos(lower(concat_ws(' ', r.number, r.book_number, r.title, r.partner, r.date, r.amount)), lower(p->>'search')) > 0)
+        FROM portal_v2.voucher_rows(v_mst, v_uid, v_from, v_to) r
+        WHERE (v_approval = '' OR r.approval = v_approval)
+          AND (v_posting = '' OR r.posting = v_posting)
+          AND (v_invoice = '' OR r.invoice_status = v_invoice)
+          AND (v_search = '' OR
+               strpos(lower(concat_ws(' ', r.number, r.book_number, r.title, r.partner, r.date, r.amount)), v_search) > 0)
     ), grouped AS (
         SELECT grouping(f.kind) = 1 AS everything, f.kind, count(*) AS total,
             count(*) FILTER (WHERE f.approval = 'draft') AS draft,

@@ -836,6 +836,13 @@ class VoucherEntryDatabaseTests {
         var all = counts("author", "all");
         long countMillis = (System.nanoTime() - start) / 1_000_000;
         System.out.println("AC-22 voucher_list " + listMillis + " ms, voucher_counts " + countMillis + " ms");
+        for (int run = 0; run < 7; run++) {
+            start = System.nanoTime();
+            call(db, "portal_v2.voucher_list_v1", query);
+            counts("author", "all");
+            long both = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(both < 2000, "run " + run + " took " + both);
+        }
         assertEquals(20_000, page.get(0).get("total").asLong());
         assertEquals(20_000, all.get("total").asLong());
         assertTrue(listMillis < 1000, "list " + listMillis);
