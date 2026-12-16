@@ -140,7 +140,17 @@ Không mở thêm reviewer thiết kế riêng. Theo quy trình 4 Pha, bước n
 
 - 12 lỗi nằm ở `BookTests` (2), `SignupTests` (8), `StaffDataTests` (2). Cùng 12 lỗi xuất hiện khi chạy trên mã nền `8ff2e27` sau rollback: DB test chỉ có cấu trúc, thiếu `k_users` và năm tài chính.
 - 3 test bỏ qua vì DB test không có dữ liệu danh mục, chứng từ, và thiếu tham số `review.month`.
-- Kết quả còn **tạm**: DB nền dựng từ file cấu trúc nằm ngoài Git (`schema-real.sql`, sha256 `741307b81f563f101d0fabfccb489edb40729dcecfd88200496570aa5258c52c`), vì Git không có file cấu trúc cho các bảng `public`.
+
+**Nền DB test** (Orchestrator chấp nhận làm nền kiểm chứng ngày 16/12/2026):
+
+- Tệp: `%LOCALAPPDATA%/tb-63ff61a/schema-real.sql`, xuất bằng `pg_dump` 18.4 (máy chủ 18.4).
+- sha256: `741307b81f563f101d0fabfccb489edb40729dcecfd88200496570aa5258c52c`.
+- Nội dung: chỉ cấu trúc, 50 `CREATE TABLE public`, không có `COPY`; các `INSERT` đều nằm trong thân procedure.
+- Tệp nằm ngoài Git và không được commit. Git chưa có baseline cấu trúc cho các bảng `public`; đó là việc riêng, chờ Human quyết.
+- DB được một phiên trước dựng từ tệp này; phiên viết mã không nạp lại.
+- Đích đã kiểm: host `localhost`, port `5433`, database `trustbook_agent_test`, role `trustbook_agent`.
+- Migration đã áp đúng thứ tự `ORDER` trong `deploy/render/apply-migrations.py` (54 tệp ở `src/main/resources/db/`), bằng `psql -v ON_ERROR_STOP=1`:
+  `portal-v2`, `commerce`, `purchase-workflow`, `purchase-ledger`, `uat-workflow`, `commerce-v2`, `commerce-v3`, `product-v1`, `catalog-template-tt99`, `product-v2`, `product-v3`, `product-v4`, `product-v5`, `portal-voucher-data-v1`, `portal-voucher-entry-v1`, `portal-voucher-numbering-v1`, `purchase-api-v1`, `portal-read-v1`, `portal-work-v1`, `portal-actions-v1`, `portal-access-v1`, `portal-invoice-v1`, `portal-units-v1`, `portal-user-v1`, `portal-period-v1`, `portal-notices-v1`, `portal-onboarding-v1`, `portal-review-v1`, `portal-catalog-access-v1`, `portal-membership-v1`, `portal-account-v1`, `portal-opening-v1`, `portal-catalog-v1`, `portal-auth-v1`, `portal-lookup-v1`, `portal-metadata-v1`, `commerce-mail-v1`, `commerce-payment-v1`, `commerce-queue-v1`, `commerce-staff-v1`, `commerce-book-v1`, `commerce-approval-v1`, `commerce-billing-v1`, `commerce-order-v1`, `commerce-settlement-v1`, `commerce-signup-v1`, `commerce-invitation-v1`, `commerce-enrollment-v1`, `commerce-opsmail-v1`, `commerce-provider-v1`, `commerce-proposal-v1`, `commerce-registration-v1`, `commerce-console-v1`, `commerce-cashdesk-v1`, `portal-partner-search-v1`.
 
 **Tiêu chí:** AC-01 đến AC-16, AC-18 đến AC-20, AC-22, AC-23 đạt bằng test BE. AC-17 thuộc FE. AC-21 mới thử bằng dữ liệu đúng dạng FE cũ gửi, chưa chạy FE thật. AC-24 BE trả đủ số `[24]`, `[25]`; tờ khai do FE lập.
 
