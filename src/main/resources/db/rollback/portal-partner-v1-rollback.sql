@@ -9,6 +9,8 @@
 BEGIN;
 -- The base release knows nothing of this column.
 ALTER TABLE public.tblkhachhang_nhacungcap ALTER COLUMN updated_by DROP NOT NULL;
+-- Added for this release; step 3 restores the two-argument check with its earlier body.
+DROP FUNCTION IF EXISTS portal_v2.check_account_details(text,jsonb,boolean);
 
 DO $$
 DECLARE

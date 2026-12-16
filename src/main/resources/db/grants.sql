@@ -28,6 +28,7 @@ GRANT EXECUTE ON FUNCTION portal_v2.account_detail_source(text, text),
     portal_v2.upsert_partner_bank_account(text, text, text, text, boolean) TO :"app_role";
 GRANT EXECUTE ON PROCEDURE portal_v2.partner_profile_sync_v1(text, refcursor) TO :"app_role";
 GRANT EXECUTE ON FUNCTION portal_v2.account_detail_valid(text,text,text), portal_v2.check_account_details(text,jsonb),
+    portal_v2.check_account_details(text,jsonb,boolean),
     portal_v2.assert_number_scope(text,text,text,text,integer), portal_v2.fail(text,text,text,text,integer,text,text),
     portal_v2.rows_of(jsonb,text), portal_v2.unit_setting(text), portal_v2.tax_type_code(text),
     portal_v2.invoice_blank(jsonb), portal_v2.invoice_lines(text,text), portal_v2.invoice_status(text,text),

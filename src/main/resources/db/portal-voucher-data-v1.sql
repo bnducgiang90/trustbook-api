@@ -50,7 +50,7 @@ WHERE a.mst = p_mst AND a.sohieutk = p_account AND a.trang_thai = 1
 LIMIT 1;
 $$;
 
--- One rule for submit and posting. Accounts without a detail source accept anything.
+-- Which detail codes a line may carry, at submit and at posting. Accounts without a detail source accept anything.
 CREATE OR REPLACE FUNCTION portal_v2.account_detail_valid(p_mst text, p_account text, p_detail text)
 RETURNS boolean LANGUAGE plpgsql STABLE AS $$
 DECLARE
@@ -62,8 +62,8 @@ BEGIN
     IF v_source IN ('customer','supplier') THEN
         -- Any active partner is accepted on TK 131 and 331, whatever its role (FEAT-PARTNER-MERGE-01, SPEC B2). Old
         -- codes of drafts still pass. A tax code that does not name one partner stays accepted when a partner of this
-        -- role carries it, or carries it on a card merged into it: the line keeps the tax code and reads
-        -- "Chưa xác định" in reports.
+        -- role carries it, or carries it on a card merged into it, so that a voucher already submitted can be posted:
+        -- the line keeps the tax code and reads "Chưa xác định" in reports. Submit refuses it, see below.
         RETURN EXISTS (SELECT FROM public.tblkhachhang_nhacungcap k
                 WHERE k.mst=p_mst AND k.id=portal_v2.partner_resolve(p_mst,v_source,v_detail) AND coalesce(k.trang_thai,1)=1)
             OR (portal_v2.partner_resolve(p_mst,v_source,v_detail) IS NULL AND EXISTS (
@@ -79,13 +79,16 @@ BEGIN
         WHERE d.mst=p_mst AND d.sohieutk=p_account AND d.ma_chitiet=v_detail AND coalesce(d.trang_thai,1)=1);
 END $$;
 
-CREATE OR REPLACE FUNCTION portal_v2.check_account_details(p_mst text, p_entries jsonb)
+-- p_one_partner is set at submit (SPEC 4.5): a new voucher on TK 131 or 331 has to say which partner it means, so a
+-- tax code that several partners carry is refused there. "Chưa xác định" is for reading old lines, not for new ones.
+CREATE OR REPLACE FUNCTION portal_v2.check_account_details(p_mst text, p_entries jsonb, p_one_partner boolean)
 RETURNS void LANGUAGE plpgsql STABLE AS $$
 DECLARE
     r record;
     v_source text;
     v_message text;
     v_link text;
+    v_shared boolean;
 BEGIN
     FOR r IN
         SELECT x.n::integer AS n, side.label, side.field, side.account, side.detail
@@ -95,10 +98,20 @@ BEGIN
             (2, 'Có', 'chiTietCo', x.l->>'credit', x.l->>'chiTietCo')) side(ord, label, field, account, detail)
         ORDER BY x.n, side.ord
     LOOP
-        CONTINUE WHEN portal_v2.account_detail_valid(p_mst, r.account, r.detail);
         v_source := portal_v2.account_detail_source(p_mst, r.account);
+        -- Accounts 131 and 331 store a partner code, except those that list their own detail codes.
+        v_shared := p_one_partner AND left(r.account, 3) IN ('131', '331')
+            AND v_source IS DISTINCT FROM 'account_detail'
+            AND portal_v2.partner_resolve(p_mst, CASE left(r.account, 3) WHEN '131' THEN 'customer' ELSE 'supplier' END,
+                    btrim(r.detail)) IS NULL
+            AND EXISTS (SELECT FROM public.tblkhachhang_nhacungcap k
+                    WHERE k.mst = p_mst AND k.mst_kh_ncc = btrim(r.detail) AND btrim(r.detail) <> '-');
+        CONTINUE WHEN NOT v_shared AND portal_v2.account_detail_valid(p_mst, r.account, r.detail);
         v_link := NULL;
-        IF v_source = 'account_detail' AND left(r.account, 4) IN ('1388', '3388') AND NOT EXISTS (
+        IF v_shared THEN
+            v_message := format('Dòng %s · Chi tiết %s TK %s: mã số thuế %s có nhiều đối tác. Chọn lại đối tác ở dòng này.',
+                r.n, r.label, r.account, btrim(r.detail));
+        ELSIF v_source = 'account_detail' AND left(r.account, 4) IN ('1388', '3388') AND NOT EXISTS (
                 SELECT FROM public.tbldmtaikhoan_chitiet d
                 WHERE d.mst=p_mst AND d.sohieutk=r.account AND coalesce(d.trang_thai,1)=1) THEN
             v_message := format('Dòng %s · TK %s chưa khai tài khoản chi tiết. Khai ở màn Quản lý tài khoản.', r.n, r.account);
@@ -113,6 +126,12 @@ BEGIN
         PERFORM portal_v2.fail('V0400', 'validation_failed', v_message, 'entries', r.n, r.field, v_link);
     END LOOP;
 END $$;
+
+-- Posting: a voucher submitted or approved earlier is not held back by a tax code that became shared since.
+CREATE OR REPLACE FUNCTION portal_v2.check_account_details(p_mst text, p_entries jsonb)
+RETURNS void LANGUAGE sql STABLE AS $$
+SELECT portal_v2.check_account_details(p_mst, p_entries, false)
+$$;
 
 CREATE OR REPLACE FUNCTION portal_v2.upsert_partner_bank_account(
     p_mst text,p_partner_tax text,p_account text,p_bank text,p_default boolean DEFAULT false)
@@ -201,7 +220,7 @@ BEGIN
 END $$;
 
 REVOKE EXECUTE ON FUNCTION portal_v2.account_detail_source(text, text), portal_v2.account_detail_valid(text, text, text),
-    portal_v2.check_account_details(text, jsonb),
+    portal_v2.check_account_details(text, jsonb), portal_v2.check_account_details(text, jsonb, boolean),
     portal_v2.upsert_partner_bank_account(text, text, text, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON PROCEDURE portal_v2.partner_profile_sync_v1(text, refcursor) FROM PUBLIC;
 

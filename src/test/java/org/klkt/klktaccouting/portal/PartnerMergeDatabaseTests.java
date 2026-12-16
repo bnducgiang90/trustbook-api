@@ -360,7 +360,7 @@ class PartnerMergeDatabaseTests {
         assertEquals("-", byTax("4000000002"), "AC-14: merging B away does not hand the line to C");
         assertEquals("A", byTax("4000000001"));
         assertTrue(debts().contains("131:4000000002:f:1:100:0"), debts());
-        // A voucher may still be posted with that tax code, as before, though only the merged card's partner sells.
+        // Posting a voucher submitted earlier still accepts that tax code, though only the merged card's partner sells.
         sql("update public.tblkhachhang_nhacungcap set khach_hang=false,nha_cungcap=true where mst='" + mst + "' and id='C'");
         assertEquals("t", one("select portal_v2.account_detail_valid($mst,'131','4000000002')"));
         ok(undo(merged.get("id").asText()));

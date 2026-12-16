@@ -92,6 +92,64 @@ class PartnerPostingDatabaseTests {
                 .formatted(old));
     }
 
+    private JsonNode decide(ObjectNode request, JsonNode state, String action) throws SQLException {
+        return review("review_decide_v1", PartnerTestDb.JSON.createObjectNode().put("mst", mst).put("uid", "reviewer")
+                .put("id", request.get("id").asText()).put("year", "2026").put("version", state.get("version").asInt())
+                .put("action", action).put("validReason", true).put("reason", "Entry"));
+    }
+
+    private void partnerCards(String... idAndTax) throws SQLException {
+        for (int i = 0; i < idAndTax.length; i += 2) {
+            PartnerTestDb.execute(db, "insert into public.tblkhachhang_nhacungcap"
+                    + "(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,updated_by) values ('" + mst + "','"
+                    + idAndTax[i] + "','" + idAndTax[i + 1] + "','Thử MST',true,true,'test')");
+        }
+    }
+
+    private JsonNode refusedSubmit(ObjectNode request) throws Exception {
+        var before = db.setSavepoint();
+        var refused = assertThrows(SQLException.class, () -> review("review_submit_v1", request));
+        db.rollback(before);
+        assertEquals("V0400", refused.getSQLState(), refused.getMessage());
+        var server = ((org.postgresql.util.PSQLException) refused).getServerErrorMessage();
+        var detail = (ObjectNode) PartnerTestDb.JSON.readTree(server.getDetail());
+        return detail.put("message", server.getMessage());
+    }
+
+    @Test void aTaxCodeOfSeveralPartnersCannotBeSubmitted() throws Exception {
+        partnerCards("A", "4000000009", "B", "4000000009");
+        var second = voucher("131", "331", "A", "4000000009");
+        var error = refusedSubmit(second);
+        assertEquals("validation_failed", error.get("code").asText());
+        assertTrue(error.get("message").asText().contains("Chi tiết Có TK 331: mã số thuế 4000000009 có nhiều đối tác"),
+                error.toString());
+        assertEquals("entries", error.at("/errors/0/tab").asText(), error.toString());
+        assertEquals(1, error.at("/errors/0/line").asInt());
+        assertEquals("chiTietCo", error.at("/errors/0/field").asText());
+        assertEquals("chiTietNo", refusedSubmit(voucher("131", "511", "4000000009", null)).at("/errors/0/field").asText());
+        // An account of the 131 group that asks for no detail still stores a partner code; other text passes as before.
+        PartnerTestDb.execute(db, "insert into public.tbldmtaikhoan(mst,sohieutk,ten_tk,co_chitiet,su_dung,trang_thai,"
+                + "chitiet_doituong,du_no_dau_ky,du_co_dau_ky) values ('" + mst + "','1318','1318',0,1,1,0,0,0)");
+        refusedSubmit(voucher("1318", "511", "4000000009", null));
+        assertEquals("pending", review("review_submit_v1", voucher("1318", "511", "ghi chú", null)).get("state").asText());
+    }
+
+    @Test void aVoucherSubmittedBeforeTheTaxCodeWasSharedStillPosts() throws Exception {
+        partnerCards("A", "4000000009");
+        var request = voucher("131", "511", "4000000009", null);
+        var state = review("review_submit_v1", request);
+        state = decide(request, state, "approve");
+        partnerCards("B", "4000000009");
+        String header = decide(request, state, "post").get("header_id").asText();
+        assertEquals("4000000009", object(header, "131"), "the approved voucher is posted as it was written");
+    }
+
+    @Test void oldCodesAndATaxCodeOfOnePartnerAreSubmitted() throws Exception {
+        partnerCards("A", "4000000009");
+        assertEquals("A", object(post(voucher("131", "511", "4000000009", null)), "131"));
+        assertEquals(binhMinh, object(post(voucher("331", "1111", "5", null)), "331"));
+    }
+
     @Test void vouchersWithOldCodesPostOnTheCommonPartner() throws Exception {
         String before = earlierRows();
         var payable = voucher("331", "1111", "5", null);
