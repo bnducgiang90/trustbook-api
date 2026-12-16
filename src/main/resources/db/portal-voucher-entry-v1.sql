@@ -421,7 +421,8 @@ LANGUAGE sql STABLE AS $$
     ), receipts AS (
         SELECT c.id::text, 'receipt', 'purchase.receipt', coalesce(c.voucher_number, h.kyhieu_ct)::text,
             coalesce(c.stt_gs, h.stt_gs)::text, d.day::text, c.body->>'note',
-            (SELECT k.ten_congty::text FROM public.tbldmkhachhang k WHERE k.mst = c.mst AND k.id = c.body->>'supplier'),
+            (SELECT k.ten_congty::text FROM public.tblkhachhang_nhacungcap k WHERE k.mst = c.mst
+                AND k.id = portal_v2.partner_resolve(c.mst, 'customer', c.body->>'supplier')),
             coalesce(a.total, (SELECT sum(round((l->>'qty')::numeric * (l->>'price')::numeric)
                         + round(round((l->>'qty')::numeric * (l->>'price')::numeric) * (l->>'vat')::numeric / 100))
                     FROM jsonb_array_elements(portal_v2.rows_of(c.body,'lines')) l))::text,

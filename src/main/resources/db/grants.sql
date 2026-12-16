@@ -481,6 +481,7 @@ GRANT EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_lo
     portal_v2.partner_code(bigint), portal_v2.partner_last_number(text), portal_v2.partner_code_taken(text,text),
     portal_v2.partner_resolve(text,text,text), portal_v2.partner_resolve_set(text,text[],text[]),
     portal_v2.partner_source(text,boolean), portal_v2.partner_match(text,text,text),
+    portal_v2.partner_add_role(text,text,text,text,text), portal_v2.partner_post_code(text,text,text,text,text),
     portal_v2.partner_add(numeric,numeric), portal_v2.partner_merge_apply(text,text,text[],jsonb,text,uuid,jsonb),
     portal_v2.purchase_headers(text), portal_v2.partner_debt_rows(text,date,date),
     portal_v2.object_names(text,text[],text[],text[]),

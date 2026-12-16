@@ -246,6 +246,36 @@ LEFT JOIN detail d ON d.a = w.a AND d.c = w.c
 LEFT JOIN employee e ON e.c = w.c
 $$;
 
+-- SPEC B3: a partner used on the other side gets that role, and the history says which voucher did it.
+CREATE OR REPLACE FUNCTION portal_v2.partner_add_role(p_mst text, p_id text, p_role text, p_actor text, p_ref text)
+RETURNS void LANGUAGE sql AS $$
+UPDATE public.tblkhachhang_nhacungcap SET
+    khach_hang = coalesce(khach_hang, false) OR p_role = 'customer',
+    nha_cungcap = coalesce(nha_cungcap, false) OR p_role = 'supplier',
+    lich_su = lich_su || jsonb_build_object('action', 'add_role', 'role', p_role, 'actor', p_actor, 'at', now(), 'ref', p_ref),
+    version = version + 1, updated_by = p_actor, updated_at = now()
+WHERE mst = p_mst AND id = p_id
+  AND NOT coalesce(CASE p_role WHEN 'customer' THEN khach_hang ELSE nha_cungcap END, false)
+$$;
+
+-- The code to write into a voucher line being posted. TK 131 and 331 get the common partner code; every other
+-- object, and a code that names no partner, is written as sent. The submitted voucher itself is not changed.
+CREATE OR REPLACE FUNCTION portal_v2.partner_post_code(p_mst text, p_account text, p_code text, p_actor text, p_ref text)
+RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    v_role text := CASE left(p_account, 3) WHEN '131' THEN 'customer' WHEN '331' THEN 'supplier' END;
+    v_partner text;
+BEGIN
+    IF v_role IS NULL OR nullif(p_code, '') IS NULL
+       OR portal_v2.account_detail_source(p_mst, p_account) IS NOT DISTINCT FROM 'account_detail' THEN
+        RETURN p_code;
+    END IF;
+    v_partner := portal_v2.partner_match(p_mst, v_role, p_code);
+    IF v_partner IS NULL THEN RETURN p_code; END IF;
+    PERFORM portal_v2.partner_add_role(p_mst, v_partner, v_role, p_actor, p_ref);
+    RETURN v_partner;
+END $$;
+
 CREATE OR REPLACE FUNCTION portal_v2.partner_add(p_one numeric, p_two numeric)
 RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
 SELECT CASE WHEN p_one IS NOT NULL OR p_two IS NOT NULL THEN coalesce(p_one, 0) + coalesce(p_two, 0) END
@@ -637,6 +667,7 @@ REVOKE EXECUTE ON PROCEDURE portal_v2.partner_options_v1(text, refcursor), porta
 REVOKE EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_target_check(), portal_v2.partner_lock(text),
     portal_v2.purchase_headers(text), portal_v2.partner_debt_rows(text, date, date),
     portal_v2.object_names(text, text[], text[], text[]),
+    portal_v2.partner_add_role(text, text, text, text, text), portal_v2.partner_post_code(text, text, text, text, text),
     portal_v2.partner_lock_shared(text), portal_v2.partner_code(bigint), portal_v2.partner_last_number(text),
     portal_v2.partner_code_taken(text, text), portal_v2.partner_resolve(text, text, text),
     portal_v2.partner_resolve_set(text, text[], text[]), portal_v2.partner_source(text, boolean),

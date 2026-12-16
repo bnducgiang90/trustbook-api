@@ -105,4 +105,7 @@ select '9800000001', id, id || '-1', stt, day, memo, leg.account, leg.debit_amou
 from seed_new cross join lateral (values (debit, amount, 0::numeric, credit), (credit, 0::numeric, amount, debit))
     leg(account, debit_amount, credit_amount, other);
 
+-- The application reads the common partner catalogue: convert the cards above (FEAT-PARTNER-MERGE-01, safe to repeat).
+select portal_v2.partner_migrate_v1('9800000001');
+
 commit;

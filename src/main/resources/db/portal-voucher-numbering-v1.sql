@@ -178,6 +178,8 @@ BEGIN
  END IF;
  code:=portal_v2.voucher_kind_code(v.kind);
  IF code IS NULL OR jsonb_array_length(v.payload->'entries')<1 THEN RAISE EXCEPTION 'Thiếu loại hoặc dòng hạch toán'; END IF;
+ -- No merge or undo while codes are turned into partner codes.
+ PERFORM portal_v2.partner_lock_shared(v.mst);
     IF v.kind IN ('phieuthutienmat','phieuchitienmat') AND v_payment IS NULL THEN
         v_payment := 'TM';
     END IF;
@@ -212,7 +214,9 @@ BEGIN
  END IF;
  PERFORM set_config('portal_v2.stock_warnings', warnings::text, true);
  INSERT INTO public.tblchungtu_hdr(id,mst,kyhieu_ct,stt_gs,loai_chungtu,ngay_ct,noi_dung,ma_dv,ten_nguoi_giao_dich,mst_donvi,ten_donvi,dia_chi,dien_thoai,so_tknh,ngan_hang,hinhthuctt,email,nsd,ngay_thaydoi,ngoai_te,ma_nguoi_giao_dich)
- VALUES(header,v.mst,v_num,v_stt,code,v.day,v.title,coalesce(nullif(v.payload#>>'{header,khachHang}',''),nullif(v.payload#>>'{header,nhaCungCap}','')),
+ VALUES(header,v.mst,v_num,v_stt,code,v.day,v.title,coalesce(
+   portal_v2.partner_match(v.mst,'customer',nullif(v.payload#>>'{header,khachHang}','')),nullif(v.payload#>>'{header,khachHang}',''),
+   portal_v2.partner_match(v.mst,'supplier',nullif(v.payload#>>'{header,nhaCungCap}','')),nullif(v.payload#>>'{header,nhaCungCap}','')),
  v.payload#>>'{header,tenNguoiGiaoDich}',v.payload#>>'{header,maSoThue}',coalesce(nullif(v.payload#>>'{header,tenDonVi}',''),v.payload->>'partner'),
  v.payload#>>'{header,diaChi}',v.payload#>>'{header,dienThoai}',btrim(v.payload#>>'{header,soTaiKhoan}'),btrim(v.payload#>>'{header,nganHang}'),v_payment,v_email,actor,now(),
  is_foreign,nullif(v.payload#>>'{header,maNguoiGiaoDich}',''));
@@ -233,7 +237,9 @@ BEGIN
    END IF;
    INSERT INTO public.tblchungtu_dtl_hachtoan(id,mst,hdr_id,ngay_ct,dong_ct,tk_no,tk_co,so_tien,doituong_no,doituong_co,kyhieu_so_hoadon,
        thoihan_thanhtoan,thoihan_chietkhau,ma_ngoaite,ty_gia,nguyen_te)
-   VALUES(header||'-'||n,v.mst,header,v.day,n,l->>'debit',l->>'credit',round(value*rate),nullif(l->>'chiTietNo',''),nullif(l->>'chiTietCo',''),
+   VALUES(header||'-'||n,v.mst,header,v.day,n,l->>'debit',l->>'credit',round(value*rate),
+       portal_v2.partner_post_code(v.mst,l->>'debit',nullif(l->>'chiTietNo',''),actor,header),
+       portal_v2.partner_post_code(v.mst,l->>'credit',nullif(l->>'chiTietCo',''),actor,header),
        nullif(l->>'kyHieuSoHoaDon',''),portal_v2.voucher_day(l->>'thoiHanThanhToan'),portal_v2.voucher_day(l->>'thoiHanChietKhau'),
        CASE WHEN is_foreign THEN cur END,CASE WHEN is_foreign THEN rate END,CASE WHEN is_foreign THEN value END);
  END LOOP;
@@ -449,7 +455,7 @@ CREATE OR REPLACE FUNCTION purchase.post_receipt(doc purchase.receipt, actor tex
 LANGUAGE plpgsql AS $$
 DECLARE
     h text := 'PN' || nextval('purchase.header_seq');
-    partner public.tbldmkhachhang;
+    partner public.tblkhachhang_nhacungcap;
     item public.tbldmvattu_hanghoa;
     line jsonb;
     d date := (doc.body->>'date')::date;
@@ -461,8 +467,11 @@ DECLARE
     n integer := 0;
     row_id text;
 BEGIN
-    SELECT * INTO STRICT partner FROM public.tbldmkhachhang
-      WHERE mst=doc.mst AND id=doc.body->>'supplier' AND nha_cungcap AND trang_thai=1;
+    -- The screen's supplier codes came from the customer catalogue (SPEC H3); the partner gets the supplier role.
+    PERFORM portal_v2.partner_lock_shared(doc.mst);
+    SELECT * INTO STRICT partner FROM public.tblkhachhang_nhacungcap
+      WHERE mst=doc.mst AND id=portal_v2.partner_match(doc.mst,'customer',doc.body->>'supplier') AND trang_thai=1;
+    PERFORM portal_v2.partner_add_role(doc.mst,partner.id,'supplier',actor,h);
     IF EXISTS (SELECT FROM public.tblchungtu_dtl_hoadon i WHERE i.mst=doc.mst
         AND i.mst_nguoi_muaban=partner.mst_kh_ncc AND upper(btrim(i.kyhieu_hoadon))=upper(btrim(doc.body->>'series'))
         AND upper(btrim(i.so_hoadon))=upper(btrim(doc.body->>'invoice'))
@@ -563,8 +572,9 @@ BEGIN
             v_num := portal_v2.next_voucher_number(unit_id,v_year,'PN','purchase_receipt',doc_id::text);
         END IF;
     ELSIF action='SUBMIT' AND doc.status='DRAFT' THEN
-        IF NOT EXISTS (SELECT 1 FROM public.tbldmkhachhang WHERE mst=unit_id AND id=doc.body->>'supplier'
-                       AND nha_cungcap AND trang_thai=1) THEN RAISE EXCEPTION 'Nhà cung cấp đã ngừng sử dụng.'; END IF;
+        IF NOT EXISTS (SELECT 1 FROM public.tblkhachhang_nhacungcap WHERE mst=unit_id
+                       AND id=portal_v2.partner_match(unit_id,'customer',doc.body->>'supplier') AND trang_thai=1)
+        THEN RAISE EXCEPTION 'Nhà cung cấp đã ngừng sử dụng.'; END IF;
         IF EXISTS (
             SELECT FROM jsonb_array_elements(doc.body->'lines') l WHERE NOT EXISTS (
               SELECT FROM public.tbldmvattu_hanghoa i WHERE i.mst=unit_id AND i.ma_vattu=l->>'sku'
@@ -601,14 +611,17 @@ BEGIN
     END IF;
     WITH docs AS (
         SELECT r.id, coalesce(r.voucher_number,h.kyhieu_ct,'PN-'||r.number) AS code,
-               r.number,r.status,r.version,r.owner_uid=actor AS mine,r.body,r.history,r.header_id,
+               r.number,r.status,r.version,r.owner_uid=actor AS mine,
+               CASE WHEN r.body->>'supplier' IS NULL THEN r.body ELSE jsonb_set(r.body,'{supplier}',to_jsonb(coalesce(
+                   portal_v2.partner_resolve(unit_id,'customer',r.body->>'supplier'),r.body->>'supplier'))) END AS body,
+               r.history,r.header_id,
                coalesce(r.voucher_number,h.kyhieu_ct,CASE WHEN r.status='POSTED' THEN 'PN-'||r.number END) AS voucher_number,
                coalesce(r.stt_gs,h.stt_gs) AS stt_gs
         FROM purchase.receipt r LEFT JOIN public.tblchungtu_hdr h ON h.mst=r.mst AND h.id=r.header_id
         WHERE r.mst=unit_id AND r.month=period_start
     ), partners AS (
-        SELECT id, ten_congty AS name FROM public.tbldmkhachhang
-          WHERE mst=unit_id AND nha_cungcap AND trang_thai=1 ORDER BY ten_congty
+        SELECT id, ten_congty AS name FROM public.tblkhachhang_nhacungcap
+          WHERE mst=unit_id AND gop_vao IS NULL AND nha_cungcap AND trang_thai=1 ORDER BY ten_congty
     ), items AS (
         SELECT ma_vattu AS sku, ten_vattu AS name, ma_kho AS warehouse, ma_nhom AS "group",
                sohieutk AS account, dvt AS unit FROM public.tbldmvattu_hanghoa
@@ -616,7 +629,8 @@ BEGIN
           ORDER BY ma_vattu,ma_kho
     ), entries AS (
         SELECT d.id, d.code, t.dong_ct AS line, t.tk_no AS debit, t.tk_co AS credit,
-               t.doituong_co AS supplier, t.so_tien AS amount FROM docs d
+               coalesce(portal_v2.partner_resolve(unit_id,'customer',t.doituong_co),t.doituong_co) AS supplier,
+               t.so_tien AS amount FROM docs d
           JOIN public.tblchungtu_dtl_hachtoan t ON t.hdr_id=d.header_id AND t.mst=unit_id
           ORDER BY d.number DESC,t.dong_ct
     ), stock AS (
@@ -657,7 +671,11 @@ BEGIN
         WHERE mst=unit_id AND hdr_id=doc.header_id AND tk_co='331';
     balance:=balance-coalesce((SELECT sum(amount) FROM purchase.payment WHERE receipt=doc.id),0);
     IF value_vnd>balance THEN RAISE EXCEPTION 'Số thanh toán vượt khoản phải trả.'; END IF;
-    header:='PC'||nextval('purchase.header_seq'); supplier:=doc.body->>'supplier';
+    PERFORM portal_v2.partner_lock_shared(unit_id);
+    header:='PC'||nextval('purchase.header_seq');
+    supplier:=portal_v2.partner_match(unit_id,'customer',doc.body->>'supplier');
+    PERFORM portal_v2.partner_add_role(unit_id,supplier,'supplier',actor_id,header);
+    supplier:=coalesce(supplier,doc.body->>'supplier');
     v_num := portal_v2.next_voucher_number(unit_id,v_year,'UNC','purchase_payment',payment_id::text);
     v_stt := portal_v2.next_book_stt(unit_id,v_year);
     INSERT INTO public.tblchungtu_hdr(id,mst,kyhieu_ct,stt_gs,loai_chungtu,ngay_ct,noi_dung,ma_dv,hinhthuctt,nsd,ngay_thaydoi)

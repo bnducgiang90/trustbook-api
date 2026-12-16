@@ -59,12 +59,15 @@ DECLARE
 BEGIN
     IF v_source IS NULL THEN RETURN true; END IF;
     IF v_detail IS NULL THEN RETURN false; END IF;
-    IF v_source = 'customer' THEN
-        RETURN EXISTS (SELECT FROM public.tbldmkhachhang c
-            WHERE c.mst=p_mst AND coalesce(c.trang_thai,1)=1 AND v_detail IN (c.id::text,c.mst_kh_ncc));
-    ELSIF v_source = 'supplier' THEN
-        RETURN EXISTS (SELECT FROM public.tbldmnhacungcap s
-            WHERE s.mst=p_mst AND coalesce(s.trang_thai,1)=1 AND v_detail IN (s.id::text,s.mst_kh_ncc));
+    IF v_source IN ('customer','supplier') THEN
+        -- Any active partner is accepted on TK 131 and 331, whatever its role (FEAT-PARTNER-MERGE-01, SPEC B2). Old
+        -- codes of drafts still pass. A tax code two partners of this role share stays accepted, as before.
+        RETURN EXISTS (SELECT FROM public.tblkhachhang_nhacungcap k
+                WHERE k.mst=p_mst AND k.id=portal_v2.partner_match(p_mst,v_source,v_detail) AND coalesce(k.trang_thai,1)=1)
+            OR (portal_v2.partner_match(p_mst,v_source,v_detail) IS NULL AND EXISTS (
+                SELECT FROM public.tblkhachhang_nhacungcap k
+                WHERE k.mst=p_mst AND k.mst_kh_ncc=v_detail AND v_detail<>'-' AND k.gop_vao IS NULL
+                  AND coalesce(k.trang_thai,1)=1 AND CASE v_source WHEN 'customer' THEN k.khach_hang ELSE k.nha_cungcap END));
     ELSIF v_source = 'employee' THEN
         RETURN EXISTS (SELECT FROM public.tbldmcanbo_141 e
             WHERE e.mst=p_mst AND e.ma_vattu=v_detail AND e.trang_thai=1);
