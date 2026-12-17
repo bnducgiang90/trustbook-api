@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | **Bản nháp để PO chạy.** Chưa chạy trên UAT lần nào. Các file SQL, migration và rollback đã thử trên DB test cô lập (rollback về `fe1b13d` chưa diễn tập, xem "Chưa kiểm chứng"). **Các khối PowerShell chưa chạy trọn vẹn ở đâu cả**, kể cả trên DB test |
+| Trạng thái | **Bản nháp để PO chạy.** Chưa chạy trên UAT lần nào. Đã diễn tập trên DB test cô lập ngày 17/12/2026: BE `fe1b13d` với DB đã migrate, quay lui về `fe1b13d` và về `f1a23c7` rồi áp lại, và các khối PowerShell (xem "Quay lui" và "Điều chưa kiểm chứng"). Phần `grants.sql` và role ứng dụng chưa chạy ở đâu cả |
 | Ngày, người viết | 17/12/2026, DEV-BE (`TASK-C1-BE`) |
 | Nguồn | `PLAN.md` mục 3.5, `SPEC.md` mục 4.6, `docs/deploy-checklist.md` |
 | Phạm vi | Một lượt cho cả hai, vì cùng một DB: **Đợt 1** (`FEAT-VOUCHER-ENTRY-01`, BE PR #11 và FE PR #7, chưa áp lên Aiven) và **gộp đối tác** (BE PR #12 và FE PR #8). `apply-migrations.py` áp đủ cả hai, rồi áp `grants.sql` |
@@ -17,25 +17,27 @@ Tài liệu này không chứa host, tài khoản hay mật khẩu. Kết nối 
 
 Điều đã thử và chưa thử, nói đúng như đã làm:
 
-| Việc | Đã thử với `f1a23c7` (BE có Đợt 1, chưa có gộp đối tác) | Với `fe1b13d` (bản UAT thật) |
+| Việc | Đã thử với `f1a23c7` (BE có Đợt 1, chưa có gộp đối tác) | Đã thử với `fe1b13d` (bản UAT thật) |
 |---|---|---|
-| Đăng nhập, danh sách, nhập nháp, gửi duyệt, duyệt, ghi sổ, điền hóa đơn, báo cáo | `api-smoke.py` 26/26 trên DB đã migrate, role chủ DB | **Chưa thử.** Bắt buộc thử ở Bước 4.3 trên UAT |
-| Chọn khách hàng, nhà cung cấp trên chứng từ | Chạy, sổ lưu mã đối tác chung | **Chưa thử** |
-| Xem danh sách khách hàng, nhà cung cấp ở màn danh mục cũ | Chạy, đọc từ danh mục chung (thủ tục trong DB đã đổi) | **Chưa thử** |
-| Thêm, sửa, ngừng dùng khách hàng hoặc nhà cung cấp ở màn cũ, sau khi `grants.sql` chạy | Suy ra từ SQL: DB từ chối ghi hai bảng cũ nên màn báo lỗi, không mất dữ liệu. **Chưa thử với role ứng dụng** vì chưa có | **Chưa thử** |
-| Thêm khách hàng ở màn cũ trước khi `grants.sql` chạy | Lưu vào bảng cũ, không hiện trên danh sách. Chạy lại migration ở Bước 8 chép đúng 1 thẻ, lần hai không thêm | **Chưa thử** |
-| Màn danh mục chung (`/cate/*`) ghi hai bảng đối tác | Bị từ chối (`metadata_write_v1`), đọc từ mã | **Chưa thử** |
+| Đăng nhập, danh sách, nhập nháp, gửi duyệt, duyệt, ghi sổ, báo cáo | `api-smoke.py` 26/26 trên DB đã migrate, role chủ DB | **Chạy**: 13 bước (đăng nhập, danh sách, phiếu chi từ nháp đến ghi sổ, phiếu bán hàng ghi sổ, mua hàng, báo cáo công nợ), DB đã migrate, role chủ DB |
+| Chọn khách hàng, nhà cung cấp trên chứng từ | Chạy, sổ lưu mã đối tác chung | **Chạy** với mã cũ và mã `DT` mới (ghi sổ được) |
+| Xem danh sách khách hàng, nhà cung cấp ở màn danh mục cũ | Chạy, đọc từ danh mục chung (thủ tục trong DB đã đổi) | **Chạy**, tìm theo tên thấy cả thẻ mới |
+| Thêm khách hàng ở màn cũ trước khi `grants.sql` chạy | Lưu vào bảng cũ, không hiện trên danh sách. Chạy lại migration ở Bước 8 chép đúng 1 thẻ, lần hai không thêm | **Cùng kết quả**: lưu được, danh sách mới chưa thấy, Bước 8 chép đúng 1 thẻ |
+| Thêm, sửa, ngừng dùng ở màn cũ, sau khi `grants.sql` chạy | Suy ra từ SQL: DB từ chối ghi hai bảng cũ nên màn báo lỗi, không mất dữ liệu | **Chưa thử với role ứng dụng** (không có role này trên DB test); chỉ suy ra từ SQL |
+| Màn danh mục chung (`/cate/*`) ghi hai bảng đối tác | Bị từ chối (`metadata_write_v1`) | **Chưa thử** |
 
-Cột bên phải còn trống vì `fe1b13d` là bản trước Đợt 1: DB sau migration đã đổi cách ghi số chứng từ, ghi sổ và nhiều thủ tục mà bản đó gọi. Chưa ai biết bản đó có chạy được trên DB mới hay không. Vì vậy **Bước 4.3 là bước bắt buộc**, và sai khác nào cũng dẫn tới quay lui toàn bộ.
+Tất cả lần thử dùng role chủ DB, trên DB test. Bước 4.3 là lần thử trên UAT thật, bằng role ứng dụng và dữ liệu thật.
+
+`fe1b13d` là bản trước Đợt 1: DB sau migration đã đổi cách ghi số chứng từ, ghi sổ và nhiều thủ tục mà bản đó gọi. Trên DB test nó vẫn chạy, nhưng role chủ DB có mọi quyền, nên **Bước 4.3 vẫn là bước bắt buộc** trên UAT (role ứng dụng, dữ liệu thật); sai khác nào cũng dẫn tới quay lui toàn bộ.
 
 Chạy **Bước 4 đến Bước 7 liền một lượt, trong giờ ít người dùng**, và báo kế toán tạm không thêm, sửa khách hàng hay nhà cung cấp trong khoảng đó. Trong các phút `apply-migrations.py` đang chạy, từng file đổi từng nhóm hàm nên thao tác nào trùng đúng lúc có thể lỗi lẻ, làm lại là được.
 
 Điều **chưa kiểm chứng** về cách làm:
 
-- BE `fe1b13d` chạy với DB đã migrate: chưa thử ở đâu. qn-28 sẽ thử trên DB test (kết quả ghi vào đây khi có).
-- Quay lui trọn vẹn về `fe1b13d` (gỡ cả gộp đối tác và Đợt 1): các file rollback và đoạn dọn routine, quyền mới viết, **chưa diễn tập**. Phần "Quay lui" ghi trạng thái diễn tập.
-- Mọi lần thử dùng role chủ DB, nên việc DB từ chối ghi bảng cũ với role ứng dụng chỉ là suy ra từ SQL. Bước 5 mới kiểm thật trên UAT.
-- Các khối PowerShell trong tài liệu chưa chạy trọn vẹn ở đâu cả, kể cả trên DB test; chỉ đã đối chiếu từng lệnh với `apply-migrations.py` và các file SQL.
+- Mọi lần thử dùng role chủ DB, nên việc DB từ chối ghi bảng cũ với role ứng dụng chỉ là suy ra từ SQL. `grants.sql` chưa chạy ở đâu (cấp quyền cho một role có sẵn là việc không làm trên DB test). Bước 5 mới kiểm thật trên UAT.
+- Các khối PowerShell đã chạy trên DB test với file env tạm ngoài repo, trừ chỗ `grants.sql` (dùng bản thay thế bỏ qua `grants.sql`), Bước 4.1 mục Render, Bước 4.3, Bước 7 và Bước 9 (làm bằng tay). Chưa chạy trên máy của PO.
+- Trên DB test bảng đối tác chung vẫn tồn tại khi diễn tập (rollback giữ bảng mới), nên Bước 1.2 ở đó cho `rows_already_in_target` lớn hơn 0. Trên UAT bảng chưa có và kết quả phải là 0; script đã được sửa để chạy được khi chưa có bảng, và có test.
+- Dữ liệu thử có ít đơn vị và vài trăm dòng sổ. Thời gian chạy trên UAT có thể khác.
 
 **Công cụ nào chạy ở đâu**
 
@@ -80,8 +82,10 @@ Get-Content -LiteralPath $envFile -Encoding UTF8 | ForEach-Object {
 if (-not $env:PGSSLMODE) { $env:PGSSLMODE = 'require' }
 $env:PGCLIENTENCODING = 'UTF8'
 
-# psql và pg_dump: lấy bản PostgreSQL mới nhất đã cài.
-$pgbin = (Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName + '\bin'
+# psql và pg_dump: lấy bản PostgreSQL mới nhất đã cài (chỉ thư mục tên là số phiên bản, bỏ qua psqlODBC, pgAdmin 4...).
+$pgbin = (Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory | Where-Object { $_.Name -match '^\d+(\.\d+)?$' } |
+          Sort-Object { [int]($_.Name -replace '\..*', '') } -Descending | Select-Object -First 1).FullName + '\bin'
+if (-not (Test-Path "$pgbin\psql.exe")) { throw "Không thấy psql.exe trong $pgbin. Cài PostgreSQL client rồi chạy lại." }
 $env:Path = "$pgbin;$env:Path"
 psql --version
 pg_dump --version
@@ -115,7 +119,7 @@ if ($LASTEXITCODE -ne 0) { 'DỪNG: lệnh lỗi' } else { Get-Content "$out\1-v
 
 **Kết quả mong đợi:** tám mục `== 1.` đến `== 8.` và dưới mỗi mục không có dòng dữ liệu (chỉ tiêu đề cột).
 
-**DỪNG khi:** mục 2, 3, 4, 5, 6 hoặc 7 có dòng. Đó là chứng từ cần kế toán xử lý tay trước khi áp Đợt 1; mục 7 (mã nhân viên trùng) làm migration tự dừng. Mục 1 (chứng từ đã ghi sổ chưa có STT) có dòng thì không phải dừng: xem trước kế hoạch điền bằng `psql -X -v ON_ERROR_STOP=1 -f tools\voucher_stt_backfill.sql`, đọc kết quả, và chỉ khi PO đồng ý mới chạy `-v apply=1`. Mục 8 chỉ là thông tin.
+**DỪNG khi:** mục 2, 3, 4, 5, 6 hoặc 7 có dòng. Đó là chứng từ cần kế toán xử lý tay trước khi áp Đợt 1; mục 7 (mã nhân viên trùng) làm migration tự dừng. Mục 1 (chứng từ đã ghi sổ chưa có STT) có dòng thì không phải dừng: ghi lại số dòng, việc điền STT làm **sau** Bước 4.2 (`tools\voucher_stt_backfill.sql` cần hàm cấp số của Đợt 1; xem Bước 4.4). Mục 8 chỉ là thông tin.
 
 **1.2 Đối tác.** DBeaver (Alt+X) hoặc psql:
 
@@ -196,6 +200,14 @@ Lệnh áp mọi file theo thứ tự `ORDER` (Đợt 1 rồi `portal-partner-v1
 
 **DỪNG và quay lui toàn bộ khi:** bất kỳ việc nào lỗi. Đi thẳng tới "Quay lui", phần A. Đừng sửa tay.
 
+**4.4 Điền STT ghi sổ còn thiếu (chỉ khi mục 1 của Bước 1.1 có dòng).** Xem trước kế hoạch, đọc kết quả, và chỉ khi PO đồng ý mới chạy `-v apply=1`:
+
+```powershell
+psql -X -v ON_ERROR_STOP=1 -f tools\voucher_stt_backfill.sql
+# chỉ sau khi PO đồng ý kế hoạch ở trên:
+# psql -X -v ON_ERROR_STOP=1 -v apply=1 -f tools\voucher_stt_backfill.sql
+```
+
 ## Bước 5 · Kiểm quyền role ứng dụng
 
 DBeaver hoặc psql, bằng tài khoản chủ DB. Bản trong repo giữ tên mẫu, nên tạo bản chạy thử có tên role thật, không sửa file trong repo:
@@ -231,8 +243,9 @@ $sau   = Get-Content "$out\6-balance-sau.txt"   -Encoding UTF8
 $m3    = [array]::FindIndex([string[]]$sau, [Predicate[string]]{ param($l) $l.StartsWith('== 3.') })
 if ($m3 -lt 1) { throw 'DỪNG: không thấy mục 3, migration đối tác chưa áp' }
 "mục 3 bắt đầu ở dòng $m3"
-$khac  = Compare-Object $truoc $sau[0..($m3 - 1)]
-if ($khac) { 'DỪNG: mục 1 hoặc 2 khác trước'; $khac | Select-Object -First 20 } else { 'mục 1 và 2 giống hệt trước khi áp' }
+$boqua = { $_.Trim() -and $_ -ne 'ROLLBACK' }
+$khac  = Compare-Object @($truoc | Where-Object $boqua) @($sau[0..($m3 - 1)] | Where-Object $boqua)
+if ($khac) { 'mục 1 hoặc 2 có dòng khác lúc trước, xem bên dưới'; $khac | Select-Object -First 20 } else { 'mục 1 và 2 giống hệt trước khi áp' }
 $m4 = [array]::FindIndex([string[]]$sau, [Predicate[string]]{ param($l) $l.StartsWith('== 4.') })
 $m5 = [array]::FindIndex([string[]]$sau, [Predicate[string]]{ param($l) $l.StartsWith('== 5.') })
 "mục 4 (phải rỗng):"
@@ -241,11 +254,11 @@ $sau[$m4..($m5 - 1)]
 
 **Kết quả mong đợi:**
 
-1. Dòng `mục 1 và 2 giống hệt trước khi áp`. Không dòng sổ nào bị đổi.
+1. Dòng `mục 1 và 2 giống hệt trước khi áp`: migration không đổi dòng sổ nào. Nếu có dòng khác (`<=` là bản trước, `=>` là bản sau), mỗi dòng phải do một chứng từ ghi sổ **sau Bước 3**: phiếu thử ở Bước 4.3 hoặc phiếu của kế toán trong khoảng đó. Đối chiếu từng dòng với các phiếu đó. Dòng khác mà không giải thích được bằng phiếu nào thì DỪNG.
 2. Mục 4 chỉ có dòng tiêu đề, không có dòng dữ liệu: tổng báo cáo công nợ bằng tổng sổ theo từng tài khoản.
 3. Mục 3 liệt kê TK 131, 331 theo đối tác chung. Mục 5 liệt kê các mã mà số phát sinh chuyển sang dòng khác của báo cáo, đối chiếu với `partner_audit` ở Bước 1.2 (mã dùng chung, TK 331). Chênh theo từng đối tác là bình thường; chênh theo tài khoản thì không.
 
-**DỪNG và quay lui khi:** mục 1 hoặc 2 khác trước, hoặc mục 4 có dòng. Theo `PLAN.md` 3.5: chênh lệch theo tài khoản khác 0 thì quay lui toàn bộ (phần A của "Quay lui").
+**DỪNG và quay lui khi:** mục 1 hoặc 2 có dòng khác mà không giải thích được bằng chứng từ ghi sau Bước 3, hoặc mục 4 có dòng. Theo `PLAN.md` 3.5: chênh lệch theo tài khoản khác 0 thì quay lui toàn bộ (phần A của "Quay lui").
 
 ## Bước 7 · Đưa BE và FE mới lên
 
@@ -269,10 +282,10 @@ Chép các khách hàng, nhà cung cấp mà BE cũ thêm hoặc sửa trong kho
 
 ```powershell
 psql -X -v ON_ERROR_STOP=1 -f src\main\resources\db\portal-partner-v1.sql | Out-File -LiteralPath "$out\8-migrate-lai.txt" -Encoding utf8
-if ($LASTEXITCODE -ne 0) { 'DỪNG: lệnh lỗi' } else { Get-Content "$out\8-migrate-lai.txt" -Encoding UTF8 | Select-Object -Last 4 }
+if ($LASTEXITCODE -ne 0) { 'DỪNG: lệnh lỗi' } else { Select-String -Path "$out\8-migrate-lai.txt" -Pattern '"cards"' | ForEach-Object { $_.Line } }
 ```
 
-**Kết quả mong đợi:** dòng kết quả cuối dạng `{"cards": N, "merged_pairs": M}`. `N` là số thẻ chép thêm trong khoảng giữa (có thể 0); `M` là số cặp tự ghép thêm (thường 0). Chạy lại lần nữa phải ra `N = 0`.
+**Kết quả mong đợi:** một dòng dạng `{"cards": N, "merged_pairs": M}` (các dòng `NOTICE ... already exists, skipping` ở đầu file là bình thường). `N` là số thẻ chép thêm trong khoảng giữa (có thể 0); `M` là số cặp tự ghép thêm (thường 0). Chạy lại lần nữa phải ra `N = 0`.
 
 Sau đó chạy lại Bước 5 và Bước 6 một lần nữa, kết quả vẫn phải như trên.
 
@@ -296,25 +309,37 @@ Cả bảy việc phải chạy không báo lỗi. Gặp lỗi: dừng, chụp m
 
 Quay lui về **đúng bản UAT đang chạy: BE `fe1b13d`**. Gỡ **cả gộp đối tác và Đợt 1**. Theo SPEC 4.6: đưa hàm về bản nền, chép các đối tác tạo hoặc sửa sau khi chuyển về hai bảng cũ theo vai trò, trả quyền ghi hai bảng cũ, và gỡ các hàm, thủ tục, quyền mà bản nền không có. Bảng và cột mới giữ lại. Không động tới dòng sổ nào.
 
-**Trạng thái diễn tập:** các file dưới đây và phần dọn mới thêm **chưa diễn tập trọn vẹn**. qn-28 diễn tập trên DB test và ghi kết quả ở đây. PO không chạy phần này khi chưa thấy dòng "đã diễn tập" ở đây.
+**Trạng thái diễn tập (DB test cô lập, 17/12/2026, chạy các file thật, không chạy `grants.sql`):**
+
+- **Về `fe1b13d`** (gỡ cả gộp đối tác và Đợt 1): ba file rollback chạy sạch, rồi áp bản của `fe1b13d`. Sau đó số hàm và thủ tục giảm đúng 64, đúng bằng danh sách hàm chỉ có ở bản mới, không thừa không thiếu; trigger `partner_target` mất; sổ cái giữ nguyên (cùng số dòng, tổng và mã băm); `partner_balance_compare` mục 1 và 2 giống hệt trước; BE `fe1b13d` chạy được (13 bước, gồm phiếu ghi sổ bằng mã `DT` mới và đối tác đã ghép, tìm đúng tên ở danh mục cũ, báo cáo công nợ cho từng mã); áp lại bản mới thì hàm và trigger về đúng như trước.
+- **Về `f1a23c7`** (chỉ gỡ gộp đối tác): rollback gỡ đúng 35 hàm, BE `f1a23c7` chạy được (`api-smoke.py` 26/26), áp lại bản mới đúng như trước.
+- **Lỗi tìm ra trong diễn tập, đã sửa:** chạy lại migration sau rollback tạo thêm thẻ trùng cho mọi đối tác tạo sau migration, rồi tự ghép một số cặp (167 thẻ thành 211). Rollback nay ghi một dòng `partner_alias` cho mỗi thẻ chép về bảng cũ; chạy lại migration cho `cards = 0`. Có test (`PartnerMigrationDatabaseTests`).
+- **Chưa kiểm chứng:** `REVOKE` quyền chạy với một role không có quyền nào (không đổi gì); trả quyền ghi hai bảng cũ (nhờ `grants.sql` của `fe1b13d`) chưa chạy; trên UAT thật có thể còn phụ thuộc mà DB test không có (view, trigger riêng). Gặp lỗi ở bất kỳ bước nào, dừng và đưa kết quả cho DEV; sao lưu ở Bước 2 là đường lui cuối.
 
 **A. Sau Bước 4 hoặc Bước 6, BE mới chưa lên** (BE cũ vẫn đang chạy, không cần deploy lại).
 
-Đứng ở thư mục BE mới (đầu nhánh PR #12). Dừng ngay nếu một lệnh báo lỗi:
+Đứng ở thư mục BE mới (đầu nhánh PR #12). Cả khối nằm trong `& { ... }` và dừng ngay ở lệnh đầu tiên báo lỗi; **dán nguyên khối**, đừng dán từng dòng:
 
 ```powershell
-$rb = "$repo\src\main\resources\db\rollback"
-# 1. Gỡ gộp đối tác: chép đối tác mới về hai bảng cũ, bỏ hàm, thủ tục, trigger và quyền của đợt này
-psql -X -v ON_ERROR_STOP=1 -v app_role=$env:APP_ROLE -f "$rb\portal-partner-v1-rollback.sql"
-# 2. Gỡ Đợt 1, theo thứ tự ngược với lúc áp: cấp số trước, nhập chứng từ sau
-psql -X -v ON_ERROR_STOP=1 -v app_role=$env:APP_ROLE -f "$rb\portal-voucher-numbering-v1-rollback.sql"
-psql -X -v ON_ERROR_STOP=1 -v app_role=$env:APP_ROLE -f "$rb\portal-voucher-entry-v1-rollback.sql"
-# 3. Từ một bản checkout của commit fe1b13d: áp lại mọi hàm về bản nền và trả quyền ghi hai bảng cũ
-git worktree add --detach "$out\be-fe1b13d" fe1b13d
-Set-Location "$out\be-fe1b13d"
-python deploy\render\apply-migrations.py $envFile
-Set-Location $repo
-git worktree remove --force "$out\be-fe1b13d"
+& {
+    $ErrorActionPreference = 'Stop'
+    $rb = "$repo\src\main\resources\db\rollback"
+    # 1. Gỡ gộp đối tác (chép đối tác mới về hai bảng cũ, bỏ hàm, thủ tục, trigger và quyền của đợt này),
+    # 2. rồi gỡ Đợt 1 theo thứ tự ngược với lúc áp: cấp số trước, nhập chứng từ sau.
+    foreach ($f in 'portal-partner-v1-rollback.sql', 'portal-voucher-numbering-v1-rollback.sql', 'portal-voucher-entry-v1-rollback.sql') {
+        psql -X -v ON_ERROR_STOP=1 -v app_role=$env:APP_ROLE -f "$rb\$f"
+        if ($LASTEXITCODE -ne 0) { throw "DỪNG: $f báo lỗi. Không chạy bước sau." }
+    }
+    # 3. Từ một bản checkout của commit fe1b13d: áp lại mọi hàm về bản nền và trả quyền ghi hai bảng cũ.
+    git worktree add --detach "$out\be-fe1b13d" fe1b13d
+    if ($LASTEXITCODE -ne 0) { throw 'DỪNG: không tạo được bản checkout fe1b13d' }
+    Push-Location "$out\be-fe1b13d"
+    try {
+        python deploy\render\apply-migrations.py $envFile
+        if ($LASTEXITCODE -ne 0) { throw 'DỪNG: apply-migrations.py của fe1b13d báo lỗi' }
+    } finally { Pop-Location }
+    git worktree remove --force "$out\be-fe1b13d"
+}
 ```
 
 Không chạy `portal-voucher-data-v1-rollback.sql`: file đó đưa hàm về bản cũ hơn `fe1b13d`. Bước 3 đã áp lại bản của `fe1b13d` cho các hàm đó.

@@ -166,7 +166,7 @@ class PartnerMigrationDatabaseTests {
             values ('DT00009',$mst,'Tạo sau chuyển đổi',true,true,1000,2000,'u1')""");
         run("set constraints all immediate"); // the script runs in a transaction of its own
         String script = Files.readString(Path.of("src/main/resources/db/rollback/portal-partner-v1-rollback.sql"))
-                .replaceAll("(?m)^(BEGIN|COMMIT);\\s*$", "");
+                .replaceAll("(?m)^(BEGIN|COMMIT);\\s*$", "").replace(":\"app_role\"", "CURRENT_USER");
         PartnerTestDb.execute(db, script);
 
         assertEquals("An Phát mới", one("select ten_congty from public.tbldmkhachhang where mst=$mst and id='5'"));
@@ -175,5 +175,11 @@ class PartnerMigrationDatabaseTests {
         assertEquals("Tạo sau chuyển đổi/1000", one(
                 "select concat_ws('/',ten_congty,du_no) from public.tbldmkhachhang where mst=$mst and id='DT00009'"));
         assertEquals("2000", one("select du_co::text from public.tbldmnhacungcap where mst=$mst and id='DT00009'"));
+        // Run again, the migration must not take a copy for an old card: every old card of the unit has its alias.
+        assertEquals("0", one("""
+            select count(*) from (select 'customer' source, id from public.tbldmkhachhang where mst=$mst
+                                  union all select 'supplier', id from public.tbldmnhacungcap where mst=$mst) c
+            where not exists (select from portal_v2.partner_alias a where a.mst=$mst and a.source=c.source and a.old_id=c.id)"""));
+        assertEquals("2", one("select count(*) from portal_v2.partner_alias where mst=$mst and old_id='DT00009' and partner_id='DT00009'"));
     }
 }

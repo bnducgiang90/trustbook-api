@@ -63,6 +63,14 @@ class PartnerToolsDatabaseTests {
         assertEquals("9", pairs.get(0).get("supplier_id").asText());
     }
 
+    @Test void auditRunsBeforeTheCommonTableExists() throws Exception {
+        // UAT has no tblkhachhang_nhacungcap until the migration: the audit is the first thing run there.
+        PartnerTestDb.execute(db, "drop table public.tblkhachhang_nhacungcap cascade");
+        var results = PartnerTestDb.script(db, Files.readString(Path.of("tools/partner_audit.sql")));
+        assertEquals(3, results.size());
+        assertEquals(0, ofUnit(results.get(0)).get(0).get("rows_already_in_target").asInt());
+    }
+
     private static final String ROLE_LINE = "'trustbook_uat_app'::text AS app_role";
 
     /** tools/app_role_check.sql for one role name; it only reads the catalogue. */

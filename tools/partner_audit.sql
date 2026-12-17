@@ -79,7 +79,10 @@ SELECT u.mst,
       WHERE p.mst = u.mst AND p.purchase_lines > 0 AND p.other_lines > 0) AS payable_lines_mixed,
     (SELECT count(*) FROM resolved r WHERE r.mst = u.mst AND r.code IS NOT NULL AND NOT r.found) AS unresolved_lines,
     (SELECT count(*) FROM resolved r WHERE r.mst = u.mst AND r.code IS NULL) AS lines_without_code,
-    (SELECT count(*) FROM public.tblkhachhang_nhacungcap x WHERE x.mst = u.mst) AS rows_already_in_target
+    -- The table does not exist before the migration, so it is read by name only when it is there.
+    coalesce((SELECT (xpath('/row/c/text()', query_to_xml(format(
+            'SELECT count(*) AS c FROM public.tblkhachhang_nhacungcap WHERE mst = %L', u.mst), false, true, '')))[1]::text::integer
+        WHERE to_regclass('public.tblkhachhang_nhacungcap') IS NOT NULL), 0) AS rows_already_in_target
 FROM (SELECT mst FROM card UNION SELECT mst FROM line) u
 ORDER BY u.mst;
 

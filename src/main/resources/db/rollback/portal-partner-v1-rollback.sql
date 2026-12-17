@@ -51,6 +51,10 @@ BEGIN
                 CONTINUE WHEN NOT has_role;
                 EXECUTE format('INSERT INTO %s(id, mst, du_no, du_co) VALUES ($1, $2, $3, $4) ON CONFLICT (id, mst) DO NOTHING', target)
                     USING p.id, p.mst, debit, credit;
+                -- Without this row the migration, run again, would take the copy for an old card and make a second
+                -- partner of it. The partner code is its own old code.
+                INSERT INTO portal_v2.partner_alias(mst, source, old_id, partner_id) VALUES (p.mst, side, p.id, p.id)
+                    ON CONFLICT DO NOTHING;
                 old_codes := ARRAY[p.id::text];
             END IF;
             FOREACH v_code IN ARRAY old_codes LOOP

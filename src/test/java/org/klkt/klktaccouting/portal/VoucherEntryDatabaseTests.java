@@ -851,7 +851,8 @@ class VoucherEntryDatabaseTests {
 
     private void migrate(String file) throws Exception {
         String sql = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/db", file + ".sql"))
-                .replaceAll("(?im)^(BEGIN|COMMIT);[ \\t]*\\r?$", "");
+                .replaceAll("(?im)^(BEGIN|COMMIT);[ \\t]*\\r?$", "")
+                .replace(":\"app_role\"", "CURRENT_USER"); // the rollback script names the application role; this connection is rolled back
         execute(sql);
     }
 
