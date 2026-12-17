@@ -149,8 +149,8 @@ class VoucherNumberingDatabaseTests {
                 insert into purchase.member values ('admin','%1$s',true),('author','%1$s',false),('signer','%1$s',true);
                 insert into public.tbldmtaikhoan(mst,sohieutk,ten_tk,co_chitiet,su_dung,trang_thai,du_no_dau_ky,du_co_dau_ky)
                 select '%1$s',code,code,0,1,1,0,0 from (values ('156'),('331'),('1121')) t(code);
-                insert into public.tbldmkhachhang(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,trang_thai)
-                values ('%1$s','%1$s','%1$s','B2',false,true,1);
+                insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,trang_thai,updated_by)
+                values ('%1$s','%1$s','%1$s','B2',false,true,1,'test');
                 insert into public.tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,luong_dau_ky,gia_tri_dau_ky,trang_thai)
                 values ('%1$s','156','K','G','A','B2','kg',0,0,1)
                 """.formatted(mst));

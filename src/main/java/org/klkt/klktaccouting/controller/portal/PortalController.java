@@ -30,11 +30,12 @@ public class PortalController {
                          @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "25") int size,
                          @RequestParam(defaultValue = "") String kind, @RequestParam(defaultValue = "") String approval,
                          @RequestParam(defaultValue = "") String posting, @RequestParam(defaultValue = "") String invoice,
-                         @RequestParam(defaultValue = "") String status)
+                         @RequestParam(defaultValue = "") String status,
+                         @RequestParam(defaultValue = "") String role)
             throws SQLException {
         var query = mapper.createObjectNode().put("view", view).put("search", search).put("ref", ref)
                 .put("page", page).put("size", size).put("kind", kind).put("approval", approval)
-                .put("posting", posting).put("invoice", invoice).put("status", status);
+                .put("posting", posting).put("invoice", invoice).put("status", status).put("role", role);
         if (from != null) query.put("from", from.toString());
         if (to != null) query.put("to", to.toString());
         var result = service.read(context(user), query);

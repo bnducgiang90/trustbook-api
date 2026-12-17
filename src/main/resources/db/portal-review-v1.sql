@@ -276,7 +276,7 @@ begin
         perform portal_v2.fail('V0400','validation_failed','Nhập Tên đơn vị hoặc Người giao dịch. Khách lẻ thì ghi "Khách lẻ".',
             'header', null, 'tenDonVi');
     end if;
-    perform portal_v2.check_account_details(v_mst, doc->'entries');
+    perform portal_v2.check_account_details(v_mst, doc->'entries', true);
     v_has_year_items := EXISTS (SELECT FROM public.tbldmvattu_hanghoa x
         WHERE x.mst=v_mst AND x.trang_thai=1 AND (x.nam IS NULL OR x.nam=extract(year from v_day)::int));
     FOREACH tab IN ARRAY ARRAY['stockIn','stockOut'] LOOP

@@ -1,6 +1,6 @@
 # Sửa nhập chứng từ: các điểm cần anh Chung xem lại
 
-Ngày 15/12/2026 · Dựa trên file anh trả lời ngày 14/12/2026
+Ngày 15/12/2026, bổ sung phần E ngày 16/12/2026 · Dựa trên file anh trả lời ngày 14/12/2026
 
 Khi chuyển các câu trả lời của anh thành cách làm cụ thể, có những chỗ file chưa nói rõ nên đội phát triển phải tự hiểu thêm, và có vài chỗ đang làm khác ý anh. File này ghi lại hết để anh kiểm tra.
 
@@ -94,6 +94,22 @@ Khi chuyển các câu trả lời của anh thành cách làm cụ thể, có n
 - Dùng chung một mã cho khách hàng và nhà cung cấp.
 - Một vật tư nằm ở nhiều kho.
 - Tính giá vốn, mặc định bình quân sau mỗi lần nhập.
-- Thêm nhanh vật tư trên phiếu. Câu Q4c anh chưa trả lời.
+- Thêm nhanh vật tư trên phiếu. Câu Q4c anh chưa trả lời, xem điểm 21.
 
 Kết nối hóa đơn điện tử VNPT hoặc FPT là dự án riêng, chưa nằm trong hai phần này.
+
+---
+
+## E. Cách làm dự kiến cho phần sau (bổ sung 16/12/2026)
+
+Các điểm này chưa lập trình. Anh muốn khác thì báo số của điểm, đội sẽ sửa tài liệu trước khi làm.
+
+**18. Chọn đối tác khi danh sách dài.** Khi gộp khách hàng và nhà cung cấp vào một danh mục, phiếu bán chỉ hiện Khách hàng, phiếu mua chỉ hiện Nhà cung cấp. Có nút "Xem tất cả" để chọn đối tác bất kỳ.
+
+**19. Ghép đối tác trùng.** Phần mềm chỉ tự ghép khi cùng MST, cùng tên và thông tin không mâu thuẫn. Trường hợp khác để quản trị đơn vị xem và quyết định, ghép nhầm thì hoàn tác được. Sổ đã ghi không bị sửa. Công nợ 131 và 331 của cùng một đối tác vẫn để riêng, không tự bù trừ.
+
+**20. Giá vốn.** Tính bình quân sau mỗi lần nhập, theo **từng kho**. Các phương pháp khác làm sau. Chỉ đổi phương pháp từ đầu năm.
+
+**21. Thêm nhanh vật tư trên phiếu.** Có, cho người được sửa danh mục.
+
+**22. Mã kho `1` và `01`.** Phần mềm không tự coi là một kho. Kế toán từng đơn vị chọn gộp hay để riêng.

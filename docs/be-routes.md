@@ -209,3 +209,7 @@
 | C203 | GET | /api/portal/settings/vouchers | VoucherSettingController.get L26 | chưa có, FE của FEAT-VOUCHER-ENTRY-01 sẽ gọi |
 | C204 | PUT | /api/portal/settings/vouchers | VoucherSettingController.save L31 | chưa có, FE của FEAT-VOUCHER-ENTRY-01 sẽ gọi |
 | C205 | POST | /api/portal/voucher-reviews/{id}/invoice | VoucherReview.invoice L56 | chưa có, FE của FEAT-VOUCHER-ENTRY-01 sẽ gọi |
+| C206 | GET | /api/portal/partner-merges | PartnerMergeController.list L26 | chưa có, FE của FEAT-PARTNER-MERGE-01 sẽ gọi |
+| C207 | POST | /api/portal/partner-merges | PartnerMergeController.merge L42 | chưa có, FE của FEAT-PARTNER-MERGE-01 sẽ gọi |
+| C208 | POST | /api/portal/partner-merges/preview | PartnerMergeController.preview L36 | chưa có, FE của FEAT-PARTNER-MERGE-01 sẽ gọi |
+| C209 | POST | /api/portal/partner-merges/{id}/undo | PartnerMergeController.undo L48 | chưa có, FE của FEAT-PARTNER-MERGE-01 sẽ gọi |

@@ -16,6 +16,8 @@ Lệnh `psql` nằm ở `C:\Program Files\PostgreSQL\18\bin\` nếu chưa có tr
 
 Script tạo đơn vị MST `9800000001`, hai người dùng, danh mục TT99, năm 2026 và hai chứng từ mẫu.
 
+`seed-partner-data.sql` (đơn vị `9800000002`, không bắt buộc) dựng hai danh mục khách hàng và nhà cung cấp CŨ cùng các dòng sổ cho từng bẫy của `FEAT-PARTNER-MERGE-01`. Nạp xong chạy `select portal_v2.partner_migrate_v1('9800000002')` để chuyển sang danh mục đối tác. Các test `Partner*DatabaseTests` tự chép dữ liệu này sang đơn vị tạm và rollback.
+
 ## 2. Chạy test
 
 Đặt trong môi trường (không ghi vào file nào trong repo):

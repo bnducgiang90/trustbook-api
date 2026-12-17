@@ -44,8 +44,8 @@ class VoucherEntryDatabaseTests {
             insert into public.tbldmtaikhoan(mst,sohieutk,ten_tk,co_chitiet,su_dung,trang_thai,chitiet_doituong,du_no_dau_ky,du_co_dau_ky)
                 select '%1$s',code,code,0,1,1,0,0,0 from unnest(array['1111','1121','131','1331','141','152','156','1561','1388',
                     '211','214','331','33311','3388','511','632','6422']) code;
-            insert into public.tbldmkhachhang(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,trang_thai)
-                values ('%1$s','%1$s','%1$s','Entry',false,true,1);
+            insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,trang_thai,updated_by)
+                values ('%1$s','%1$s','%1$s','Entry',false,true,1,'test');
             insert into public.tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,luong_dau_ky,gia_tri_dau_ky,nam,trang_thai)
                 values ('%1$s','156','K','G','A','Item','kg',10,100000,2026,1);
             """.formatted(mst));
@@ -454,8 +454,8 @@ class VoucherEntryDatabaseTests {
 
     @Test void deactivatedBankAccountsStayHiddenAndPostedVouchersKeepThem() throws Exception {
         execute("""
-            insert into public.tbldmkhachhang(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai)
-                values ('%s','C1','0123456789','Buyer','001','Card bank',1)
+            insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai,khach_hang,updated_by)
+                values ('%s','C1','0123456789','Buyer','001','Card bank',1,true,'test')
             """.formatted(mst));
         call(db, "portal_v2.partner_profile_sync_v1", profile("001", true, "002", true));
         var request = payment("2026-01-05");
@@ -851,7 +851,8 @@ class VoucherEntryDatabaseTests {
 
     private void migrate(String file) throws Exception {
         String sql = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/db", file + ".sql"))
-                .replaceAll("(?im)^(BEGIN|COMMIT);[ \\t]*\\r?$", "");
+                .replaceAll("(?im)^(BEGIN|COMMIT);[ \\t]*\\r?$", "")
+                .replace(":\"app_role\"", "CURRENT_USER"); // the rollback script names the application role; this connection is rolled back
         execute(sql);
     }
 

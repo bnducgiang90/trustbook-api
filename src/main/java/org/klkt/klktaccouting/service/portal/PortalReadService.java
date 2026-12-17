@@ -22,6 +22,8 @@ public class PortalReadService {
     private static final Set<String> APPROVAL = Set.of("", "draft", "pending", "approved", "returned");
     private static final Set<String> POSTING = Set.of("", "posted", "unposted");
     private static final Set<String> INVOICE = Set.of("", "pending", "issued");
+    private static final Set<String> PARTNER_ROLE = Set.of("", "customer", "supplier");
+    private static final Set<String> PARTNER_STATUS = Set.of("", "active", "all");
     private final PortalReadRepository repository;
     private final ObjectMapper mapper;
 
@@ -64,6 +66,11 @@ public class PortalReadService {
         var params = result.deepCopy().put("view",view.name()).put("ref",ref)
                 .put("search",search.strip()).put("size",size).put("offset",offset);
         if (view == PortalView.PARTNER_BANKS) params.put("status", status);
+        if (view == PortalView.PARTNERS) {
+            String role = query.path("role").asText();
+            if (!PARTNER_ROLE.contains(role) || !PARTNER_STATUS.contains(status)) return error("filter");
+            params.put("role", role).put("status", status);
+        }
         if (voucherQuery) {
             params.put("uid", context.get("uid").asText()).put("kind", kind).put("approval", approval)
                     .put("posting", posting).put("invoice", invoice);

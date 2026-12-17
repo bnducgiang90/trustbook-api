@@ -25,7 +25,7 @@ class PortalTests {
         org.junit.jupiter.api.Assumptions.assumeFalse(expected.isEmpty());
         var fixture=expected.get(0);
         var actual=portal.read(Map.of("tax_code",fixture.get("tax_code")), "documents",
-                LocalDate.of(2026,1,1),LocalDate.of(2026,12,31),"","",1,5,"","","","","");
+                LocalDate.of(2026,1,1),LocalDate.of(2026,12,31),"","",1,5,"","","","","","");
         assertEquals(((Number)fixture.get("documents")).longValue(),actual.required("total").longValue());
         assertEquals(Math.min(5,actual.required("total").longValue()),actual.required("rows").size());
     }
@@ -36,7 +36,7 @@ class PortalTests {
             // shared lists and catalogs are not scoped to a unit; menu counts always list every kind
             if (java.util.EnumSet.of(PortalView.PAYMENT_METHODS, PortalView.VOUCHER_KINDS, PortalView.TAXABLE_GOODS,
                     PortalView.VOUCHER_COUNTS).contains(view)) continue;
-            var result = portal.read(user, view.name(), null, null, "", "", 1, 10,"","","","","");
+            var result = portal.read(user, view.name(), null, null, "", "", 1, 10,"","","","","","");
             assertEquals(2025, LocalDate.parse(result.required("from").asText()).getYear());
             assertEquals(view == PortalView.DASHBOARD ? 1 : 0, result.required("total").longValue(), view.name());
             if (view == PortalView.DASHBOARD) {
@@ -48,7 +48,7 @@ class PortalTests {
     }
 
     @Test void missingScopeAndUnknownViewsAreRejected() {
-        assertThrows(ResponseStatusException.class, () -> portal.read(Map.of(), "units", null, null, "", "", 1, 20,"","","","",""));
-        assertThrows(ResponseStatusException.class, () -> portal.read(Map.of("tax_code","test"), "missing", null, null, "", "", 1, 20,"","","","",""));
+        assertThrows(ResponseStatusException.class, () -> portal.read(Map.of(), "units", null, null, "", "", 1, 20,"","","","","",""));
+        assertThrows(ResponseStatusException.class, () -> portal.read(Map.of("tax_code","test"), "missing", null, null, "", "", 1, 20,"","","","","",""));
     }
 }

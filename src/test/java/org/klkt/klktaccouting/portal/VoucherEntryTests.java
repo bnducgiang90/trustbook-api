@@ -54,7 +54,8 @@ class VoucherEntryTests {
 
     @Test void bankAccountsAreActiveUnlessSaidOtherwise() throws Exception {
         var repository = mock(CateRepository.class);
-        when(repository.upsert(any())).thenReturn(json.createObjectNode().put("id", "C1"));
+        when(repository.partnerSave(any()))
+                .thenReturn(json.createArrayNode().add(json.createObjectNode().put("outcome", "ok").put("id", "C1")));
         var catalog = new CateService(repository, null, json);
         var input = json.createObjectNode().put("table_code", "tbldmkhachhang").put("mst_kh_ncc", "0123456789");
         var banks = input.putArray("bank_accounts");

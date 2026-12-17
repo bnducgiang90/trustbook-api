@@ -4,7 +4,7 @@
 |---|---|
 | **Chương trình** | TrustBook Cloud v2 — Chứng từ, Hóa đơn & Lỗi Portal (Phần B) |
 | **Mốc nền hiện tại** | FE `klkt-accouting-web-v2`: `805ce395f7cbea802d7e08ed16aa795e057180cf` (đã merge PR #1 Phần A, PR #2 B1, PR #3 B2, PR #4 B3) · BE `klktaccouting-v2`: `8ff2e27b5302000f8bedeafc616d341cb3de27c7` (đã merge PR #1 `BE-04`, PR #2 B1, PR #4 `PORTAL_REV` B1, PR #5 B2, PR #6 `PORTAL_REV` B2, PR #7 B3, PR #8 `PORTAL_REV` B3). Đã áp migration B1–B3 lên local & Aiven. Đã phát hành lên `main`: BE PR #9 `fe1b13db`, FE PR #5 `80a2bbe6` (14/12/2026) |
-| **Trạng thái** | `ACTIVE` · `BE-04`, `B1 (FEAT-PORTAL-L03-L04)`, `B2 (FEAT-VOUCHER-NUM-01)` và `B3 (FEAT-VOUCHER-DATA-01)` đã đóng & nghiệm thu UAT. Đợt tiếp theo: **`B4 (FEAT-INVOICE-TAX-01)`**, chưa có SPEC, chưa qua Human Gate 1. Còn nợ: chạy test tích hợp DB của B1–B3 trên DB test cô lập, xem [bảng tiến độ](v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao) |
+| **Trạng thái** | `ACTIVE` · `BE-04`, `B1 (FEAT-PORTAL-L03-L04)`, `B2 (FEAT-VOUCHER-NUM-01)` và `B3 (FEAT-VOUCHER-DATA-01)` đã đóng & nghiệm thu UAT. Đợt tiếp theo: **`B4 (FEAT-INVOICE-TAX-01)`**, chưa có SPEC, chưa qua Human Gate 1. Còn nợ: chạy test tích hợp DB của B1–B3 trên DB test cô lập, xem [bảng tiến độ](v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao) | · 16/12/2026: thêm đợt sửa theo yêu cầu mới, xem mục 4
 | **Ngày lập** | 2026-12-13 |
 | **Quy chuẩn áp dụng** | `AGENTS.md` (12 nguyên tắc SSOT), `klktaccouting-v2/AGENTS.md` (`Controller → Service → Repository → IDatabaseExecutor → procedure`, `JsonNode`, `ArchitectureCheck.java`), 2 Human Gates, Concurrency Cap ≤ 2, Reviewer Chat worker (`--mode chat --output artifact`) |
 
@@ -55,3 +55,12 @@ Mỗi đợt gồm **cặp BE + FE** đi qua đúng quy trình: `SPEC + PLAN` �
    - Tất cả vòng Design Review và Independent Code Review tiếp tục chạy bằng **Antigravity Chat worker riêng (`--mode chat --output artifact`)** theo đúng chuẩn đã vận hành trơn tru ở Phần A.
 3. **Kiểm tra quay lui bắt buộc (Mục 10.3)**:
    - Mọi migration SQL của `BE-NV1..5` phải theo hướng bổ sung, đăng ký đúng thứ tự trong `deploy/render/apply-migrations.py` và `src/main/resources/db/grants.sql`, chạy kiểm thử trên **DB test cô lập** (`localhost:5433/trustbook_agent_test`, role `trustbook_agent`) và chạy `java tools/ArchitectureCheck.java` trước khi bàn giao.
+
+---
+
+## 4. Đợt sửa theo yêu cầu mới (`docs/input`, ngoài lộ trình B1 đến B5)
+
+| Đợt | Feature ID | Trạng thái ngày 16/12/2026 |
+|---|---|---|
+| 1 | `FEAT-VOUCHER-ENTRY-01` (sửa nhập chứng từ) | BE [PR #11](https://github.com/bnducgiang90/trustbook-api/pull/11) (`f1a23c7`) và FE PR #7 (`01c8956`) đã merge vào `feature/trustbook-commerce` ngày 16/12/2026. **Chưa review độc lập, chưa thử quyền bằng role ứng dụng, chưa nghiệm thu, chưa áp migration lên Aiven, chưa vào `main`.** [PLAN](features/FEAT-VOUCHER-ENTRY-01/PLAN.md) |
+| 2 | `FEAT-PARTNER-MERGE-01` (gộp khách hàng và nhà cung cấp) | SPEC duyệt tại Human Gate 1 (Rev 1.1, `32484c5`). BE đã viết mã, `mvn test` 258/0 lỗi trên DB test bằng role owner, chờ review. Phần role ứng dụng của AC-16 chuyển sang UAT: `tools/app_role_check.sql` và `UAT-RUNBOOK.md`, chưa chạy. FE chưa bàn giao. Chưa nghiệm thu, chưa áp Aiven, chưa vào `main`. [PLAN](features/FEAT-PARTNER-MERGE-01/PLAN.md) |

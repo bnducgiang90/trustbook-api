@@ -39,7 +39,8 @@ public class CateController {
         try {
             var result = service.write(mapper.valueToTree(user),input,mapper.getNodeFactory().textNode(operation));
             return switch (result.path("errorCode").asText()) {
-                case "400" -> badRequest(result.path("errorMessage").asText("Dữ liệu danh mục không hợp lệ."));
+                case "400" -> ResponseEntity.badRequest().body(result);
+                case "404" -> ResponseEntity.status(404).body(result);
                 case "403" -> ResponseEntity.status(403).body(result);
                 case "409" -> ResponseEntity.status(409).body(result);
                 default -> ResponseEntity.ok(result);

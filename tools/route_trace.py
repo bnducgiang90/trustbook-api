@@ -52,7 +52,7 @@ for line in (docs/'be-routes.md').read_text(encoding='utf8').splitlines():
         print('No direct procedure:', code, key)
     rows.append([code, route, key, compact(services), compact(repositories), compact(procs),
                  ', '.join(sorted(roles)) or '—', compact(tx)])
-assert len(routes) == len(rows) == 205, (len(routes), len(rows))
+assert len(routes) == len(rows) == 209, (len(routes), len(rows))
 schema = {}
 for file in Path('src/main/resources/db').glob('*.sql'):
     sql = file.read_text(encoding='utf8')

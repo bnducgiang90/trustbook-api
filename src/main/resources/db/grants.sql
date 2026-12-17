@@ -28,6 +28,7 @@ GRANT EXECUTE ON FUNCTION portal_v2.account_detail_source(text, text),
     portal_v2.upsert_partner_bank_account(text, text, text, text, boolean) TO :"app_role";
 GRANT EXECUTE ON PROCEDURE portal_v2.partner_profile_sync_v1(text, refcursor) TO :"app_role";
 GRANT EXECUTE ON FUNCTION portal_v2.account_detail_valid(text,text,text), portal_v2.check_account_details(text,jsonb),
+    portal_v2.check_account_details(text,jsonb,boolean),
     portal_v2.assert_number_scope(text,text,text,text,integer), portal_v2.fail(text,text,text,text,integer,text,text),
     portal_v2.rows_of(jsonb,text), portal_v2.unit_setting(text), portal_v2.tax_type_code(text),
     portal_v2.invoice_blank(jsonb), portal_v2.invoice_lines(text,text), portal_v2.invoice_status(text,text),
@@ -56,7 +57,7 @@ GRANT INSERT ON public.tblchungtu_dtl_xuatvattu, public.tblchungtu_dtl_hoadon_ba
   public.tblchungtu_dtl_giamtaisan, public.tblchungtu_dtl_khaohao TO :"app_role";
 GRANT USAGE ON SEQUENCE public.k_orgs_id_seq1, public.k_users_id_seq1 TO :"app_role";
 -- Catalog screens write through sp_cate_upsert and sp_cate_update_status, which run with the caller's rights.
-GRANT INSERT, UPDATE ON public.tbldmkhachhang, public.tbldmnhacungcap, public.tbldmtaisan, public.tbldmchiphi_tratruoc,
+GRANT INSERT, UPDATE ON public.tbldmtaisan, public.tbldmchiphi_tratruoc,
   public.tbldmvattu_hanghoa, public.tbldmkhohang, public.tbldmnhomhang, public.tbldmtaikhoan, public.tbldmtaikhoan_chitiet TO :"app_role";
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO :"app_role";
 
@@ -469,3 +470,28 @@ GRANT EXECUTE ON PROCEDURE commerce.cashdesk_claims_v1(text,refcursor),
     commerce.cashdesk_export_v1(text,refcursor) TO :"app_role";
 
 GRANT EXECUTE ON PROCEDURE portal_v2.partner_search_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-PARTNER-MERGE-01: one partner catalogue. The two old ones are read only for good, so a write path that was
+-- missed fails loudly instead of changing data nobody reads (SPEC 4.5). Earlier runs granted the write right.
+REVOKE INSERT, UPDATE, DELETE ON public.tbldmkhachhang, public.tbldmnhacungcap FROM :"app_role";
+GRANT INSERT, UPDATE ON public.tblkhachhang_nhacungcap TO :"app_role";
+-- Old codes are only ever added, and merge history is never removed.
+REVOKE UPDATE, DELETE ON portal_v2.partner_alias FROM :"app_role";
+REVOKE DELETE ON portal_v2.partner_merge FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_lock(text), portal_v2.partner_lock_shared(text),
+    portal_v2.partner_code(bigint), portal_v2.partner_last_number(text), portal_v2.partner_code_taken(text,text),
+    portal_v2.partner_resolve(text,text,text), portal_v2.partner_resolve_set(text,text[],text[]),
+    portal_v2.partner_source(text,boolean), 
+    portal_v2.partner_add_role(text,text,text,text,text), portal_v2.partner_post_code(text,text,text,text,text),
+    portal_v2.partner_add(numeric,numeric), portal_v2.partner_merge_apply(text,text,text[],jsonb,text,uuid,jsonb,jsonb),
+    portal_v2.purchase_headers(text), portal_v2.partner_debt_rows(text,date,date),
+    portal_v2.object_names(text,text[],text[],text[]),
+    portal_v2.partner_matches(text,text,int,text,text,text), portal_v2.partner_import_code(text,text,text),
+    portal_v2.partner_copy(text,text,text),
+    portal_v2.partner_combine(public.tblkhachhang_nhacungcap,public.tblkhachhang_nhacungcap),
+    portal_v2.partner_role_lines(text,text), portal_v2.partner_card(public.tblkhachhang_nhacungcap),
+    portal_v2.partner_manager(text,text), portal_v2.partner_selection(text,jsonb) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.partner_options_v1(text,refcursor), portal_v2.partner_save_v1(text,refcursor),
+    portal_v2.partner_status_v1(text,refcursor), portal_v2.partner_roles_v1(text,refcursor),
+    portal_v2.partner_merge_list_v1(text,refcursor), portal_v2.partner_merge_preview_v1(text,refcursor),
+    portal_v2.partner_merge_v1(text,refcursor), portal_v2.partner_merge_undo_v1(text,refcursor) TO :"app_role";

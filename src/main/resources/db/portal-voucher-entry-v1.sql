@@ -19,6 +19,27 @@ BEGIN
     END IF;
 END $$;
 
+-- portal_v2.voucher_rows below reads the voucher number and book number columns and the number registry. portal-voucher-numbering-v1
+-- makes them and runs after this file, so a database without the numbering step needs them here to create the function.
+-- Same definitions as portal-voucher-numbering-v1, which stays the owner of the data work and the constraints.
+CREATE TABLE IF NOT EXISTS portal_v2.voucher_number_registry (
+  mst text NOT NULL,
+  year integer NOT NULL CHECK (year BETWEEN 1900 AND 2200),
+  voucher_number text NOT NULL,
+  kind_code text NOT NULL,
+  source_type text NOT NULL CHECK (source_type IN ('voucher_review', 'purchase_receipt', 'purchase_payment')),
+  source_id text NOT NULL,
+  issued_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (mst, year, voucher_number),
+  UNIQUE (mst, source_type, source_id)
+);
+ALTER TABLE portal_v2.voucher_review
+    ADD COLUMN IF NOT EXISTS voucher_number varchar(20),
+    ADD COLUMN IF NOT EXISTS stt_gs integer;
+ALTER TABLE purchase.receipt
+    ADD COLUMN IF NOT EXISTS voucher_number varchar(20),
+    ADD COLUMN IF NOT EXISTS stt_gs integer;
+
 CREATE TABLE IF NOT EXISTS portal_v2.voucher_kind (
     kind text PRIMARY KEY,
     code text NOT NULL,
@@ -421,7 +442,8 @@ LANGUAGE sql STABLE AS $$
     ), receipts AS (
         SELECT c.id::text, 'receipt', 'purchase.receipt', coalesce(c.voucher_number, h.kyhieu_ct)::text,
             coalesce(c.stt_gs, h.stt_gs)::text, d.day::text, c.body->>'note',
-            (SELECT k.ten_congty::text FROM public.tbldmkhachhang k WHERE k.mst = c.mst AND k.id = c.body->>'supplier'),
+            (SELECT k.ten_congty::text FROM public.tblkhachhang_nhacungcap k WHERE k.mst = c.mst
+                AND k.id = portal_v2.partner_resolve(c.mst, 'customer', c.body->>'supplier')),
             coalesce(a.total, (SELECT sum(round((l->>'qty')::numeric * (l->>'price')::numeric)
                         + round(round((l->>'qty')::numeric * (l->>'price')::numeric) * (l->>'vat')::numeric / 100))
                     FROM jsonb_array_elements(portal_v2.rows_of(c.body,'lines')) l))::text,

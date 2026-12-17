@@ -13,7 +13,7 @@ begin
               exists(select from public.tbldmtaikhoan where mst=v_mst and (coalesce(du_no_dau_ky,0)<>0 or coalesce(du_co_dau_ky,0)<>0))
                 or exists(select from public.tbldmtaikhoan_chitiet where mst=v_mst and (coalesce(du_no_dau_ky,0)<>0 or coalesce(du_co_dau_ky,0)<>0))
                 or exists(select from marks where step='balances') as balances,
-              exists(select from public.tbldmkhachhang where mst=v_mst) or exists(select from public.tbldmnhacungcap where mst=v_mst)
+              exists(select from public.tblkhachhang_nhacungcap where mst=v_mst)
                 or exists(select from marks where step='partners') as partners,
               (select count(*) from portal_v2.unit_access where mst=v_mst)>1 or exists(select from marks where step='invite') as invite,
               exists(select from public.tblchungtu_hdr where mst=v_mst) or exists(select from marks where step='voucher') as voucher,

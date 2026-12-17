@@ -120,16 +120,12 @@ class PartnerSearchDatabaseTests {
     @ParameterizedTest
     @ValueSource(strings = {"tbldmnhacungcap", "tbldmkhachhang"})
     void literalSearchLegacyFiltersAndTenantIsolation(String table) throws Exception {
-        String target = switch (table) {
-            case "tbldmnhacungcap" -> "public.tbldmnhacungcap";
-            case "tbldmkhachhang" -> "public.tbldmkhachhang";
-            default -> throw new IllegalArgumentException();
-        };
-        jdbc.execute("create table if not exists " + target +
-                "(id text, mst text, mst_kh_ncc text, ten_congty text, trang_thai int)");
-        jdbc.update("insert into " + target + "(id,mst,mst_kh_ncc,ten_congty,trang_thai) values " +
-                "('B102','9900099901','00992','Công ty ABC',0),('B101','9900099901','00991',?,1)," +
-                "('B103','9900099902','00993','Công ty ABC',1)", "Công ty %_\\");
+        // Both old table codes read the common catalogue and differ only by role.
+        String role = "tbldmkhachhang".equals(table) ? "khach_hang" : "nha_cungcap";
+        jdbc.update("insert into public.tblkhachhang_nhacungcap(id,mst,mst_kh_ncc,ten_congty,trang_thai," + role
+                + ",updated_by) values " +
+                "('B102','9900099901','00992','Công ty ABC',0,true,'test'),('B101','9900099901','00991',?,1,true,'test')," +
+                "('B103','9900099902','00993','Công ty ABC',1,true,'test')", "Công ty %_\\");
         var user = mapper.createObjectNode().put("tax_code", "9900099901");
         var input = mapper.createObjectNode().put("table_code", table).put("mst", "9900099902")
                 .put("keyword", "Công ty").put("size", 1);
