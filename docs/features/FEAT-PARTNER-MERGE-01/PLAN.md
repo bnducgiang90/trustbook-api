@@ -91,8 +91,8 @@ Lượt này **gộp cả `TASK-B4-REV` của Đợt 1**: soát phần Đợt 1 
 
 1. Chạy `partner_audit.sql` trên UAT, PO xem số cặp tự ghép và số mã trùng.
 2. Sao lưu. Lưu kết quả `partner_balance_compare.sql` trước khi chuyển.
-3. Áp migration, `grants.sql`, lên BE, chạy lại migration một lần, rồi lên FE.
-4. Chạy lại `partner_balance_compare.sql`. **Chênh lệch theo tài khoản phải bằng 0**, khác 0 thì quay lui.
+3. Xác nhận bản UAT đang chạy là `fe1b13d`. Áp migration, `grants.sql`, thử BE cũ với DB mới, rồi lên BE và FE cùng lúc (ảnh Render gồm cả hai, FE lấy theo `PORTAL_REV`: merge FE PR #8, đặt `PORTAL_REV`, merge BE PR #12, đưa lên `main`), chạy lại migration một lần.
+4. Chạy lại `partner_balance_compare.sql`. **Chênh lệch theo tài khoản phải bằng 0**, khác 0 thì quay lui về `fe1b13d` (gỡ cả Đợt 1), xem `UAT-RUNBOOK.md`.
 5. Kế toán xử lý danh sách gợi ý ghép. Không bắt buộc xong ngay, phần mềm vẫn dùng bình thường.
 
 ### 3.6 Rủi ro
@@ -175,6 +175,7 @@ Không có view, trigger, khóa ngoại hay function `SECURITY DEFINER` nào kh�
 | 8 | 16/12/2026 | Áp SPEC Rev 1.1. MST lưu trên sổ tính mọi thẻ mang MST đó, kể cả thẻ đã ghép, và MST cũ của đối tác giữ lại trong lần ghép chưa hoàn tác; chỉ nhận khi ra đúng một đối tác (`partner_resolve`, `partner_resolve_set`). Bỏ `partner_match` (còn chọn theo vai trò khi trùng MST). `updated_by` NOT NULL sau bước kiểm dữ liệu lạ; script rollback bỏ NOT NULL. `partner`, `partners[]` trả `is_customer`, `is_supplier` thay `roles[]`. Thêm 3 test AC-14 và ví dụ JSON ở 4.4 |
 | 9 | 16/12/2026 | Siết gửi duyệt theo SPEC 4.5: dòng TK 131, 331 ghi MST của nhiều đối tác bị `validation_failed` (`check_account_details` thêm tham số `p_one_partner`, gửi duyệt đặt `true`). Ghi sổ giữ hành vi cũ để phiếu đã gửi, đã duyệt không kẹt. Tài khoản nhóm 131, 331 không bắt chọn chi tiết chỉ từ chối MST trùng, chuỗi khác vẫn nhận như trước. `grants.sql`, REVOKE, rollback đã cập nhật. `PartnerPostingDatabaseTests` 6/6; `mvn test` 254 test, 0 lỗi; live `api-smoke.py` 26/26, kịch bản đối tác 18/18 |
 | 10 | 17/12/2026 | PO quyết định không tạo role ứng dụng trên DB test; phần role ứng dụng của AC-16 chuyển sang kiểm trên UAT. Thêm `tools/app_role_check.sql` (chỉ đọc, chạy được trong DBeaver, tên role khai một chỗ) và `docs/features/FEAT-PARTNER-MERGE-01/UAT-RUNBOOK.md` cho PO. Rà `grants.sql` với mọi hàm, thủ tục và bảng mà luồng v2 chạm tới: không thiếu quyền nào (chỉ `portal_v2.partner_migrate_v1` cố ý không cấp). Thử script trên DB test với chủ DB (báo LỖI đúng), role không tồn tại, `postgres` (superuser) và hai role có sẵn chưa được cấp gì (843 LỖI, mọi dòng cấm ĐẠT). Thêm 3 test (`PartnerToolsDatabaseTests`). Thử BE nền `f1a23c7` với DB đã migrate: `api-smoke.py` 26/26. **Chưa thử đường ĐẠT với role ứng dụng thật, chưa chạy script trong DBeaver, chưa chạy gì trên UAT.** `mvn test` 257 test, 0 lỗi |
+| 11 | 17/12/2026 | Sửa theo dữ kiện từ orchestrator: Render triển khai từ `main`, đang ở `fe1b13d` (nội dung bằng `8ff2e27`, chưa có Đợt 1) với FE `805ce39`, nên "BE cũ" trên UAT là `fe1b13d`, không phải `f1a23c7`. Viết lại `UAT-RUNBOOK.md`: Bước 4.1 xác nhận bản đang chạy trên Render, 4.3 bắt buộc thử BE cũ với DB mới, quay lui về `fe1b13d` gỡ cả gộp đối tác và Đợt 1, Bước 7 theo thứ tự FE PR #8, `PORTAL_REV`, BE PR #12, `main`; Bước 9 thêm thử ghép, xem trước, hoàn tác. `portal-partner-v1-rollback.sql` và `portal-voucher-entry-v1-rollback.sql` thêm phần gỡ hàm, thủ tục, trigger và quyền mà bản nền không có, nhận `-v app_role`. **Chưa diễn tập** (cần DB test): chạy BE `fe1b13d` với DB mới, rollback về `fe1b13d` rồi áp lại, các khối PowerShell. Không đổi `PORTAL_REV` |
 
 ### 4.4 Lưu ý hợp đồng cho FE (`TASK-C1-FE`)
 
@@ -521,7 +522,7 @@ Trả 200:
 Chưa kiểm chứng:
 
 - Quyền bằng role ứng dụng (không có trên DB test, PO không cho tạo): `grants.sql` thật, `grants-check.sql`, `api-smoke.py`, AC-16. Mọi test đã chạy bằng role owner. Việc kiểm chuyển sang UAT: PO chạy `tools/app_role_check.sql` theo [UAT-RUNBOOK.md](UAT-RUNBOOK.md). Đường ĐẠT của script chưa từng chạy với role ứng dụng thật; script cũng chưa chạy trong DBeaver.
-- Ảnh hưởng lên BE cũ đang chạy trên UAT giữa lúc áp migration và lúc BE mới lên: đã thử với BE nền `f1a23c7` bằng role owner (smoke 26/26, thêm khách hàng ở màn cũ vào bảng cũ rồi chạy lại migration thì chép đúng 1 thẻ, chạy lần hai không thêm). Không biết UAT đang chạy đúng bản nào. Việc role ứng dụng bị từ chối ghi bảng cũ chỉ suy ra từ SQL.
+- BE cũ trên UAT là `fe1b13d` (chưa có Đợt 1), **chưa thử** với DB đã migrate; việc này, quay lui trọn vẹn về `fe1b13d` và các khối PowerShell của runbook chờ DB test. Ảnh hưởng lên BE cũ giữa lúc áp migration và lúc BE mới lên mới thử với BE nền `f1a23c7` bằng role owner (smoke 26/26, thêm khách hàng ở màn cũ vào bảng cũ rồi chạy lại migration thì chép đúng 1 thẻ, chạy lần hai không thêm). Không biết UAT đang chạy đúng bản nào. Việc role ứng dụng bị từ chối ghi bảng cũ chỉ suy ra từ SQL.
 - FE Đợt 1 (`01c8956`) chưa chạy thật với BE này; mới kiểm bằng test BE gửi đúng dạng dữ liệu của FE.
 - Dữ liệu thật: chưa chạy `tools/partner_audit.sql`, `tools/partner_balance_compare.sql` trên UAT. Cần chạy trước và sau khi áp migration.
 - `AC-18` đo trên máy test, không phải máy chủ triển khai. Bảng sổ không có chỉ mục theo `mst`, `doituong`.

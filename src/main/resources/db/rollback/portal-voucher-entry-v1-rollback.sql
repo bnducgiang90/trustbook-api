@@ -1,5 +1,5 @@
 -- Restores the behaviour before FEAT-VOUCHER-ENTRY-01 (base 8ff2e27). Tables, columns and data are kept,
--- including issued voucher numbers. Run as the database owner with psql -v ON_ERROR_STOP=1.
+-- including issued voucher numbers. Run as the database owner with psql -v ON_ERROR_STOP=1 -v app_role=<application role>.
 BEGIN;
 
 -- portal-voucher-data-v1
@@ -1294,5 +1294,11 @@ DROP FUNCTION IF EXISTS portal_v2.assert_number_scope(text,text,text,text,intege
 DROP FUNCTION IF EXISTS portal_v2.check_account_details(text,jsonb);
 DROP FUNCTION IF EXISTS portal_v2.account_detail_valid(text,text,text);
 DROP FUNCTION IF EXISTS portal_v2.fail(text,text,text,text,integer,text,text);
+
+-- Rights that only this release gave the application role (grants.sql, voucher entry). Routines dropped above
+-- took their grants with them. Run with -v app_role=<application role>.
+REVOKE INSERT, UPDATE ON public.tbldmcanbo_141 FROM :"app_role";
+REVOKE UPDATE (mau_hoadon, kyhieu_hoadon, so_hoadon, ngay_hoadon, trang_thai_phat_hanh, nguon_cap_nhat, ma_tra_cuu,
+  nguoi_cap_nhat, thoi_gian_cap_nhat) ON public.tblchungtu_dtl_hoadon_banra FROM :"app_role";
 
 COMMIT;

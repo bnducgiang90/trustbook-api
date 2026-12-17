@@ -2,33 +2,40 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | **Bản nháp để PO chạy.** Chưa chạy trên UAT lần nào. Mọi lệnh đã thử trên DB test cô lập, không thử trên UAT |
+| Trạng thái | **Bản nháp để PO chạy.** Chưa chạy trên UAT lần nào. Các file SQL, migration và rollback đã thử trên DB test cô lập (rollback về `fe1b13d` chưa diễn tập, xem "Chưa kiểm chứng"). **Các khối PowerShell chưa chạy trọn vẹn ở đâu cả**, kể cả trên DB test |
 | Ngày, người viết | 17/12/2026, DEV-BE (`TASK-C1-BE`) |
 | Nguồn | `PLAN.md` mục 3.5, `SPEC.md` mục 4.6, `docs/deploy-checklist.md` |
-| Phạm vi | Một lượt cho cả hai, vì cùng một DB: **Đợt 1** (`FEAT-VOUCHER-ENTRY-01`, BE PR #11 và FE PR #7, chưa áp lên Aiven) và **gộp đối tác** (BE PR #12). `apply-migrations.py` áp đủ cả hai, rồi áp `grants.sql` |
+| Phạm vi | Một lượt cho cả hai, vì cùng một DB: **Đợt 1** (`FEAT-VOUCHER-ENTRY-01`, BE PR #11 và FE PR #7, chưa áp lên Aiven) và **gộp đối tác** (BE PR #12 và FE PR #8). `apply-migrations.py` áp đủ cả hai, rồi áp `grants.sql` |
+| Bản đang chạy trên UAT | Render triển khai từ nhánh `main`. `main` đang ở BE **`fe1b13d`** (14/12/2026, nội dung bằng `8ff2e27`, tức B1 đến B3, **chưa có Đợt 1**) và FE **`805ce39`** (`PORTAL_REV` trong `deploy/render/Dockerfile`). Bước 4.1 bắt PO xác nhận lại điều này trước khi áp |
 | Người chạy | PO, trên Windows PowerShell, bằng tài khoản **chủ DB** |
 
 Tài liệu này không chứa host, tài khoản hay mật khẩu. Kết nối lấy từ file env nằm ngoài repo, đúng như `deploy/render/apply-migrations.py`. Đừng mở file env trong cuộc họp hay dán nội dung vào chat.
 
 ## Đọc trước khi chạy
 
-**Điều gì xảy ra với BE cũ** (BE đang chạy trên UAT cho tới khi BE mới lên, từ Bước 4 đến Bước 7):
+**Điều gì xảy ra với BE cũ.** "BE cũ" là bản đang chạy trên UAT: BE `fe1b13d` với FE `805ce39`, chưa có Đợt 1. Nó chạy với DB đã áp migration từ Bước 4 cho tới khi BE mới lên ở Bước 7.
 
-| Việc của người dùng trên BE cũ | Kết quả | Căn cứ |
+Điều đã thử và chưa thử, nói đúng như đã làm:
+
+| Việc | Đã thử với `f1a23c7` (BE có Đợt 1, chưa có gộp đối tác) | Với `fe1b13d` (bản UAT thật) |
 |---|---|---|
-| Đăng nhập, xem danh sách, nhập nháp, gửi duyệt, duyệt, ghi sổ, điền hóa đơn, báo cáo | **Chạy bình thường** | Bản BE mã nền `f1a23c7` chạy với DB đã áp migration: `api-smoke.py` của chính bản đó 26/26 |
-| Chọn khách hàng, nhà cung cấp trên chứng từ, mã cũ hoặc mã số thuế duy nhất | **Chạy.** Sổ lưu mã đối tác chung, báo cáo công nợ đúng | `PartnerPostingDatabaseTests`, `api-smoke.py` |
-| Xem danh sách khách hàng, nhà cung cấp ở màn danh mục cũ | **Chạy**, nhưng đọc từ danh mục chung (thủ tục trong DB đã đổi) | Thử trên BE cũ |
-| Thêm, sửa, ngừng dùng khách hàng hoặc nhà cung cấp ở màn danh mục cũ | **Không dùng được từ lúc áp `grants.sql`.** DB từ chối ghi hai bảng cũ nên màn báo lỗi và không lưu. Không mất dữ liệu | `grants.sql` thu quyền ghi `tbldmkhachhang`, `tbldmnhacungcap`. Suy ra từ SQL, **chưa thử với role ứng dụng** vì chưa có |
-| Thêm khách hàng ở màn cũ **trước** khi `grants.sql` chạy xong | Lưu được vào bảng cũ, **không hiện** trên danh sách, vào danh mục chung khi chạy lại migration ở Bước 8 | Thử trên BE cũ: 1 thẻ thêm, chạy lại migration chép đúng 1 thẻ |
-| Màn danh mục chung (`/cate/*`) ghi hai bảng đối tác | Bị từ chối (403) | `metadata_write_v1` |
+| Đăng nhập, danh sách, nhập nháp, gửi duyệt, duyệt, ghi sổ, điền hóa đơn, báo cáo | `api-smoke.py` 26/26 trên DB đã migrate, role chủ DB | **Chưa thử.** Bắt buộc thử ở Bước 4.3 trên UAT |
+| Chọn khách hàng, nhà cung cấp trên chứng từ | Chạy, sổ lưu mã đối tác chung | **Chưa thử** |
+| Xem danh sách khách hàng, nhà cung cấp ở màn danh mục cũ | Chạy, đọc từ danh mục chung (thủ tục trong DB đã đổi) | **Chưa thử** |
+| Thêm, sửa, ngừng dùng khách hàng hoặc nhà cung cấp ở màn cũ, sau khi `grants.sql` chạy | Suy ra từ SQL: DB từ chối ghi hai bảng cũ nên màn báo lỗi, không mất dữ liệu. **Chưa thử với role ứng dụng** vì chưa có | **Chưa thử** |
+| Thêm khách hàng ở màn cũ trước khi `grants.sql` chạy | Lưu vào bảng cũ, không hiện trên danh sách. Chạy lại migration ở Bước 8 chép đúng 1 thẻ, lần hai không thêm | **Chưa thử** |
+| Màn danh mục chung (`/cate/*`) ghi hai bảng đối tác | Bị từ chối (`metadata_write_v1`), đọc từ mã | **Chưa thử** |
 
-Vì vậy: **chạy Bước 4 đến Bước 7 liền một lượt, trong giờ ít người dùng**, và báo kế toán tạm không thêm, sửa khách hàng hay nhà cung cấp trong khoảng đó. Trong các phút `apply-migrations.py` đang chạy, từng file đổi từng nhóm hàm nên thao tác nào trùng đúng lúc có thể lỗi lẻ, làm lại là được.
+Cột bên phải còn trống vì `fe1b13d` là bản trước Đợt 1: DB sau migration đã đổi cách ghi số chứng từ, ghi sổ và nhiều thủ tục mà bản đó gọi. Chưa ai biết bản đó có chạy được trên DB mới hay không. Vì vậy **Bước 4.3 là bước bắt buộc**, và sai khác nào cũng dẫn tới quay lui toàn bộ.
 
-Điều **chưa kiểm chứng** về BE cũ:
+Chạy **Bước 4 đến Bước 7 liền một lượt, trong giờ ít người dùng**, và báo kế toán tạm không thêm, sửa khách hàng hay nhà cung cấp trong khoảng đó. Trong các phút `apply-migrations.py` đang chạy, từng file đổi từng nhóm hàm nên thao tác nào trùng đúng lúc có thể lỗi lẻ, làm lại là được.
 
-- BE đang chạy trên UAT có đúng là `f1a23c7` (Đợt 1) không, tôi không biết. Nếu là bản cũ hơn Đợt 1, hãy làm thêm Bước 4A.
+Điều **chưa kiểm chứng** về cách làm:
+
+- BE `fe1b13d` chạy với DB đã migrate: chưa thử ở đâu. qn-28 sẽ thử trên DB test (kết quả ghi vào đây khi có).
+- Quay lui trọn vẹn về `fe1b13d` (gỡ cả gộp đối tác và Đợt 1): các file rollback và đoạn dọn routine, quyền mới viết, **chưa diễn tập**. Phần "Quay lui" ghi trạng thái diễn tập.
 - Mọi lần thử dùng role chủ DB, nên việc DB từ chối ghi bảng cũ với role ứng dụng chỉ là suy ra từ SQL. Bước 5 mới kiểm thật trên UAT.
+- Các khối PowerShell trong tài liệu chưa chạy trọn vẹn ở đâu cả, kể cả trên DB test; chỉ đã đối chiếu từng lệnh với `apply-migrations.py` và các file SQL.
 
 **Công cụ nào chạy ở đâu**
 
@@ -148,9 +155,24 @@ if ($LASTEXITCODE -ne 0) { 'DỪNG: lệnh lỗi' } else { (Get-Content "$out\3-
 
 **Kết quả mong đợi:** file có hai mục `== 1.` và `== 2.` (TK 131, 331 theo đơn vị, tháng và theo mã lưu trong sổ). Chưa có mục 3 đến 5 vì chưa migrate.
 
-## Bước 4 · Áp migration và quyền
+## Bước 4 · Áp migration và quyền, rồi thử BE cũ
 
-Từ lúc này BE cũ chịu các ảnh hưởng ở bảng đầu tài liệu. Chạy liền các Bước 4 đến 7.
+**4.1 Xác nhận bản đang chạy trên Render (bắt buộc, làm TRƯỚC khi áp).** Ứng dụng không có địa chỉ nào báo phiên bản, nên xem trên Render:
+
+1. Vào Render, mở dịch vụ TrustBook UAT, mục **Events**. Dòng **Deploy live** gần nhất ghi commit đang chạy. Commit phải là **`fe1b13d`** (hoặc khớp đầu nhánh `main` dưới đây).
+2. Đối chiếu với `main` trên GitHub:
+
+```powershell
+git fetch origin main
+git rev-parse --short origin/main
+git show origin/main:deploy/render/Dockerfile | Select-String 'ARG PORTAL_REV'
+```
+
+3. Kết quả mong đợi: `fe1b13d`, và `ARG PORTAL_REV=805ce39...`. Ghi cả hai vào bảng cuối tài liệu.
+
+**DỪNG khi:** commit đang chạy khác `fe1b13d`, hoặc `PORTAL_REV` khác `805ce39`. Báo DEV: toàn bộ phần "BE cũ" và "Quay lui" ở đây viết cho `fe1b13d`, và đã có Đợt 1 hay chưa quyết định cách làm.
+
+**4.2 Áp.** Từ lúc này BE cũ chạy với DB đã đổi. Chạy liền các Bước 4 đến 7.
 
 ```powershell
 python deploy\render\apply-migrations.py $envFile | Tee-Object -FilePath "$out\4-apply.txt"
@@ -162,7 +184,17 @@ Lệnh áp mọi file theo thứ tự `ORDER` (Đợt 1 rồi `portal-partner-v1
 
 **DỪNG khi:** có dòng bắt đầu bằng `Failed:`. Lệnh dừng ở file lỗi, các file trước đã áp. Ghi tên file và nội dung lỗi gửi DEV. Lỗi hay gặp: `tblkhachhang_nhacungcap đã có dữ liệu không do phần mềm ghi` (xem Bước 1.2) hoặc `tbldmcanbo_141 có mã nhân viên trùng trong một đơn vị` (xem Bước 1.1, mục 7). Không chạy lại cho tới khi có hướng dẫn.
 
-**4A. Chỉ khi BE đang chạy trên UAT cũ hơn Đợt 1.** Ngay sau Bước 4, dùng BE đó thử: đăng nhập, mở danh sách chứng từ, ghi sổ một phiếu chi nhỏ, mở báo cáo công nợ. Có lỗi thì dừng và đi tới mục "Quay lui", phần B.
+**4.3 Thử BE cũ với DB mới (bắt buộc, ngay sau 4.2).** Trên trang UAT đang chạy (BE `fe1b13d`, FE `805ce39`), bằng tài khoản kế toán, ghi mỗi việc là chạy hay lỗi:
+
+1. Đăng nhập, chọn đơn vị, mở danh sách chứng từ.
+2. Nhập một phiếu nháp, gửi duyệt, duyệt, ghi sổ một phiếu chi nhỏ.
+3. Nhập và ghi sổ một phiếu mua hàng.
+4. Mở báo cáo công nợ TK 131 và 331.
+5. Mở danh mục khách hàng, nhà cung cấp (xem; không thêm, sửa, vì `grants.sql` đã thu quyền ghi).
+
+**Kết quả mong đợi:** cả năm việc chạy, không có thông báo lỗi.
+
+**DỪNG và quay lui toàn bộ khi:** bất kỳ việc nào lỗi. Đi thẳng tới "Quay lui", phần A. Đừng sửa tay.
 
 ## Bước 5 · Kiểm quyền role ứng dụng
 
@@ -213,19 +245,23 @@ $sau[$m4..($m5 - 1)]
 2. Mục 4 chỉ có dòng tiêu đề, không có dòng dữ liệu: tổng báo cáo công nợ bằng tổng sổ theo từng tài khoản.
 3. Mục 3 liệt kê TK 131, 331 theo đối tác chung. Mục 5 liệt kê các mã mà số phát sinh chuyển sang dòng khác của báo cáo, đối chiếu với `partner_audit` ở Bước 1.2 (mã dùng chung, TK 331). Chênh theo từng đối tác là bình thường; chênh theo tài khoản thì không.
 
-**DỪNG và quay lui khi:** mục 1 hoặc 2 khác trước, hoặc mục 4 có dòng. Theo `PLAN.md` 3.5: chênh lệch theo tài khoản khác 0 thì quay lui (phần A bên dưới).
+**DỪNG và quay lui khi:** mục 1 hoặc 2 khác trước, hoặc mục 4 có dòng. Theo `PLAN.md` 3.5: chênh lệch theo tài khoản khác 0 thì quay lui toàn bộ (phần A của "Quay lui").
 
-## Bước 7 · Đưa BE mới lên
+## Bước 7 · Đưa BE và FE mới lên
 
-Chỉ khi Bước 5 và Bước 6 đạt.
+Chỉ khi Bước 4.3, Bước 5 và Bước 6 đạt.
 
-1. Theo quy trình deploy đã dùng: FE đã đẩy, `PORTAL_REV` trong `deploy/render/Dockerfile` đã trỏ đúng commit giao diện (FE Đợt 1 là `01c8956`; việc ghim do DEV-FE hoặc PO quyết, tài liệu này không đổi `PORTAL_REV`).
-2. Merge PR #12 vào `feature/trustbook-commerce`, đồng bộ `main` như PO vẫn làm. Không `force push`.
-3. Chờ Render build xong và BE mới khởi động.
+Ảnh Docker mà Render dựng gồm cả BE lẫn FE: FE được lấy theo `PORTAL_REV` trong `deploy/render/Dockerfile` (FE nằm ở kho `trustbook-fe`, BE đóng gói cùng). Vì vậy BE mới và FE mới lên **cùng một lúc**, khi `main` đổi. Thứ tự đúng:
 
-**Kết quả mong đợi:** trang UAT mở được và đăng nhập được.
+1. Merge **FE PR #8** (FE gộp đối tác). Lấy mã commit FE mới nhất sau khi merge; commit này đã gồm Đợt 1 (FE PR #7, `01c8956`) và gộp đối tác.
+2. Đặt `ARG PORTAL_REV` trong `deploy/render/Dockerfile` bằng commit FE đó, thành một commit riêng trên nhánh PR #12. **PR #12 hiện chưa đổi `PORTAL_REV`** (vẫn `805ce39`); việc này làm đúng lúc triển khai, theo thứ tự này, và DEV làm, PO duyệt.
+3. Merge **BE PR #12** (đã gồm commit ghim `PORTAL_REV`) vào `feature/trustbook-commerce`. Không `force push`.
+4. Đưa `feature/trustbook-commerce` lên `main` như lần trước (pull request sang `main`). Render dựng lại từ `main`.
+5. Chờ Render build xong và dịch vụ khởi động. Ghi commit mới ở mục **Events**.
 
-**DỪNG khi:** Render báo build lỗi hoặc BE không lên. BE cũ vẫn chạy; xem phần "Quay lui", mục B nếu cần.
+**Kết quả mong đợi:** trang UAT mở được, đăng nhập được, và mục Events của Render ghi commit mới (khác `fe1b13d`).
+
+**DỪNG khi:** Render báo build lỗi (hay gặp khi `PORTAL_REV` sai hoặc chưa đẩy), hoặc dịch vụ không lên. BE cũ vẫn chạy; xem "Quay lui", phần B.
 
 ## Bước 8 · Chạy lại migration sau khi BE mới lên
 
@@ -251,34 +287,50 @@ Trên trang UAT, bằng tài khoản quản lý và tài khoản kế toán:
 3. Nhập một phiếu có chọn khách hàng, gửi duyệt, duyệt, ghi sổ. Chứng từ ghi đúng đối tác.
 4. Thử nhập phiếu với mã số thuế của hai đối tác khác nhau cùng dùng một MST: bị từ chối khi gửi duyệt, câu báo yêu cầu chọn lại đối tác.
 5. Mở báo cáo công nợ TK 131 và 331: tổng theo tài khoản bằng mục 4 ở Bước 6.
+6. **Ghép đối tác (FE PR #8).** Mở màn gộp đối tác. Chọn một cặp khách hàng và nhà cung cấp cùng MST đã được gợi ý (tên màn và nút theo giao diện của FE PR #8). Bấm **xem trước** và đọc số dư, các chứng từ bị ảnh hưởng. Ghép cặp đó. Danh sách chỉ còn một thẻ, thẻ này mang cả hai vai. Mở báo cáo công nợ: tổng theo tài khoản không đổi so với trước khi ghép.
+7. **Hoàn tác.** Ở lịch sử ghép, hoàn tác đúng lần ghép vừa làm. Hai thẻ trở lại như cũ, tổng công nợ theo tài khoản vẫn không đổi. Dùng cặp dữ liệu thử; không dùng đối tác đang có chứng từ thật khi kế toán chưa đồng ý.
 
-Màn ghép, hoàn tác đối tác trên giao diện thuộc `TASK-C1-FE`, chưa có trong đợt này; 4 route `/api/portal/partner-merges` đã sẵn sàng.
+Cả bảy việc phải chạy không báo lỗi. Gặp lỗi: dừng, chụp màn hình, báo DEV; phần quay lui xử lý khi cần.
 
 ## Quay lui
 
-Quay lui theo SPEC 4.6: đưa hàm về bản nền, chép các đối tác tạo hoặc sửa sau khi chuyển về hai bảng cũ theo vai trò, trả quyền ghi. Bảng mới giữ lại. Không động tới dòng sổ nào.
+Quay lui về **đúng bản UAT đang chạy: BE `fe1b13d`**. Gỡ **cả gộp đối tác và Đợt 1**. Theo SPEC 4.6: đưa hàm về bản nền, chép các đối tác tạo hoặc sửa sau khi chuyển về hai bảng cũ theo vai trò, trả quyền ghi hai bảng cũ, và gỡ các hàm, thủ tục, quyền mà bản nền không có. Bảng và cột mới giữ lại. Không động tới dòng sổ nào.
 
-**A. Sau Bước 4 hoặc Bước 6, BE mới chưa lên (chênh lệch, hoặc lỗi nghiệp vụ).** BE cũ vẫn đang chạy nên không cần deploy lại.
+**Trạng thái diễn tập:** các file dưới đây và phần dọn mới thêm **chưa diễn tập trọn vẹn**. qn-28 diễn tập trên DB test và ghi kết quả ở đây. PO không chạy phần này khi chưa thấy dòng "đã diễn tập" ở đây.
+
+**A. Sau Bước 4 hoặc Bước 6, BE mới chưa lên** (BE cũ vẫn đang chạy, không cần deploy lại).
+
+Đứng ở thư mục BE mới (đầu nhánh PR #12). Dừng ngay nếu một lệnh báo lỗi:
 
 ```powershell
-# 1. Bỏ phần đối tác (bản nền không biết cột mới)
-psql -X -v ON_ERROR_STOP=1 -f src\main\resources\db\rollback\portal-partner-v1-rollback.sql
-
-# 2. Từ một bản checkout của commit nền f1a23c7, áp lại mọi hàm về bản nền và trả quyền ghi hai bảng cũ
-#    (đứng ở thư mục checkout đó, không phải thư mục đang chạy)
+$rb = "$repo\src\main\resources\db\rollback"
+# 1. Gỡ gộp đối tác: chép đối tác mới về hai bảng cũ, bỏ hàm, thủ tục, trigger và quyền của đợt này
+psql -X -v ON_ERROR_STOP=1 -v app_role=$env:APP_ROLE -f "$rb\portal-partner-v1-rollback.sql"
+# 2. Gỡ Đợt 1, theo thứ tự ngược với lúc áp: cấp số trước, nhập chứng từ sau
+psql -X -v ON_ERROR_STOP=1 -v app_role=$env:APP_ROLE -f "$rb\portal-voucher-numbering-v1-rollback.sql"
+psql -X -v ON_ERROR_STOP=1 -v app_role=$env:APP_ROLE -f "$rb\portal-voucher-entry-v1-rollback.sql"
+# 3. Từ một bản checkout của commit fe1b13d: áp lại mọi hàm về bản nền và trả quyền ghi hai bảng cũ
+git worktree add --detach "$out\be-fe1b13d" fe1b13d
+Set-Location "$out\be-fe1b13d"
 python deploy\render\apply-migrations.py $envFile
+Set-Location $repo
+git worktree remove --force "$out\be-fe1b13d"
 ```
 
-Lúc này BE cũ ghi lại được hai bảng cũ. Nếu Đợt 1 cũng phải gỡ, chạy thêm các file trong `src\main\resources\db\rollback\`: `portal-voucher-numbering-v1-rollback.sql`, rồi `portal-voucher-entry-v1-rollback.sql`, rồi `portal-voucher-data-v1-rollback.sql` (thứ tự ngược với lúc áp), và chỉ khi DEV đồng ý. Đầu mỗi file rollback Đợt 1 có dặn thêm việc khôi phục hàm từ bản trước Đợt 1, đọc kỹ trước khi chạy. Chạy lại Bước 6 để xác nhận sổ vẫn nguyên.
+Không chạy `portal-voucher-data-v1-rollback.sql`: file đó đưa hàm về bản cũ hơn `fe1b13d`. Bước 3 đã áp lại bản của `fe1b13d` cho các hàm đó.
 
-**B. Sau Bước 7, BE mới đã lên và có vấn đề.**
+Sau đó: chạy lại Bước 6 (so với `3-balance-truoc.txt`, mục 1 và 2 phải giống hệt) và Bước 4.3 (BE cũ chạy với DB về bản nền). Chỉ khi hai việc đó đạt mới coi là xong.
 
-1. Đưa Render về bản BE cũ (deploy lại commit trước đó trên Render). Không `force push`.
-2. Chạy lại phần A để DB về bản nền.
+Quay lui về `f1a23c7` (chỉ gỡ gộp đối tác, giữ Đợt 1) không dùng cho UAT, vì UAT chưa có Đợt 1. Cách làm ở đầu `portal-partner-v1-rollback.sql`.
+
+**B. Sau Bước 7, BE và FE mới đã lên và có vấn đề.**
+
+1. Trên Render, đưa dịch vụ về lần triển khai **`fe1b13d`** (mục **Events**, chọn lần deploy cũ, **Rollback** hoặc **Redeploy**). Không `force push`, không sửa `main`. Cách này quay cả BE lẫn FE về bản trước.
+2. Chạy lại phần A để DB về bản nền, theo đúng thứ tự trên.
 
 **C. Khi mất dữ liệu hoặc A, B không đủ.** Khôi phục từ bản sao lưu ở Bước 2 **vào một database mới**, không ghi đè UAT, rồi nhờ DEV xem. Lệnh khôi phục chỉ dùng khi DEV hướng dẫn.
 
-Giới hạn của quay lui: các thẻ đã ghép rồi bị chép lại không mang lại dư đầu vào riêng của từng thẻ cũ (số dư đã cộng khi ghép). Mọi thứ khác ghi trong `PLAN.md` mục 4.5.
+Giới hạn của quay lui: các thẻ đã ghép rồi bị chép lại không mang lại dư đầu vào riêng của từng thẻ cũ (số dư đã cộng khi ghép). Số chứng từ và STT đã cấp được giữ lại. Mọi thứ khác ghi trong `PLAN.md` mục 4.5.
 
 ## Bảng ghi lại lần chạy
 
@@ -290,10 +342,12 @@ Giới hạn của quay lui: các thẻ đã ghép rồi bị chép lại không
 | 1.2 `partner_audit`: `auto_pairs`, `shared_codes`, `rows_already_in_target` | | |
 | 2 Sao lưu đọc được | | |
 | 3 Đối soát trước | | |
-| 4 `apply-migrations.py`, thời gian chạy | | |
+| 4.1 Bản đang chạy trên Render: commit, `PORTAL_REV` (phải là `fe1b13d`, `805ce39`) | | |
+| 4.2 `apply-migrations.py`, thời gian chạy | | |
+| 4.3 BE cũ với DB mới: 5 việc chạy được | | |
 | 5 `app_role_check`: 0 LỖI | | |
 | 6 Đối soát sau: mục 1, 2 giống hệt, mục 4 rỗng | | |
-| 7 BE mới lên | | |
+| 7 BE và FE mới lên, commit ghi ở Events | | |
 | 8 Chạy lại migration: `cards` | | |
-| 9 Kiểm sau cùng | | |
+| 9 Kiểm sau cùng (gồm ghép, xem trước, hoàn tác) | | |
 | AC-16 phần role ứng dụng | **Chỉ ghi đạt khi mục 5 là 0 LỖI** | |

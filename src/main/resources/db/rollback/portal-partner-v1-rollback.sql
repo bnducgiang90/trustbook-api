@@ -1,11 +1,21 @@
--- Rollback of portal-partner-v1.sql (FEAT-PARTNER-MERGE-01, SPEC 4.6). Run as the database owner:
---   1. stop the new application;
---   2. psql -v ON_ERROR_STOP=1 -f portal-partner-v1-rollback.sql            (this file)
---   3. from a checkout of base commit f1a23c7: python deploy/render/apply-migrations.py <env file>
+-- Rollback of portal-partner-v1.sql (FEAT-PARTNER-MERGE-01, SPEC 4.6). Run as the database owner, with the
+-- application role named once on the command line (it is used by the last statements):
+--   psql -X -v ON_ERROR_STOP=1 -v app_role=<application role> -f portal-partner-v1-rollback.sql
+-- The base commit depends on how far back the database must go:
+--   * only the partner merge is removed (the voucher entry release stays): base f1a23c7;
+--   * everything of this release is removed, back to the release that runs on UAT: base fe1b13d (same content as 8ff2e27).
+-- Steps:
+--   1. stop the new application, or do not deploy it;
+--   2. this file;
+--   3. only for base fe1b13d: portal-voucher-numbering-v1-rollback.sql, then portal-voucher-entry-v1-rollback.sql,
+--      both with the same -v app_role;
+--   4. from a checkout of the base commit: python deploy/render/apply-migrations.py <env file>
 --      which puts every routine back and gives the application its write right on the two old catalogues again;
---   4. deploy the backend of f1a23c7.
--- This file only copies back what was created or edited after the migration. The new tables are kept, and no
--- voucher or ledger line is touched: codes given to new partners never collide with old ones.
+--   5. deploy the backend of the base commit.
+-- This file copies back what was created or edited after the migration, and removes what only this release has:
+-- the routines (their grants go with them), the trigger and the application role's rights on the new catalogue.
+-- The new tables are kept, and no voucher or ledger line is touched: codes given to new partners never collide
+-- with old ones. Not rehearsed on UAT.
 BEGIN;
 -- The base release knows nothing of this column.
 ALTER TABLE public.tblkhachhang_nhacungcap ALTER COLUMN updated_by DROP NOT NULL;
@@ -57,5 +67,45 @@ BEGIN
         END LOOP;
     END LOOP;
 END $$;
+
+-- Only this release has these. The trigger goes first: it sits on the kept table and calls partner_target_check.
+DROP TRIGGER IF EXISTS partner_target ON public.tblkhachhang_nhacungcap;
+DROP PROCEDURE IF EXISTS portal_v2.partner_merge_list_v1(text,refcursor);
+DROP PROCEDURE IF EXISTS portal_v2.partner_merge_preview_v1(text,refcursor);
+DROP PROCEDURE IF EXISTS portal_v2.partner_merge_undo_v1(text,refcursor);
+DROP PROCEDURE IF EXISTS portal_v2.partner_merge_v1(text,refcursor);
+DROP PROCEDURE IF EXISTS portal_v2.partner_options_v1(text,refcursor);
+DROP PROCEDURE IF EXISTS portal_v2.partner_roles_v1(text,refcursor);
+DROP PROCEDURE IF EXISTS portal_v2.partner_save_v1(text,refcursor);
+DROP PROCEDURE IF EXISTS portal_v2.partner_status_v1(text,refcursor);
+DROP FUNCTION IF EXISTS portal_v2.object_names(text,text[],text[],text[]);
+DROP FUNCTION IF EXISTS portal_v2.partner_add(numeric,numeric);
+DROP FUNCTION IF EXISTS portal_v2.partner_add_role(text,text,text,text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_card(public.tblkhachhang_nhacungcap);
+DROP FUNCTION IF EXISTS portal_v2.partner_code(bigint);
+DROP FUNCTION IF EXISTS portal_v2.partner_code_taken(text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_combine(public.tblkhachhang_nhacungcap,public.tblkhachhang_nhacungcap);
+DROP FUNCTION IF EXISTS portal_v2.partner_copy(text,text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_debt_rows(text,date,date);
+DROP FUNCTION IF EXISTS portal_v2.partner_import_code(text,text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_last_number(text);
+DROP FUNCTION IF EXISTS portal_v2.partner_lock(text);
+DROP FUNCTION IF EXISTS portal_v2.partner_lock_shared(text);
+DROP FUNCTION IF EXISTS portal_v2.partner_manager(text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_matches(text,text,int,text,text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_merge_apply(text,text,text[],jsonb,text,uuid,jsonb,jsonb);
+DROP FUNCTION IF EXISTS portal_v2.partner_migrate_v1(text);
+DROP FUNCTION IF EXISTS portal_v2.partner_name_key(text);
+DROP FUNCTION IF EXISTS portal_v2.partner_post_code(text,text,text,text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_resolve(text,text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_resolve_set(text,text[],text[]);
+DROP FUNCTION IF EXISTS portal_v2.partner_role_lines(text,text);
+DROP FUNCTION IF EXISTS portal_v2.partner_selection(text,jsonb);
+DROP FUNCTION IF EXISTS portal_v2.partner_source(text,boolean);
+DROP FUNCTION IF EXISTS portal_v2.purchase_headers(text);
+DROP FUNCTION IF EXISTS portal_v2.partner_target_check();
+
+-- The application no longer writes the new catalogue. Step 4 gives back INSERT and UPDATE on the two old ones.
+REVOKE INSERT, UPDATE ON public.tblkhachhang_nhacungcap FROM :"app_role";
 
 COMMIT;
