@@ -15,7 +15,7 @@
 | Mã | Trạng thái | Người phụ trách | Bằng chứng hiện có hoặc việc cần làm tiếp |
 |---|---|---|---|
 | SPEC | Đã rà soát, còn hai đầu vào đợt 5 | Codex | Đã đối chiếu 5 nhóm góp ý trong DOCX, bốn quyết định nghiệp vụ và L01–L04. Xem mục 1–6. |
-| TASK-BA-1712-SPEC | SPEC R3 DRAFT · trình rà soát và Gate 1 | Codex (PO/BA) · 20/12/2026 | [SPEC tích hợp FEAT-BA-1712](features/FEAT-BA-1712/SPEC.md), TASK-BA-1712-SPEC-R3: xử lý F-01–F-10 review Neon qn-35 trên snapshot `6d39f40d`; 79 AC (57 gốc, 22 bổ sung), F-10 giữ gia hạn sớm paid theo Human. BE `195a7312`, FE `276fad67` chỉ đọc. PLAN của SA/TL cần tham chiếu SHA SPEC R3 và đối chiếu cùng snapshot khi trình Gate 1. Chưa triển khai, kiểm thử hay nghiệm thu. |
+| TASK-BA-1712-SPEC | SPEC và PLAN R3 DRAFT · chờ rà soát và Gate 1 | PO/BA và SA/TL · 20/12/2026 | [SPEC R3](features/FEAT-BA-1712/SPEC.md) tại `94d24067ebc071f7b8975ef9f68b89db37d9f30b`; [PLAN R3](features/FEAT-BA-1712/PLAN.md), TASK-BA-1712-PLAN-R3, tích hợp thiết kế SA/TL cho F-01–F-10 và phân bổ đủ 79 AC. BE `195a7312`, FE `276fad67` chỉ đọc. Chưa có kết quả review đạt cho cặp R3, chưa triển khai, kiểm thử hay nghiệm thu. Tiếp: review cùng snapshot rồi trình Gate 1. |
 | PLAN | Đã lập | Codex | Mục 7 có 5 đợt nghiệp vụ, mục 9 có 5 bước BE và tiêu chí kết thúc. Cập nhật tiến độ từng dòng dưới đây. |
 | HARNESS | Đạt local | Codex | Đã duyệt bộ quy tắc mục 8. [Bộ kiểm tra](../tools/ArchitectureCheck.java) đạt 3/3 nhóm [kiểm thử](../tools/test_architecture.py). |
 | CI | Hoàn thành · [trustbook-api PR #1](https://github.com/bnducgiang90/trustbook-api/pull/1) · mergeCommit 9a43b640 | Codex · 13/12/2026 | [Workflow](../.github/workflows/backend-architecture.yml). |
@@ -87,6 +87,7 @@ Chỉ ghi **Hoàn thành** khi đạt tiêu chí tương ứng ở mục 1, 7 ho
 
 | Ngày | Người thực hiện | Phạm vi và kết quả |
 |---|---|---|
+| 20/12/2026 | SA/TL (thiết kế), Codex (tích hợp Git) | TASK-BA-1712-PLAN-R3 · [PLAN R3](features/FEAT-BA-1712/PLAN.md) tham chiếu SPEC `94d24067ebc071f7b8975ef9f68b89db37d9f30b`; đối chiếu Git nền, phân bổ đủ 79 AC, gắn R3-01–R3-22 với F-01–F-10 và giữ Q06 theo Human. Cặp R3 DRAFT chờ rà soát độc lập cùng snapshot và Gate 1; chưa triển khai, kiểm thử hay nghiệm thu. |
 | 20/12/2026 | Codex (PO/BA) | TASK-BA-1712-SPEC-R3 · cập nhật SPEC DRAFT theo F-01–F-10 của Neon qn-35, gồm quyết định Human giữ gia hạn sớm paid (F-10). Giữ 57 AC gốc, thêm R3-01–R3-22. PLAN sẽ tham chiếu SHA SPEC R3 và được rà cùng snapshot khi trình Gate 1. Chưa triển khai, chưa chạy test hoặc DB. |
 | 20/12/2026 | SA/TL (tác giả PLAN), Codex (tích hợp Git) | TASK-BA-1712-PLAN · bàn giao nguyên văn [PLAN](features/FEAT-BA-1712/PLAN.md) trên `docs/ba-1712-spec`, tham chiếu SPEC `8734d9dc5bb0edd57f097fd05d6e6d8f8952b77f`. SHA-256 PLAN `7B74298B1039DC8D1764F80D83DA4381389179F360B32F6D172EF4A23B2CE621`. Cả hai DRAFT, chờ rà soát và Gate 1, chưa triển khai hay nghiệm thu. |
 | 20/12/2026 | Codex (PO/BA) | TASK-BA-1712-SPEC · ghi SPEC DRAFT trên `docs/ba-1712-spec`; truy vết B4 Rev 3, #11, #19, #20/#21b, #5 và Z01–Z20. Đối chiếu sáu nhóm phát hiện vòng 1 của R2.1; thiếu 9 assets và hai workbook UAT để xác minh prototype/Z18/Z20. Không chạy code/test/DB; không sửa trạng thái APPROVED. Tiếp: PLAN riêng và Gate 1. |
