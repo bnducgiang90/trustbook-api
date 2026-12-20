@@ -42,13 +42,18 @@ WITH cfg AS (
     -- (b) Quyền ghi bị thu trong grants.sql trên bảng của ba schema ứng dụng.
     SELECT t.tbl, p.priv, g.why FROM (VALUES
         (ARRAY['commerce.ops_log', 'commerce.invoice_amendment', 'commerce.handover', 'commerce.payment_file',
-               'commerce.payment_entry_file', 'commerce.invoice_file', 'portal_v2.access_log', 'portal_v2.period_log',
-               'portal_v2.opening_log', 'portal_v2.voucher_history', 'portal_v2.voucher_number_registry'],
+               'commerce.payment_entry_file', 'commerce.invoice_file', 'commerce.payment_event_log',
+               'portal_v2.access_log', 'portal_v2.period_log', 'portal_v2.opening_log',
+               'portal_v2.voucher_history', 'portal_v2.voucher_number_registry',
+               'portal_v2.voucher_reopen_snapshot', 'portal_v2.item_legacy_map', 'portal_v2.cost_posting'],
          ARRAY['UPDATE', 'DELETE'], 'Bằng chứng: chỉ thêm và đọc'),
         (ARRAY['commerce.receipt', 'commerce.payment_entry', 'commerce.payment_claim', 'commerce.refund',
-               'commerce.bank_account', 'commerce.trial', 'portal_v2.voucher_counter', 'portal_v2.voucher_setting'],
-         ARRAY['DELETE'], 'Bản ghi tiền và bộ đếm: đổi trạng thái, không xóa'),
+               'commerce.bank_account', 'commerce.trial', 'commerce.trial_identity_claim',
+               'commerce.trial_extension_request', 'commerce.activation_queue',
+               'portal_v2.voucher_counter', 'portal_v2.voucher_setting'],
+         ARRAY['DELETE'], 'Bản ghi tiền, trial và bộ đếm: đổi trạng thái, không xóa'),
         (ARRAY['portal_v2.voucher_kind'], ARRAY['INSERT', 'UPDATE', 'DELETE'], 'Danh mục loại chứng từ do migration cố định'),
+        (ARRAY['portal_v2.renumber_active_tx'], ARRAY['INSERT', 'UPDATE', 'DELETE'], 'Ngữ cảnh giao dịch đánh số lại (F-03): chỉ renumber_apply_v1 SECURITY DEFINER ghi'),
         (ARRAY['portal_v2.partner_alias'], ARRAY['UPDATE', 'DELETE'], 'Mã cũ chỉ được thêm'),
         (ARRAY['portal_v2.partner_merge'], ARRAY['DELETE'], 'Lịch sử ghép không bao giờ xóa')
     ) g(tables, privs, why), unnest(g.tables) t(tbl), unnest(g.privs) p(priv)
