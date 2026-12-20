@@ -129,7 +129,7 @@ Bất biến xuyên suốt: phiên hợp lệ; kiểm workspace/MST/năm/kho/k�
 |---|---|
 | P01–P03 | Chặn lưu nháp đủ dữ liệu nhưng sai; quy tắc làm tròn/phân bổ nhiều đích; phiếu đã ký chưa ghi được mở lại, phạm vi người mở và ngoại lệ phụ thuộc Mua hàng. |
 | P04 | Bình quân theo TK tồn, thứ tự/cặp chuyển, xử lý bù âm và chốt kỳ; cần xác nhận độ chính xác và ngoại lệ kế toán từ dữ liệu đã được phép dùng. |
-| P05 | Chỉ phiếu đã ghi sổ, giữ chỗ số đã cấp, hai người duyệt và cửa sổ 15 phút; cách nhận biết chữ ký ràng buộc số. |
+| P05 | Chỉ phiếu đã ghi sổ, giữ chỗ số đã cấp, một người lập và một người khác duyệt, cửa sổ 15 phút; cách nhận biết chữ ký ràng buộc số. |
 | P06–P08 | Định danh và lượt cũ, chuyển giữa mô hình sổ, cách đếm lời mời, cách tính thời điểm, chính sách yêu cầu tồn, cách đánh dấu từng định dạng. |
 | P09 | Biên nhận, hạn mức tại kích hoạt, thử lại có giới hạn, xử lý ngoại lệ tại/sau A, kích hoạt bù và hoàn độc lập. |
 | P10 | Tên quyền, trạng thái kỹ thuật, đường dẫn API mới, kiểu trường/bảng/procedure, phân trang, khóa và hợp đồng tương thích chi tiết thuộc thiết kế chưa duyệt; không suy từ R2.1 thành hợp đồng. Giữ `trial` boolean ở C111 cho FE cũ, xác nhận phương án bổ sung dữ liệu vòng đời trước đổi contract. Phân lớp BE theo AGENTS hiện hành. |
