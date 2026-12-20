@@ -508,3 +508,14 @@ GRANT EXECUTE ON PROCEDURE portal_v2.allocate_largest_remainder_v1(text,refcurso
     portal_v2.review_reopen_v1(text,refcursor),
     portal_v2.core_direct_prepare_v1(text,refcursor),
     portal_v2.core_direct_finalize_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C2-BE: multi-warehouse item catalog & unified opening balances.
+REVOKE UPDATE, DELETE ON portal_v2.item_legacy_map FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.item_immutable_after_movement(),
+    portal_v2.invalidate_cost_previews(text,integer),
+    portal_v2.item_has_movements_in_year(text,integer,text,text),
+    portal_v2.year_has_closed_period(text,integer) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.item_migrate_legacy_v1(text,refcursor),
+    portal_v2.item_search_v1(text,refcursor),
+    portal_v2.item_create_v1(text,refcursor),
+    portal_v2.item_opening_save_v1(text,refcursor) TO :"app_role";

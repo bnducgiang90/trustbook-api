@@ -124,8 +124,11 @@ public class PurchaseService {
             total = total.add(net).add(tax);
             require(total.compareTo(BigDecimal.valueOf(9007199254740991L)) <= 0,
                     row+"Tổng tiền vượt giới hạn hiển thị chính xác.");
+            boolean nonDeductible = Boolean.TRUE.equals(scalar(line, "nonDeductible", Boolean.class))
+                    || Boolean.TRUE.equals(scalar(line, "khongKhauTru", Boolean.class));
             normalized.addObject().put("sku",sku).put("account",account).put("warehouse",warehouse)
-                    .put("group",group).put("qty",qty).put("price",price).put("vat",vat);
+                    .put("group",group).put("qty",qty).put("price",price).put("vat",vat)
+                    .put("nonDeductible", nonDeductible);
         }
         return draft;
     }

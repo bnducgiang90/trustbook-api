@@ -27,7 +27,7 @@ public class OpeningService {
     }
 
     private ObjectNode info(ObjectNode params) throws SQLException {
-        params.put("year",LocalDate.now().getYear());
+        if (!params.hasNonNull("year")) params.put("year", LocalDate.now().getYear());
         ObjectNode metadata = repository.state(params).required(0).deepCopy();
         params.set("year",metadata.required("year"));
         return metadata;
@@ -107,6 +107,7 @@ public class OpeningService {
         var leaves = new HashSet<String>();
         var all = new HashSet<String>();
         var counts = new HashMap<String,Long>();
+        var itemAccounts = new HashMap<String,Set<String>>();
         if (tab.equals("accounts") || tab.equals("details")) {
             for (var a : rows(params,"chart")) {
                 String code = a.path("account").asText();
@@ -115,8 +116,14 @@ public class OpeningService {
             }
         } else {
             for (var c : repository.counts(params)) {
-                String key = tab.equals("stock") ? c.path("warehouse").asText()+"|" : "";
-                counts.put(key+c.path("code").asText(),c.required("n").asLong());
+                if (tab.equals("stock")) {
+                    String code = c.path("code").asText();
+                    String acc = c.path("account").asText("");
+                    itemAccounts.computeIfAbsent(code, k -> new HashSet<>()).add(acc);
+                    counts.put(code + "|" + acc, c.required("n").asLong());
+                } else {
+                    counts.put(c.path("code").asText(),c.required("n").asLong());
+                }
             }
         }
         for (int i = 0; i < uploaded.size(); i++) {
@@ -153,11 +160,18 @@ public class OpeningService {
                     if (name.length() > 200) problems.add("Tên chi tiết tối đa 200 ký tự.");
                 }
                 case "stock" -> {
-                    String code = text(r.get("code")), wh = text(r.get("warehouse"));
-                    key = wh + "|" + code;
-                    long n = counts.getOrDefault(key,0L);
-                    if (n == 0) problems.add("Chưa có vật tư " + code + " ở kho " + wh + " trong danh mục năm " + year + ".");
-                    if (n > 1) problems.add("Vật tư " + code + " ở kho " + wh + " có nhiều dòng trong danh mục. Sửa danh mục trước.");
+                    String code = text(r.get("code")), wh = text(r.get("warehouse")), acc = text(r.get("account"));
+                    var allowed = itemAccounts.getOrDefault(code, Set.of());
+                    if (wh.isEmpty() || wh.length() > 50) problems.add("Mã kho từ 1 đến 50 ký tự.");
+                    if (allowed.isEmpty()) {
+                        problems.add("Chưa có vật tư " + code + " trong danh mục năm " + year + ".");
+                    } else if (!acc.isEmpty() && !allowed.contains(acc)) {
+                        problems.add("Tài khoản " + acc + " chưa khai báo trên thẻ vật tư " + code + ".");
+                    } else if (acc.isEmpty() && allowed.size() > 1) {
+                        problems.add("Vật tư " + code + " có nhiều tài khoản tồn kho. Chỉ rõ cột account.");
+                    }
+                    String resolvedAcc = !acc.isEmpty() ? acc : (allowed.size() == 1 ? allowed.iterator().next() : "");
+                    key = wh + "|" + code + "|" + resolvedAcc;
                 }
                 default -> {
                     String code = text(r.get("code"));
@@ -170,8 +184,9 @@ public class OpeningService {
             }
             if (!seen.add(key)) problems.add("Dòng trùng với một dòng phía trên.");
             for (String problem : problems) issues.addObject().put("row",line).put("message",problem);
-            plan.addObject().put("account",text(r.get("account"))).put("code",text(r.get("code")))
+            var rowPlan = plan.addObject().put("account",text(r.get("account"))).put("code",text(r.get("code")))
                     .put("warehouse",text(r.get("warehouse"))).put("name",text(r.get("name"))).put("x",x).put("y",y);
+            if (r.has("confirmed") && r.get("confirmed").isBoolean()) rowPlan.put("confirmed", r.get("confirmed").asBoolean());
         }
         var result = mapper.createObjectNode().put("added",0).put("updated",uploaded.size()).put("skipped",0);
         result.set("issues",issues);

@@ -67,6 +67,7 @@ GET /api/portal/access/periods
 GET /api/portal/access/units
 GET /api/portal/access/workload
 GET /api/portal/connections/list
+GET /api/portal/items
 GET /api/portal/notices
 GET /api/portal/onboarding
 GET /api/portal/opening
@@ -167,6 +168,7 @@ POST /api/portal/access/users
 POST /api/portal/connections/keys
 POST /api/portal/inbox/draft
 POST /api/portal/inbox/import
+POST /api/portal/items
 POST /api/portal/notices/read
 POST /api/portal/onboarding/seed-catalog
 POST /api/portal/onboarding/steps/{step}
@@ -199,6 +201,7 @@ PUT /api/commerce/workspaces/{wid}/units/{mst}/assignment
 PUT /api/commerce/workspaces/{wid}/units/{mst}/period
 PUT /api/portal/access/people
 PUT /api/portal/access/profile
+PUT /api/portal/item-openings/{warehouse}/{itemId}
 PUT /api/portal/notices/muted
 PUT /api/portal/settings/vouchers
 PUT /api/portal/voucher-reviews/assignment
