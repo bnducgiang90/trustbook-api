@@ -59,7 +59,9 @@ public class CostController {
 
     @GetMapping("/cost-runs/{id}")
     public JsonNode read(@RequestAttribute("user") Map<String, Object> user,
-                         @PathVariable UUID id) throws SQLException {
-        return service.read(context(user).put("id", id.toString()));
+                         @PathVariable UUID id,
+                         @RequestParam(defaultValue = "1") int page,
+                         @RequestParam(defaultValue = "30") int size) throws SQLException {
+        return service.read(context(user).put("id", id.toString()).put("page", page).put("size", size));
     }
 }

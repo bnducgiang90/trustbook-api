@@ -96,10 +96,26 @@ public class SignupService {
     // Registry I/O happens before the transaction that locks the workspace.
     public JsonNode prepare(JsonNode context,JsonNode input) throws SQLException {
         boolean trial=context.required("trial").asBoolean();
-        var unit=input.path("unit");
-        if (!unit.isObject() || (!trial && !input.hasNonNull("requestId"))) throw new CommerceProblem(INVALID,
-                trial ? "Thiếu thông tin đơn vị." : "Thiếu thông tin đơn vị hoặc đơn hàng.");
         String plan=input.path("plan").asText("");
+        boolean partnerTrial=trial && "Partner".equals(plan);
+        JsonNode rawUnit=input.path("unit");
+        ObjectNode unit;
+        if (rawUnit.isObject()) {
+            unit=rawUnit.deepCopy();
+        } else if (partnerTrial) {
+            // QA-04: Partner trial accepts primary agency info from top-level taxCode/buyer/address if unit object omitted
+            unit=mapper.createObjectNode();
+            if (input.hasNonNull("taxCode")) unit.set("mst", input.get("taxCode"));
+            else if (input.hasNonNull("mst")) unit.set("mst", input.get("mst"));
+            if (input.hasNonNull("buyer")) unit.set("name", input.get("buyer"));
+            else if (input.hasNonNull("name")) unit.set("name", input.get("name"));
+            if (input.hasNonNull("address")) unit.set("address", input.get("address"));
+        } else {
+            throw new CommerceProblem(INVALID,
+                    trial ? "Thiếu thông tin đơn vị." : "Thiếu thông tin đơn vị hoặc đơn hàng.");
+        }
+        if (!trial && !input.hasNonNull("requestId")) throw new CommerceProblem(INVALID,
+                "Thiếu thông tin đơn vị hoặc đơn hàng.");
         if (trial) {
             if (!Set.of("Mini","Basic","Pro","Partner").contains(plan)) throw new CommerceProblem(INVALID,"Chọn gói Mini, Basic, Pro hoặc Partner để dùng thử.");
             var offer=repository.offer(input).path(0);
@@ -108,7 +124,9 @@ public class SignupService {
                 throw new CommerceProblem(INVALID,"Đọc và đồng ý hợp đồng phiên bản hiện hành trước khi dùng thử.");
             }
         }
-        String code=mst(unit.path("mst").asText(null));
+        String rawCode=unit.hasNonNull("mst") && !unit.path("mst").asText("").isBlank()
+                ? unit.path("mst").asText(null) : unit.path("taxCode").asText(null);
+        String code=mst(rawCode);
         String name=unit.path("name").asText("");
         if (name.isBlank() || name.length()>150) throw new CommerceProblem(INVALID,"Kiểm tra trường bắt buộc.");
         name=name.strip();
@@ -116,17 +134,23 @@ public class SignupService {
         if (address.length()>300 || (trial && address.isEmpty())) throw new CommerceProblem(INVALID,trial ?
                 "Nhập địa chỉ đơn vị, tối đa 300 ký tự." : "Địa chỉ đơn vị tối đa 300 ký tự.");
         LocalDate opened;
-        try {
-            opened=LocalDate.parse(unit.path("opened").asText(""));
-            if (opened.getYear()<2000 || opened.getYear()>2100) throw new DateTimeException("year");
-        } catch (DateTimeException error) {
-            throw new CommerceProblem(INVALID,"Chọn ngày bắt đầu ghi sổ.");
+        String rawOpened=unit.path("opened").asText("");
+        if (partnerTrial && rawOpened.isBlank()) {
+            opened=LocalDate.now().withDayOfMonth(1);
+        } else {
+            try {
+                opened=LocalDate.parse(rawOpened);
+                if (opened.getYear()<2000 || opened.getYear()>2100) throw new DateTimeException("year");
+            } catch (DateTimeException error) {
+                throw new CommerceProblem(INVALID,"Chọn ngày bắt đầu ghi sổ.");
+            }
         }
         String mode=unit.path("mode").asText("");
+        if (partnerTrial && mode.isBlank()) mode="sme";
         boolean valid=switch(plan) {
             case "Mini" -> mode.equals("household");
-            case "Basic" -> mode.equals("sme");
-            case "Pro" -> mode.equals("enterprise");
+            case "Basic" -> Set.of("sme","enterprise").contains(mode);
+            case "Pro" -> Set.of("sme","enterprise").contains(mode);
             default -> Set.of("household","sme","enterprise").contains(mode);
         };
         if (!valid) throw new CommerceProblem(INVALID,"Kiểm tra loại đơn vị và quyền phục vụ.");
@@ -134,6 +158,13 @@ public class SignupService {
         params.put("mst",code).put("name",name).put("mode",mode).put("address",address).put("plan",plan)
                 .put("opened",opened.toString()).put("request",UUID.randomUUID().toString());
         params.set("termsVersion",input.get("termsVersion"));
+        if (input.hasNonNull("requestId") && !input.path("requestId").asText("").isBlank()) {
+            try {
+                params.put("requestId",UUID.fromString(input.required("requestId").asText().strip()).toString());
+            } catch (IllegalArgumentException error) {
+                throw new CommerceProblem(INVALID,"Mã yêu cầu không hợp lệ.");
+            }
+        }
         boolean same=trial || input.path("sameBuyer").asBoolean();
         String buyerTax=same ? code : input.path("taxCode").asText(null);
         if (trial) {
@@ -144,11 +175,6 @@ public class SignupService {
             ObjectNode order=input.deepCopy();
             if (same) order.put("buyerKind","household".equals(mode) ? "household" : "company")
                     .put("buyer",name).put("taxCode",code).put("address",address);
-            try {
-                params.put("requestId",UUID.fromString(input.required("requestId").asText()).toString());
-            } catch (IllegalArgumentException error) {
-                throw new CommerceProblem(INVALID,"Mã yêu cầu không hợp lệ.");
-            }
             params.set("checkout",order);
         }
         var record=gateway.find(params.get("mst"));
@@ -183,9 +209,23 @@ public class SignupService {
         } else params.set("wid",prior.required("workspace"));
         var result=mapper.createObjectNode();
         result.set("workspace",params.required("wid"));
+        boolean partnerTrial=trial && "Partner".equals(params.path("plan").asText(""));
         JsonNode saved;
         if (trial) {
-            result.set("days",repository.trial(params).get(0).required("days"));
+            try {
+                result.set("days",repository.trial(params).get(0).required("days"));
+            } catch (SQLException ex) {
+                if ("V0409".equals(ex.getSQLState())) {
+                    throw new CommerceProblem(CONFLICT,"request_conflict",
+                            org.klkt.klktaccouting.core.database.PostgresErrors.message(ex,"Mã yêu cầu dùng thử đã được dùng cho nội dung khác."));
+                }
+                throw ex;
+            }
+            if (partnerTrial) {
+                // QA-04: Partner trial registers agency primary MST in trial_unit_relation without creating a client book request!
+                repository.notice(params);
+                return result.put("plan","Partner").put("clientLimit",10).put("seatLimit",10);
+            }
             saved=repository.savetrial(params);
         } else {
             var scope=mapper.createObjectNode();
@@ -204,6 +244,7 @@ public class SignupService {
 
     public JsonNode status(JsonNode result) throws SQLException {
         ObjectNode response=result.deepCopy();
+        if (!result.hasNonNull("request")) return response.put("status","active");
         return response.set("status",repository.status(result).get(0).required("status"));
     }
 }

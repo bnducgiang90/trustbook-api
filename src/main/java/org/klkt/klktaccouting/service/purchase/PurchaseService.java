@@ -103,8 +103,11 @@ public class PurchaseService {
         require(note == null || note.length() <= 150, "Diễn giải tối đa 150 ký tự.");
         var lines = input.path("lines");
         require(lines.isArray() && !lines.isEmpty() && lines.size() <= 100, "Chứng từ cần từ 1 đến 100 dòng.");
+        boolean draftNonDeductible = Boolean.TRUE.equals(scalar(input, "nonDeductible", Boolean.class))
+                || Boolean.TRUE.equals(scalar(input, "khongKhauTru", Boolean.class));
         var draft = mapper.createObjectNode().put("date",date.toString()).put("invoiceDate",invoiceDate.toString())
-                .put("supplier",supplier).put("series",series).put("invoice",invoice).put("note",note);
+                .put("supplier",supplier).put("series",series).put("invoice",invoice).put("note",note)
+                .put("nonDeductible", draftNonDeductible);
         var normalized = draft.putArray("lines");
         BigDecimal total = BigDecimal.ZERO;
         for (JsonNode line : lines) {
@@ -124,11 +127,19 @@ public class PurchaseService {
             total = total.add(net).add(tax);
             require(total.compareTo(BigDecimal.valueOf(9007199254740991L)) <= 0,
                     row+"Tổng tiền vượt giới hạn hiển thị chính xác.");
-            boolean nonDeductible = Boolean.TRUE.equals(scalar(line, "nonDeductible", Boolean.class))
-                    || Boolean.TRUE.equals(scalar(line, "khongKhauTru", Boolean.class));
-            normalized.addObject().put("sku",sku).put("account",account).put("warehouse",warehouse)
+            Boolean lineNd = scalar(line, "nonDeductible", Boolean.class);
+            if (lineNd == null) lineNd = scalar(line, "khongKhauTru", Boolean.class);
+            boolean nonDeductible = lineNd != null ? lineNd : draftNonDeductible;
+            var item = normalized.addObject().put("sku",sku).put("account",account).put("warehouse",warehouse)
                     .put("group",group).put("qty",qty).put("price",price).put("vat",vat)
                     .put("nonDeductible", nonDeductible);
+            String lineId = string(line, "lineId");
+            if (lineId != null && !lineId.isBlank()) item.put("lineId", lineId.strip());
+            BigDecimal ndTax = scalar(line, "nonDeductibleTax", BigDecimal.class);
+            if (ndTax != null && ndTax.signum() >= 0) item.put("nonDeductibleTax", ndTax);
+            if (line.has("allocations") && line.get("allocations").isArray()) {
+                item.set("allocations", line.get("allocations").deepCopy());
+            }
         }
         return draft;
     }

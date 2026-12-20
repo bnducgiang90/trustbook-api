@@ -138,7 +138,7 @@ public class OrderService {
             return old;
         }
         if (workspace.path("trial_archived").asBoolean(false)) {
-            throw new CommerceProblem(CONFLICT,"Không gian dùng thử đã hết thời hạn lưu trữ, không thể tạo đơn hàng mới.");
+            throw new CommerceProblem(CONFLICT,"trial_expired","Không gian dùng thử đã hết thời hạn lưu trữ, không thể tạo đơn hàng mới.");
         }
         if (repository.recovery(scope).get(0).required("pending").asBoolean()) {
             throw new CommerceProblem(CONFLICT,"Đang kiểm tra khả năng phục hồi dữ liệu. Vui lòng chờ vận hành xác nhận trước khi gia hạn.");
@@ -190,10 +190,10 @@ public class OrderService {
         var w=workspace(scope);
         if (!"owner".equals(w.path("role").asText())) throw new CommerceProblem(FORBIDDEN,null);
         if (w.path("trial_read_only").asBoolean(false)) {
-            throw new CommerceProblem(FORBIDDEN,"Gói dùng thử đã chuyển sang chỉ đọc, không thể thêm đơn vị mới.");
+            throw new CommerceProblem(FORBIDDEN,"trial_read_only","Gói dùng thử đã chuyển sang chỉ đọc, không thể thêm đơn vị mới.");
         }
         if (w.path("trial_archived").asBoolean(false)) {
-            throw new CommerceProblem(CONFLICT,"Không gian dùng thử đã hết thời hạn lưu trữ.");
+            throw new CommerceProblem(CONFLICT,"trial_expired","Không gian dùng thử đã hết thời hạn lưu trữ.");
         }
         if (!w.hasNonNull("ends") || !OffsetDateTime.parse(w.get("ends").asText()).toInstant().isAfter(Instant.now())) {
             throw new CommerceProblem(CONFLICT,"Gói chưa sẵn sàng hoặc đã hết hạn.");
@@ -203,10 +203,10 @@ public class OrderService {
         }
         String plan=w.path("plan").asText("");
         String mode=input.required("mode").asText();
+        // QA-13 (R3-18): Allow Basic->Pro workspaces to keep sme/enterprise books without hard-locking Pro to enterprise only
         var modes=switch(plan) {
             case "Mini" -> Set.of("household");
-            case "Basic" -> Set.of("sme");
-            case "Pro" -> Set.of("enterprise");
+            case "Basic", "Pro" -> Set.of("sme","enterprise");
             default -> Set.of("household","sme","enterprise");
         };
         if (!modes.contains(mode) || ("Partner".equals(plan) && !input.path("authorized").asBoolean())) {

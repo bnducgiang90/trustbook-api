@@ -19,6 +19,10 @@ public class ItemRepository {
         return database.executeProcedureToJson("portal_v2.item_search_v1", Map.of("p_params", params.toString()));
     }
 
+    public JsonNode groups(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.item_groups_v1", Map.of("p_params", params.toString()));
+    }
+
     public JsonNode create(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("portal_v2.item_create_v1", Map.of("p_params", params.toString()));
     }

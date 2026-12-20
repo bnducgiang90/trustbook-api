@@ -523,7 +523,15 @@ BEGIN
     ) VALUES (
         v_mst, v_year, v_from, v_to, v_mode, coalesce(v_codes, '{}'), v_reason, 'preview', 1,
         v_source_ver, v_content_hash, v_expires, v_uid, v_restore_id,
-        jsonb_build_object('changeCount', v_change_cnt, 'skipCount', v_skip_cnt, 'totalCount', v_change_cnt + v_skip_cnt),
+        jsonb_build_object(
+            'totalCount', v_change_cnt + v_skip_cnt,
+            'changedCount', v_change_cnt,
+            'changeCount', v_change_cnt,
+            'skippedCount', v_skip_cnt,
+            'skipCount', v_skip_cnt,
+            'reservedCount', coalesce(array_length(v_reserved, 1), 0),
+            'blockerCount', jsonb_array_length(v_blockers)
+        ),
         v_blockers,
         jsonb_build_array(jsonb_build_object('action', 'preview', 'actor', v_uid, 'at', now(), 'reason', v_reason))
     ) RETURNING id INTO v_run_id;
@@ -536,10 +544,52 @@ BEGIN
            orig_stt, old_number, new_number, old_stt, new_stt, action, skip_reason
     FROM _c4_plan ORDER BY seq;
 
-    OPEN p_result FOR SELECT v_run_id::text AS id, 'preview'::text AS state, 1 AS version,
-        v_source_ver AS "sourceVersion", v_expires AS "expiresAt",
-        jsonb_build_object('changeCount', v_change_cnt, 'skipCount', v_skip_cnt, 'totalCount', v_change_cnt + v_skip_cnt) AS summary,
-        v_lines_json AS rows, v_blockers AS blockers;
+    DECLARE
+        v_page integer := greatest(1, coalesce((p->>'page')::integer, 1));
+        v_size integer := greatest(1, least(100, coalesce((p->>'size')::integer, 30)));
+        v_total_rows integer := v_change_cnt + v_skip_cnt;
+        v_out_rows jsonb;
+        v_creator_name text;
+        v_sum jsonb := jsonb_build_object(
+            'totalCount', v_change_cnt + v_skip_cnt,
+            'changedCount', v_change_cnt,
+            'changeCount', v_change_cnt,
+            'skippedCount', v_skip_cnt,
+            'skipCount', v_skip_cnt,
+            'reservedCount', coalesce(array_length(v_reserved, 1), 0),
+            'blockerCount', jsonb_array_length(v_blockers)
+        );
+    BEGIN
+        SELECT coalesce(nullif(btrim(u.fullname), ''), u.username, v_uid) INTO v_creator_name
+        FROM public.k_users u WHERE u.u_id = v_uid LIMIT 1;
+        v_creator_name := coalesce(v_creator_name, v_uid);
+
+        SELECT coalesce(jsonb_agg(jsonb_build_object(
+            'voucherId', coalesce(source_id, header_id),
+            'headerId', header_id, 'sourceType', source_type, 'sourceId', source_id,
+            'series', kind_code, 'kindCode', kind_code,
+            'date', voucher_date::text, 'voucherDate', voucher_date::text,
+            'oldNumber', old_number, 'newNumber', new_number,
+            'oldBookNumber', old_stt, 'newBookNumber', new_stt,
+            'oldStt', old_stt, 'newStt', new_stt,
+            'action', CASE action WHEN 'change' THEN 'renumber' WHEN 'block' THEN 'blocked' ELSE action END,
+            'reason', skip_reason, 'skipReason', skip_reason,
+            'reserved', (action = 'skip' AND coalesce(skip_reason, '') IN ('signed_locked', 'unposted_reserved'))
+        ) ORDER BY seq), '[]'::jsonb) INTO v_out_rows
+        FROM (SELECT * FROM _c4_plan ORDER BY seq LIMIT v_size OFFSET (v_page - 1) * v_size) pg;
+
+        OPEN p_result FOR SELECT v_run_id::text AS id, 'preview'::text AS state, 1 AS version,
+            v_source_ver AS "sourceVersion", v_expires AS "expiresAt",
+            v_year AS year, v_from AS "fromMonth", v_to AS "toMonth",
+            v_mode AS mode, to_jsonb(coalesce(v_codes, '{}')) AS codes, v_reason AS reason,
+            v_uid AS "createdBy", v_creator_name AS "createdByName",
+            NULL::text AS "approvedBy", NULL::text AS "approvedByName",
+            NULL::timestamptz AS "decidedAt", NULL::timestamptz AS "appliedAt",
+            v_restore_id::text AS "restoreOfRunId",
+            v_page AS page, v_size AS size, v_total_rows AS "totalRows",
+            v_sum AS summary, v_out_rows AS rows, v_blockers AS blockers,
+            '[]'::jsonb AS decisions;
+    END;
 END $$;
 
 -- POST /api/portal/renumber/{id}/submit: maker submits preview -> pending
@@ -644,7 +694,7 @@ BEGIN
     UPDATE portal_v2.renumber_run
     SET state = v_next, version = version + 1, decided_by = v_uid, decided_at = now(),
         decision = v_decision, decision_note = v_note, decision_request_id = v_req_id,
-        history = history || jsonb_build_object('action', v_decision, 'actor', v_uid, 'at', now(), 'note', v_note),
+        history = history || jsonb_build_object('action', v_decision, 'actor', v_uid, 'at', now(), 'note', v_note, 'decisionNote', v_note),
         updated_at = now()
     WHERE id = v_run_id;
 
@@ -867,7 +917,56 @@ BEGIN
         v_changed AS "changedCount", v_history_id::text AS "historyId";
 END $$;
 
--- GET /api/portal/renumber/{id}
+-- QA-02: GET /api/portal/renumber (list renumber runs by unit/year/state with pagination)
+CREATE OR REPLACE PROCEDURE portal_v2.renumber_list_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := nullif(btrim(p->>'mst'), '');
+    v_uid text := nullif(btrim(p->>'uid'), '');
+    v_year integer := nullif(btrim(coalesce(p->>'year', '')), '')::integer;
+    v_state text := nullif(lower(btrim(coalesce(p->>'state', ''))), '');
+    v_page integer := greatest(1, coalesce((p->>'page')::integer, 1));
+    v_size integer := greatest(1, least(100, coalesce((p->>'size')::integer, 30)));
+    v_offset integer := (v_page - 1) * v_size;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM portal_v2.unit_permission
+                   WHERE mst = v_mst AND user_id = v_uid AND permission IN ('voucher.renumber', 'voucher.renumber.approve'))
+       AND NOT EXISTS (SELECT 1 FROM portal_v2.unit_access WHERE mst = v_mst AND user_id = v_uid AND role = 'manager') THEN
+        PERFORM portal_v2.fail('V0403', 'not_allowed', 'Bạn không có quyền xem danh sách đánh số lại.');
+    END IF;
+
+    OPEN p_result FOR
+    WITH filtered AS (
+        SELECT r.*,
+               coalesce(nullif(btrim(uc.fullname), ''), uc.username, r.created_by) AS creator_name,
+               CASE WHEN r.decided_by IS NOT NULL
+                    THEN coalesce(nullif(btrim(ud.fullname), ''), ud.username, r.decided_by) END AS approver_name,
+               count(*) OVER() AS total_count
+        FROM portal_v2.renumber_run r
+        LEFT JOIN public.k_users uc ON uc.u_id = r.created_by
+        LEFT JOIN public.k_users ud ON ud.u_id = r.decided_by
+        WHERE r.mst = v_mst
+          AND (v_year IS NULL OR r.year = v_year)
+          AND (v_state IS NULL OR r.state = v_state)
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT v_size OFFSET v_offset
+    )
+    SELECT f.id::text AS id, f.year, f.from_month AS "fromMonth", f.to_month AS "toMonth",
+           f.mode, to_jsonb(f.codes) AS codes, f.state, f.version,
+           f.source_version AS "sourceVersion", f.expires_at AS "expiresAt",
+           f.created_by AS "createdBy", f.creator_name AS "createdByName",
+           f.reason, f.decided_by AS "approvedBy", f.approver_name AS "approvedByName",
+           f.decided_at AS "decidedAt", f.applied_at AS "appliedAt",
+           coalesce((f.summary->>'changedCount')::integer, (f.summary->>'changeCount')::integer, 0) AS "changedCount",
+           coalesce((f.summary->>'skippedCount')::integer, (f.summary->>'skipCount')::integer, 0) AS "skippedCount",
+           coalesce((f.summary->>'reservedCount')::integer, 0) AS "reservedCount",
+           f.restore_of_run_id::text AS "restoreOfRunId",
+           f.total_count AS total
+    FROM filtered f;
+END $$;
+
+-- GET /api/portal/renumber/{id} (QA-10: full metadata, pagination, rows, decisions)
 CREATE OR REPLACE PROCEDURE portal_v2.renumber_read_v1(IN p_params text, INOUT p_result refcursor)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -875,8 +974,16 @@ DECLARE
     v_mst text := nullif(btrim(p->>'mst'), '');
     v_uid text := nullif(btrim(p->>'uid'), '');
     v_run_id uuid := (p->>'id')::uuid;
+    v_page integer := greatest(1, coalesce((p->>'page')::integer, 1));
+    v_size integer := greatest(1, least(100, coalesce((p->>'size')::integer, 30)));
+    v_offset integer := (v_page - 1) * v_size;
     v_run portal_v2.renumber_run%rowtype;
     v_lines jsonb;
+    v_total_rows integer;
+    v_creator_name text;
+    v_approver_name text;
+    v_decisions jsonb;
+    v_summary jsonb;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM portal_v2.unit_permission
                    WHERE mst = v_mst AND user_id = v_uid AND permission IN ('voucher.renumber', 'voucher.renumber.approve'))
@@ -886,30 +993,73 @@ BEGIN
     SELECT * INTO v_run FROM portal_v2.renumber_run WHERE mst = v_mst AND id = v_run_id;
     IF NOT FOUND THEN PERFORM portal_v2.fail('V0404', 'not_found', 'Không tìm thấy lần đánh số lại.'); END IF;
 
+    SELECT coalesce(nullif(btrim(u.fullname), ''), u.username, v_run.created_by) INTO v_creator_name
+    FROM public.k_users u WHERE u.u_id = v_run.created_by LIMIT 1;
+    v_creator_name := coalesce(v_creator_name, v_run.created_by);
+
+    IF v_run.decided_by IS NOT NULL THEN
+        SELECT coalesce(nullif(btrim(u.fullname), ''), u.username, v_run.decided_by) INTO v_approver_name
+        FROM public.k_users u WHERE u.u_id = v_run.decided_by LIMIT 1;
+        v_approver_name := coalesce(v_approver_name, v_run.decided_by);
+    END IF;
+
+    SELECT count(*) INTO v_total_rows FROM portal_v2.renumber_line WHERE run_id = v_run_id;
+
     SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'voucherId', coalesce(source_id, header_id),
         'headerId', header_id, 'sourceType', source_type, 'sourceId', source_id,
-        'kindCode', kind_code, 'voucherDate', voucher_date::text,
+        'series', kind_code, 'kindCode', kind_code,
+        'date', voucher_date::text, 'voucherDate', voucher_date::text,
         'oldNumber', old_number, 'newNumber', new_number,
+        'oldBookNumber', old_stt, 'newBookNumber', new_stt,
         'oldStt', old_stt, 'newStt', new_stt,
-        'action', action, 'skipReason', skip_reason
+        'action', CASE action WHEN 'change' THEN 'renumber' WHEN 'block' THEN 'blocked' ELSE action END,
+        'reason', skip_reason, 'skipReason', skip_reason,
+        'reserved', (action = 'skip' AND coalesce(skip_reason, '') IN ('signed_locked', 'unposted_reserved'))
     ) ORDER BY id), '[]'::jsonb)
-    INTO v_lines FROM portal_v2.renumber_line WHERE run_id = v_run_id;
+    INTO v_lines
+    FROM (SELECT * FROM portal_v2.renumber_line WHERE run_id = v_run_id ORDER BY id LIMIT v_size OFFSET v_offset) pg;
+
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'id', v_run.id::text || '-' || ord::text,
+        'actor', h->>'actor',
+        'actorName', coalesce((SELECT coalesce(nullif(btrim(u.fullname), ''), u.username)
+                               FROM public.k_users u WHERE u.u_id = h->>'actor' LIMIT 1), h->>'actor'),
+        'decision', h->>'action',
+        'decisionNote', coalesce(h->>'decisionNote', h->>'note', h->>'reason', ''),
+        'at', h->>'at'
+    ) ORDER BY ord), '[]'::jsonb)
+    INTO v_decisions
+    FROM jsonb_array_elements(coalesce(v_run.history, '[]'::jsonb)) WITH ORDINALITY AS t(h, ord)
+    WHERE h->>'action' IN ('approve', 'reject');
+
+    v_summary := coalesce(v_run.summary, '{}'::jsonb) || jsonb_build_object(
+        'totalCount', coalesce((v_run.summary->>'totalCount')::integer, v_total_rows),
+        'changedCount', coalesce((v_run.summary->>'changedCount')::integer, (v_run.summary->>'changeCount')::integer, 0),
+        'skippedCount', coalesce((v_run.summary->>'skippedCount')::integer, (v_run.summary->>'skipCount')::integer, 0),
+        'reservedCount', coalesce((v_run.summary->>'reservedCount')::integer, 0),
+        'blockerCount', jsonb_array_length(coalesce(v_run.blockers, '[]'::jsonb))
+    );
 
     OPEN p_result FOR SELECT v_run.id::text AS id, v_run.state, v_run.version,
         v_run.source_version AS "sourceVersion", v_run.expires_at AS "expiresAt",
         v_run.year, v_run.from_month AS "fromMonth", v_run.to_month AS "toMonth",
         v_run.mode, to_jsonb(v_run.codes) AS codes, v_run.reason,
-        v_run.created_by AS "createdBy", v_run.decided_by AS "decidedBy",
-        v_run.decision, v_run.decision_note AS "decisionNote",
-        v_run.applied_by AS "appliedBy", v_run.applied_at AS "appliedAt",
-        v_run.summary, v_lines AS rows, v_run.blockers, v_run.history;
+        v_run.created_by AS "createdBy", v_creator_name AS "createdByName",
+        v_run.decided_by AS "approvedBy", v_approver_name AS "approvedByName",
+        v_run.decided_by AS "decidedBy", v_run.decision, v_run.decision_note AS "decisionNote",
+        v_run.decided_at AS "decidedAt", v_run.applied_by AS "appliedBy", v_run.applied_at AS "appliedAt",
+        v_run.restore_of_run_id::text AS "restoreOfRunId",
+        v_page AS page, v_size AS size, v_total_rows AS "totalRows",
+        v_summary AS summary, v_lines AS rows, v_run.blockers, v_decisions AS decisions, v_run.history;
 END $$;
 
 REVOKE ALL ON portal_v2.renumber_active_tx FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION portal_v2.renumber_source_version(text,integer),
     portal_v2.renumber_norm_code(text),
     portal_v2.renumber_suffix(text,text) FROM PUBLIC;
-REVOKE EXECUTE ON PROCEDURE portal_v2.renumber_preview_v1(text,refcursor),
+REVOKE EXECUTE ON PROCEDURE portal_v2.renumber_list_v1(text,refcursor),
+    portal_v2.renumber_preview_v1(text,refcursor),
     portal_v2.renumber_submit_v1(text,refcursor),
     portal_v2.renumber_decide_v1(text,refcursor),
     portal_v2.renumber_apply_v1(text,refcursor),

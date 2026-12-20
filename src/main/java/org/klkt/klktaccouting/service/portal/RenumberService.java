@@ -1,6 +1,7 @@
 package org.klkt.klktaccouting.service.portal;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.klkt.klktaccouting.repository.portal.RenumberRepository;
 import org.springframework.stereotype.Service;
@@ -15,9 +16,11 @@ import java.util.UUID;
 public class RenumberService {
     private static final Set<String> MODES = Set.of("number", "book", "both");
     private final RenumberRepository repository;
+    private final ObjectMapper mapper;
 
-    public RenumberService(RenumberRepository repository) {
+    public RenumberService(RenumberRepository repository, ObjectMapper mapper) {
         this.repository = repository;
+        this.mapper = mapper;
     }
 
     private ObjectNode verifiedScope(JsonNode context) throws SQLException {
@@ -25,6 +28,27 @@ public class RenumberService {
             throw new SQLException("Thiếu ngữ cảnh đơn vị hoặc phiên đăng nhập.", "V0403");
         }
         return context.deepCopy();
+    }
+
+    public JsonNode list(JsonNode context, JsonNode query) throws SQLException {
+        ObjectNode params = verifiedScope(context);
+        int page = Math.max(1, query.path("page").asInt(1));
+        int size = Math.max(1, Math.min(100, query.path("size").asInt(30)));
+        params.put("page", page).put("size", size);
+        if (query.hasNonNull("year")) params.put("year", query.get("year").asInt());
+        if (query.hasNonNull("state") && !query.get("state").asText().isBlank()) {
+            params.put("state", query.get("state").asText().strip().toLowerCase());
+        }
+        JsonNode rows = repository.list(params);
+        long total = rows.isEmpty() ? 0L : rows.get(0).path("total").asLong(rows.size());
+        ObjectNode out = mapper.createObjectNode().put("total", total).put("page", page).put("size", size);
+        var items = out.putArray("items");
+        for (JsonNode row : rows) {
+            ObjectNode item = row.deepCopy();
+            item.remove("total");
+            items.add(item);
+        }
+        return out;
     }
 
     public JsonNode preview(JsonNode context, JsonNode input) throws SQLException {
@@ -38,9 +62,11 @@ public class RenumberService {
                 || !MODES.contains(mode) || reason.isEmpty() || reason.length() > 500) {
             throw new IllegalArgumentException("Kiểm tra năm, khoảng tháng mở, chế độ và lý do (1–500 ký tự).");
         }
+        int page = Math.max(1, input.path("page").asInt(1));
+        int size = Math.max(1, Math.min(100, input.path("size").asInt(30)));
         ObjectNode params = verifiedScope(context)
                 .put("year", year).put("fromMonth", fromMonth).put("toMonth", toMonth)
-                .put("mode", mode).put("reason", reason);
+                .put("mode", mode).put("reason", reason).put("page", page).put("size", size);
         if (input.has("codes") && input.get("codes").isArray()) params.set("codes", input.get("codes"));
         if (input.hasNonNull("restoreOfRunId")) params.put("restoreOfRunId", input.get("restoreOfRunId").asText().strip());
         return repository.preview(params).required(0);
@@ -75,7 +101,11 @@ public class RenumberService {
     }
 
     public JsonNode read(JsonNode context) throws SQLException {
-        return repository.read(verifiedScope(context)).required(0);
+        ObjectNode params = verifiedScope(context);
+        int page = Math.max(1, params.path("page").asInt(1));
+        int size = Math.max(1, Math.min(100, params.path("size").asInt(30)));
+        params.put("page", page).put("size", size);
+        return repository.read(params).required(0);
     }
 
     private ObjectNode requireTransitionFields(JsonNode context, JsonNode input) throws SQLException {

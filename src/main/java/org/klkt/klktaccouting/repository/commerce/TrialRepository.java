@@ -23,6 +23,10 @@ public class TrialRepository {
         return database.executeProcedureToJson("commerce.trial_extend_v2", Map.of("p_params", params.toString()));
     }
 
+    public JsonNode opsListExtensions(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("commerce.trial_extension_list_v1", Map.of("p_params", params.toString()));
+    }
+
     public JsonNode opsDecideExtension(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("commerce.trial_extension_decide_v1", Map.of("p_params", params.toString()));
     }
@@ -37,6 +41,10 @@ public class TrialRepository {
 
     public JsonNode sample(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("commerce.trial_sample_v2", Map.of("p_params", params.toString()));
+    }
+
+    public JsonNode resolveSample(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("commerce.trial_sample_read_v1", Map.of("p_params", params.toString()));
     }
 
     public JsonNode notices(JsonNode params) throws SQLException {

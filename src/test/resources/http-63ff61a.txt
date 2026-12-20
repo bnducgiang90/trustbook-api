@@ -42,6 +42,7 @@ GET /api/commerce/ops/quotes
 GET /api/commerce/ops/receipts
 GET /api/commerce/ops/requests
 GET /api/commerce/ops/staff
+GET /api/commerce/ops/trial-extensions
 GET /api/commerce/ops/unit-admins
 GET /api/commerce/pending
 GET /api/commerce/plan-copy
@@ -76,6 +77,7 @@ GET /api/portal/opening/{tab}/columns
 GET /api/portal/opening/{tab}/export
 GET /api/portal/partner-merges
 GET /api/portal/periods
+GET /api/portal/renumber
 GET /api/portal/renumber/{id}
 GET /api/portal/settings/vouchers
 GET /api/portal/shares/mine

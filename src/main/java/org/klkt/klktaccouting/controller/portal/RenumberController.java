@@ -30,6 +30,18 @@ public class RenumberController {
         return scope;
     }
 
+    @GetMapping
+    public JsonNode list(@RequestAttribute("user") Map<String, Object> user,
+                         @RequestParam(required = false) Integer year,
+                         @RequestParam(required = false) String state,
+                         @RequestParam(defaultValue = "1") int page,
+                         @RequestParam(defaultValue = "30") int size) throws SQLException {
+        ObjectNode query = mapper.createObjectNode().put("page", page).put("size", size);
+        if (year != null) query.put("year", year);
+        if (state != null && !state.isBlank()) query.put("state", state.strip());
+        return service.list(context(user), query);
+    }
+
     @PostMapping("/preview")
     public JsonNode preview(@RequestAttribute("user") Map<String, Object> user,
                             @RequestBody JsonNode input) throws SQLException {
@@ -59,7 +71,9 @@ public class RenumberController {
 
     @GetMapping("/{id}")
     public JsonNode read(@RequestAttribute("user") Map<String, Object> user,
-                         @PathVariable UUID id) throws SQLException {
-        return service.read(context(user).put("id", id.toString()));
+                         @PathVariable UUID id,
+                         @RequestParam(defaultValue = "1") int page,
+                         @RequestParam(defaultValue = "30") int size) throws SQLException {
+        return service.read(context(user).put("id", id.toString()).put("page", page).put("size", size));
     }
 }

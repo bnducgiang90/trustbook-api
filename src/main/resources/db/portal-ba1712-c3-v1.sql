@@ -65,10 +65,12 @@ CREATE TABLE IF NOT EXISTS portal_v2.cost_run (
     apply_request_id uuid,
     summary jsonb NOT NULL DEFAULT '{}'::jsonb,
     affected_scopes jsonb NOT NULL DEFAULT '[]'::jsonb,
+    scope_rows jsonb NOT NULL DEFAULT '[]'::jsonb,
     blockers jsonb NOT NULL DEFAULT '[]'::jsonb,
     postings jsonb NOT NULL DEFAULT '[]'::jsonb,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE portal_v2.cost_run ADD COLUMN IF NOT EXISTS scope_rows jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS cost_run_apply_req_uq ON portal_v2.cost_run (mst, apply_request_id) WHERE apply_request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS cost_run_unit_year ON portal_v2.cost_run (mst, year, created_at DESC);
 
@@ -179,6 +181,7 @@ DECLARE
     v_start date := make_date(p_year, 1, 1);
     v_blockers jsonb := '[]'::jsonb;
     v_affected jsonb := '[]'::jsonb;
+    v_scope_rows jsonb := '[]'::jsonb;
     v_rows jsonb := '[]'::jsonb;
     v_postings jsonb := '[]'::jsonb;
     v_scopes text[] := '{}';
@@ -603,18 +606,104 @@ BEGIN
             'message', 'Phát hiện vòng lặp điều chuyển kho không xác định được giá vốn.');
     END IF;
 
-    -- Build affectedScopes, rows, postings, and summary for [p_from, p_to]
+    -- Build affectedScopes, scope summary rows, movements, postings, and summary for [p_from, p_to] (QA-09)
     SELECT coalesce(jsonb_agg(jsonb_build_object(
         'warehouse', s.warehouse, 'itemCode', s.item_code, 'account', s.account
     ) ORDER BY s.warehouse COLLATE "C", s.item_code COLLATE "C", s.account COLLATE "C"), '[]'::jsonb)
     INTO v_affected
     FROM (SELECT DISTINCT warehouse, item_code, account FROM _c3_moves WHERE warehouse <> '' AND item_code <> '' AND account <> '') s;
 
+    -- Aggregated scope summary rows per (warehouse, itemId, itemCode, itemName, account)
+    WITH distinct_scopes AS (
+        SELECT DISTINCT warehouse, item_code, account
+        FROM _c3_moves
+        WHERE warehouse <> '' AND item_code <> '' AND account <> ''
+    ), scope_calc AS (
+        SELECT s.warehouse,
+               coalesce(i.id::text, '') AS item_id,
+               s.item_code,
+               coalesce(i.name, s.item_code) AS item_name,
+               s.account,
+               coalesce(o.qty, 0)
+                   + coalesce((SELECT sum(CASE WHEN pm.direction IN ('in','transfer_in') THEN pm.qty ELSE -pm.qty END)
+                               FROM _c3_moves pm
+                               WHERE pm.warehouse = s.warehouse AND pm.item_code = s.item_code AND pm.account = s.account
+                                 AND pm.move_date < p_from), 0) AS open_qty,
+               coalesce(o.amount, 0)
+                   + coalesce((SELECT sum(CASE WHEN pm.direction IN ('in','transfer_in') THEN coalesce(pm.computed_amount, pm.amount, 0)
+                                               ELSE -coalesce(pm.computed_amount, 0) END)
+                               FROM _c3_moves pm
+                               WHERE pm.warehouse = s.warehouse AND pm.item_code = s.item_code AND pm.account = s.account
+                                 AND pm.move_date < p_from), 0) AS open_amt,
+               coalesce((SELECT sum(cm.qty) FROM _c3_moves cm
+                         WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                           AND cm.move_date >= p_from AND cm.move_date <= p_to AND cm.direction IN ('in','transfer_in')), 0) AS in_qty,
+               coalesce((SELECT sum(coalesce(cm.computed_amount, cm.amount, 0)) FROM _c3_moves cm
+                         WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                           AND cm.move_date >= p_from AND cm.move_date <= p_to AND cm.direction IN ('in','transfer_in')), 0) AS in_amt,
+               coalesce((SELECT sum(cm.qty) FROM _c3_moves cm
+                         WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                           AND cm.move_date >= p_from AND cm.move_date <= p_to AND cm.direction IN ('out','transfer_out')), 0) AS out_qty,
+               coalesce((SELECT sum(coalesce(cm.computed_amount, 0)) FROM _c3_moves cm
+                         WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                           AND cm.move_date >= p_from AND cm.move_date <= p_to AND cm.direction IN ('out','transfer_out')), 0) AS out_amt,
+               coalesce((SELECT sum(coalesce(cm.computed_amount - cm.posted_amount, 0)) FROM _c3_moves cm
+                         WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                           AND cm.move_date >= p_from AND cm.move_date <= p_to
+                           AND cm.direction IN ('out','transfer_out','transfer_in') AND cm.computed_amount IS NOT NULL), 0) AS diff_amt,
+               coalesce((SELECT bool_or(cm.provisional) FROM _c3_moves cm
+                         WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                           AND cm.move_date >= p_from AND cm.move_date <= p_to), false) AS is_prov,
+               (SELECT cm.closing_qty FROM _c3_moves cm
+                WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                  AND cm.move_date <= p_to ORDER BY cm.seq DESC LIMIT 1) AS last_qty,
+               (SELECT cm.closing_amount FROM _c3_moves cm
+                WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                  AND cm.move_date <= p_to ORDER BY cm.seq DESC LIMIT 1) AS last_amt
+        FROM distinct_scopes s
+        LEFT JOIN portal_v2.item i ON i.mst = p_mst AND i.code = s.item_code
+        LEFT JOIN portal_v2.item_opening o ON o.mst = p_mst AND o.year = p_year AND o.warehouse = s.warehouse
+            AND o.item_id = i.id AND o.account = s.account AND o.confirmed
+    )
     SELECT coalesce(jsonb_agg(jsonb_build_object(
-        'voucherId', m.voucher_id, 'lineId', m.line_id, 'moveDate', m.move_date::text,
-        'direction', m.direction, 'warehouse', m.warehouse, 'itemCode', m.item_code, 'account', m.account,
+        'warehouse', sc.warehouse,
+        'itemId', sc.item_id,
+        'itemCode', sc.item_code,
+        'itemName', sc.item_name,
+        'account', sc.account,
+        'openingQty', trim_scale(sc.open_qty)::text,
+        'openingAmount', trim_scale(round(sc.open_amt, 0))::text,
+        'inQty', trim_scale(sc.in_qty)::text,
+        'inAmount', trim_scale(round(sc.in_amt, 0))::text,
+        'outQty', trim_scale(sc.out_qty)::text,
+        'outAmount', trim_scale(round(sc.out_amt, 0))::text,
+        'closingQty', trim_scale(coalesce(sc.last_qty, sc.open_qty + sc.in_qty - sc.out_qty))::text,
+        'closingAmount', trim_scale(round(coalesce(sc.last_amt, sc.open_amt + sc.in_amt - sc.out_amt), 0))::text,
+        'unitCost', CASE WHEN coalesce(sc.last_qty, sc.open_qty + sc.in_qty - sc.out_qty) > 0
+                         THEN trim_scale(round(coalesce(sc.last_amt, sc.open_amt + sc.in_amt - sc.out_amt)
+                                               / coalesce(sc.last_qty, sc.open_qty + sc.in_qty - sc.out_qty), 12))::text END,
+        'diffAmount', trim_scale(round(sc.diff_amt, 0))::text,
+        'provisional', sc.is_prov,
+        'costStatus', CASE WHEN sc.is_prov THEN 'provisional' ELSE 'official' END
+    ) ORDER BY sc.warehouse COLLATE "C", sc.item_code COLLATE "C", sc.account COLLATE "C"), '[]'::jsonb)
+    INTO v_scope_rows
+    FROM scope_calc sc;
+
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'movementId', m.line_id,
+        'voucherId', m.voucher_id,
+        'voucherNumber', coalesce(h.kyhieu_ct, m.voucher_id),
+        'lineId', m.line_id,
+        'date', m.move_date::text,
+        'moveDate', m.move_date::text,
+        'direction', m.direction,
+        'warehouse', m.warehouse,
+        'itemId', coalesce(i.id::text, ''),
+        'itemCode', m.item_code,
+        'account', m.account,
         'qty', trim_scale(m.qty)::text,
         'unitCost', CASE WHEN m.computed_unit IS NOT NULL THEN trim_scale(m.computed_unit)::text END,
+        'amount', CASE WHEN m.computed_amount IS NOT NULL THEN trim_scale(m.computed_amount)::text ELSE trim_scale(coalesce(m.amount, 0))::text END,
         'computedAmount', CASE WHEN m.computed_amount IS NOT NULL THEN trim_scale(m.computed_amount)::text END,
         'postedAmount', trim_scale(m.posted_amount)::text,
         'deltaAmount', CASE WHEN m.computed_amount IS NOT NULL THEN trim_scale(m.computed_amount - m.posted_amount)::text END,
@@ -630,18 +719,31 @@ BEGIN
     count(*) FILTER (WHERE m.provisional)
     INTO v_rows, v_total_in_qty, v_total_out_qty, v_total_out_amt, v_total_delta, v_prov_count
     FROM _c3_moves m
+    LEFT JOIN public.tblchungtu_hdr h ON h.mst = p_mst AND h.id = m.voucher_id
+    LEFT JOIN portal_v2.item i ON i.mst = p_mst AND i.code = m.item_code
     WHERE m.move_date >= p_from AND m.move_date <= p_to;
 
-    -- Collect delta postings for outgoing/transfer lines
+    -- Collect delta postings for outgoing/transfer lines (QA-09 contract)
     SELECT coalesce(jsonb_agg(jsonb_build_object(
-        'voucherId', m.voucher_id, 'lineId', m.line_id, 'warehouse', m.warehouse,
-        'itemCode', m.item_code, 'account', m.account,
+        'date', m.move_date::text,
+        'voucherId', m.voucher_id,
+        'voucherNumber', coalesce(h.kyhieu_ct, m.voucher_id),
+        'lineId', m.line_id,
+        'warehouse', m.warehouse,
+        'itemCode', m.item_code,
+        'account', m.account,
+        'debit', CASE WHEN m.direction = 'out' THEN '632' ELSE m.account END,
+        'credit', m.account,
         'debitAccount', CASE WHEN m.direction = 'out' THEN '632' ELSE m.account END,
         'creditAccount', m.account,
-        'deltaAmount', trim_scale(m.computed_amount - m.posted_amount)::text
+        'amount', trim_scale(m.computed_amount)::text,
+        'postedAmount', trim_scale(m.posted_amount)::text,
+        'deltaAmount', trim_scale(m.computed_amount - m.posted_amount)::text,
+        'description', format('Cập nhật giá vốn %s kho %s (%s)', m.item_code, m.warehouse, coalesce(h.kyhieu_ct, m.voucher_id))
     ) ORDER BY m.seq), '[]'::jsonb)
     INTO v_postings
     FROM _c3_moves m
+    LEFT JOIN public.tblchungtu_hdr h ON h.mst = p_mst AND h.id = m.voucher_id
     WHERE m.move_date >= p_from AND m.move_date <= p_to
       AND m.direction IN ('out', 'transfer_out', 'transfer_in')
       AND m.computed_amount IS NOT NULL
@@ -656,14 +758,20 @@ BEGIN
 
     RETURN jsonb_build_object(
         'summary', jsonb_build_object(
+            'scopeCount', jsonb_array_length(v_scope_rows),
+            'movementCount', jsonb_array_length(v_rows),
+            'postingCount', jsonb_array_length(v_postings),
+            'totalDiffAmount', trim_scale(v_total_delta)::text,
+            'totalDelta', trim_scale(v_total_delta)::text,
             'totalInQty', trim_scale(v_total_in_qty)::text,
             'totalOutQty', trim_scale(v_total_out_qty)::text,
             'totalOutAmount', trim_scale(v_total_out_amt)::text,
-            'totalDelta', trim_scale(v_total_delta)::text,
             'provisionalCount', v_prov_count,
+            'blockerCount', jsonb_array_length(v_blockers),
             'rowCount', jsonb_array_length(v_rows)
         ),
         'affectedScopes', v_affected,
+        'scopeRows', v_scope_rows,
         'rows', v_rows,
         'postings', v_postings,
         'blockers', v_blockers
@@ -774,6 +882,10 @@ DECLARE
     v_run_id uuid;
     v_expires timestamptz := now() + interval '15 minutes';
     v_row jsonb;
+    v_page integer := greatest(1, coalesce((p->>'page')::integer, 1));
+    v_size integer := greatest(1, least(100, coalesce((p->>'size')::integer, 30)));
+    v_total_rows integer;
+    v_paged_rows jsonb;
 BEGIN
     IF v_mst IS NULL OR v_uid IS NULL OR v_from IS NULL OR v_to IS NULL OR v_from > v_to THEN
         PERFORM portal_v2.fail('V0400', 'validation_failed', 'Chọn khoảng ngày tính giá vốn hợp lệ.');
@@ -795,10 +907,11 @@ BEGIN
 
     INSERT INTO portal_v2.cost_run(
         mst, year, from_date, to_date, warehouse_ids, item_ids, state, version,
-        source_version, expires_at, created_by, summary, affected_scopes, blockers, postings
+        source_version, expires_at, created_by, summary, affected_scopes, scope_rows, blockers, postings
     ) VALUES (
         v_mst, v_year, v_from, v_to, coalesce(v_whs, '{}'), coalesce(v_items, '{}'), 'preview', 1,
-        v_source_ver, v_expires, v_uid, v_calc->'summary', v_calc->'affectedScopes', v_calc->'blockers', v_calc->'postings'
+        v_source_ver, v_expires, v_uid, v_calc->'summary', v_calc->'affectedScopes',
+        coalesce(v_calc->'scopeRows', '[]'::jsonb), v_calc->'blockers', v_calc->'postings'
     ) RETURNING id INTO v_run_id;
 
     FOR v_row IN SELECT value FROM jsonb_array_elements(v_calc->'rows') LOOP
@@ -815,10 +928,20 @@ BEGIN
         );
     END LOOP;
 
+    v_total_rows := jsonb_array_length(coalesce(v_calc->'scopeRows', '[]'::jsonb));
+    SELECT coalesce(jsonb_agg(val ORDER BY ord), '[]'::jsonb) INTO v_paged_rows
+    FROM (
+        SELECT val, ord
+        FROM jsonb_array_elements(coalesce(v_calc->'scopeRows', '[]'::jsonb)) WITH ORDINALITY AS t(val, ord)
+        ORDER BY ord
+        LIMIT v_size OFFSET (v_page - 1) * v_size
+    ) s;
+
     OPEN p_result FOR SELECT v_run_id::text AS id, 'preview'::text AS state, 1 AS version,
         v_source_ver AS "sourceVersion", v_expires AS "expiresAt",
+        v_page AS page, v_size AS size, v_total_rows AS "totalRows",
         v_calc->'summary' AS summary, v_calc->'affectedScopes' AS "affectedScopes",
-        v_calc->'rows' AS movements, v_calc->'rows' AS rows,
+        v_paged_rows AS rows, v_calc->'rows' AS movements,
         v_calc->'postings' AS postings, v_calc->'blockers' AS blockers;
 END $$;
 
@@ -938,6 +1061,29 @@ BEGIN
                 CASE WHEN v_res.direction = 'out' THEN '632' ELSE v_res.account END,
                 v_res.account, v_res.delta_amount, v_uid
             );
+
+            -- QA-09 (GV07): Write/sync balanced GL adjustment entries into public.tblgiaodich_taikhoan in the SAME transaction!
+            IF v_res.direction = 'out' THEN
+                INSERT INTO public.tblgiaodich_taikhoan(
+                    mst, hdr_id, htoan_id, stt_gs, ngay_ct, noi_dung, sohieutk, so_tien_no, so_tien_co, sohieutk_doiung
+                ) VALUES (
+                    v_mst, v_res.voucher_id, 'COST-' || left(v_run_id::text, 8) || '-' || v_res.id || '-D',
+                    (SELECT h.stt_gs FROM public.tblchungtu_hdr h WHERE h.mst = v_mst AND h.id = v_res.voucher_id LIMIT 1),
+                    v_res.move_date,
+                    format('Giá vốn %s kho %s', v_res.item_code, v_res.warehouse),
+                    CASE WHEN v_res.delta_amount >= 0 THEN '632' ELSE v_res.account END,
+                    abs(v_res.delta_amount), 0,
+                    CASE WHEN v_res.delta_amount >= 0 THEN v_res.account ELSE '632' END
+                ), (
+                    v_mst, v_res.voucher_id, 'COST-' || left(v_run_id::text, 8) || '-' || v_res.id || '-C',
+                    (SELECT h.stt_gs FROM public.tblchungtu_hdr h WHERE h.mst = v_mst AND h.id = v_res.voucher_id LIMIT 1),
+                    v_res.move_date,
+                    format('Giá vốn %s kho %s', v_res.item_code, v_res.warehouse),
+                    CASE WHEN v_res.delta_amount >= 0 THEN v_res.account ELSE '632' END,
+                    0, abs(v_res.delta_amount),
+                    CASE WHEN v_res.delta_amount >= 0 THEN '632' ELSE v_res.account END
+                );
+            END IF;
             v_changed := v_changed + 1;
         END IF;
 
@@ -975,9 +1121,13 @@ DECLARE
     v_mst text := nullif(btrim(p->>'mst'), '');
     v_uid text := nullif(btrim(p->>'uid'), '');
     v_run_id uuid := (p->>'id')::uuid;
+    v_page integer := greatest(1, coalesce((p->>'page')::integer, 1));
+    v_size integer := greatest(1, least(100, coalesce((p->>'size')::integer, 30)));
     v_run portal_v2.cost_run%rowtype;
     v_scope jsonb;
-    v_rows jsonb;
+    v_movements jsonb;
+    v_paged_rows jsonb;
+    v_total_rows integer;
 BEGIN
     SELECT * INTO v_run FROM portal_v2.cost_run WHERE mst = v_mst AND id = v_run_id;
     IF NOT FOUND THEN
@@ -991,10 +1141,14 @@ BEGIN
     END LOOP;
 
     SELECT coalesce(jsonb_agg(jsonb_build_object(
-        'voucherId', r.voucher_id, 'lineId', r.line_id, 'moveDate', r.move_date::text,
-        'direction', r.direction, 'warehouse', r.warehouse, 'itemCode', r.item_code, 'account', r.account,
+        'movementId', r.line_id, 'voucherId', r.voucher_id,
+        'voucherNumber', coalesce(h.kyhieu_ct, r.voucher_id),
+        'lineId', r.line_id, 'date', r.move_date::text, 'moveDate', r.move_date::text,
+        'direction', r.direction, 'warehouse', r.warehouse,
+        'itemId', coalesce(i.id::text, ''), 'itemCode', r.item_code, 'account', r.account,
         'qty', trim_scale(r.qty)::text,
         'unitCost', CASE WHEN r.unit_cost IS NOT NULL THEN trim_scale(r.unit_cost)::text END,
+        'amount', CASE WHEN r.computed_amount IS NOT NULL THEN trim_scale(r.computed_amount)::text ELSE trim_scale(r.posted_amount)::text END,
         'computedAmount', CASE WHEN r.computed_amount IS NOT NULL THEN trim_scale(r.computed_amount)::text END,
         'postedAmount', trim_scale(r.posted_amount)::text,
         'deltaAmount', trim_scale(r.delta_amount)::text,
@@ -1002,13 +1156,26 @@ BEGIN
         'closingAmount', trim_scale(r.closing_amount)::text,
         'provisional', r.provisional, 'status', r.status
     ) ORDER BY r.id), '[]'::jsonb)
-    INTO v_rows
-    FROM portal_v2.cost_result r WHERE r.run_id = v_run_id;
+    INTO v_movements
+    FROM portal_v2.cost_result r
+    LEFT JOIN public.tblchungtu_hdr h ON h.mst = r.mst AND h.id = r.voucher_id
+    LEFT JOIN portal_v2.item i ON i.mst = r.mst AND i.code = r.item_code
+    WHERE r.run_id = v_run_id;
+
+    v_total_rows := jsonb_array_length(coalesce(v_run.scope_rows, '[]'::jsonb));
+    SELECT coalesce(jsonb_agg(val ORDER BY ord), '[]'::jsonb) INTO v_paged_rows
+    FROM (
+        SELECT val, ord
+        FROM jsonb_array_elements(coalesce(v_run.scope_rows, '[]'::jsonb)) WITH ORDINALITY AS t(val, ord)
+        ORDER BY ord
+        LIMIT v_size OFFSET (v_page - 1) * v_size
+    ) s;
 
     OPEN p_result FOR SELECT v_run.id::text AS id, v_run.state, v_run.version,
         v_run.source_version AS "sourceVersion", v_run.expires_at AS "expiresAt",
+        v_page AS page, v_size AS size, v_total_rows AS "totalRows",
         v_run.summary, v_run.affected_scopes AS "affectedScopes",
-        v_rows AS movements, v_rows AS rows, v_run.postings, v_run.blockers;
+        v_paged_rows AS rows, v_movements AS movements, v_run.postings, v_run.blockers;
 END $$;
 
 -- Shared period close check (F-08, GV06, GV09, R3-16)
@@ -1061,6 +1228,26 @@ BEGIN
         v_issues := v_issues || jsonb_build_object(
             'code', 'provisional_cost', 'count', v_cnt,
             'message', format('Còn %s phát sinh kho đang ở trạng thái Giá tạm, không thể khóa kỳ.', v_cnt));
+    END IF;
+
+    -- 5. QA-09 (GV07): Reconcile applied cost_posting (debit 632) vs GL tblgiaodich_taikhoan = 0
+    IF EXISTS (
+        SELECT 1 FROM (
+            SELECT coalesce(sum(cp.delta_amount) FILTER (WHERE cp.debit_account = '632'), 0) AS sub_net,
+                   coalesce((SELECT sum(g.so_tien_no - g.so_tien_co) FROM public.tblgiaodich_taikhoan g
+                             WHERE g.mst = p_mst AND g.htoan_id LIKE 'COST-%'
+                               AND g.sohieutk = '632'
+                               AND extract(year FROM g.ngay_ct)::integer = v_year
+                               AND g.ngay_ct::date <= v_month_end), 0) AS gl_net
+            FROM portal_v2.cost_posting cp
+            JOIN portal_v2.cost_run cr ON cr.id = cp.run_id
+            WHERE cp.mst = p_mst AND cp.year = v_year AND cr.to_date <= v_month_end
+        ) rec
+        WHERE rec.sub_net <> rec.gl_net
+    ) THEN
+        v_issues := v_issues || jsonb_build_object(
+            'code', 'cost_recalc_required', 'count', 1,
+            'message', 'Phát hiện chênh lệch giữa sổ chi tiết giá vốn và Sổ cái TK 632, cần tính và đối soát lại trước khi khóa kỳ.');
     END IF;
 
     RETURN jsonb_build_object('ok', jsonb_array_length(v_issues) = 0, 'issues', v_issues);
@@ -1174,10 +1361,93 @@ BEGIN
     OPEN p_result FOR SELECT found AS changed;
 END $$;
 
+-- QA-09 (GV02): Inventory NXT report with quantities, values, unit cost, and provisional status
+CREATE OR REPLACE FUNCTION portal_v2.inventory_rows_v2(p_mst text, p_from date, p_to date)
+RETURNS TABLE(
+    code text, name text, warehouse text,
+    opening_qty numeric, incoming numeric, outgoing numeric, closing_qty numeric, on_hand numeric,
+    opening_amount numeric, incoming_amount numeric, outgoing_amount numeric, closing_amount numeric,
+    unit_cost numeric, cost_status text, provisional boolean
+) LANGUAGE sql STABLE AS $$
+    WITH year_start AS (
+        SELECT make_date(extract(year FROM p_from)::integer, 1, 1) AS ys,
+               extract(year FROM p_from)::integer AS yr
+    ), moves AS (
+        SELECT ma_vattu AS code, ten_vattu AS name, tk_no_ma_kho AS warehouse,
+               ngay_ct::date AS d, coalesce(soluong, 0) AS qty, coalesce(thanh_tien, 0) AS amt, false AS is_out
+        FROM public.tblchungtu_dtl_nhapvattu n, year_start y
+        WHERE n.mst = p_mst AND n.ngay_ct::date >= y.ys AND n.ngay_ct::date <= p_to
+        UNION ALL
+        SELECT ma_vattu AS code, ten_vattu AS name, tk_co_ma_kho AS warehouse,
+               ngay_ct::date AS d, coalesce(soluong, 0) AS qty, coalesce(thanh_tien, 0) AS amt, true AS is_out
+        FROM public.tblchungtu_dtl_xuatvattu x, year_start y
+        WHERE x.mst = p_mst AND x.ngay_ct::date >= y.ys AND x.ngay_ct::date <= p_to
+    ), flows AS (
+        SELECT m.code, max(m.name) AS name, m.warehouse,
+               coalesce(sum(CASE WHEN NOT m.is_out THEN m.qty ELSE -m.qty END) FILTER (WHERE m.d < p_from), 0) AS prior_qty,
+               coalesce(sum(CASE WHEN NOT m.is_out THEN m.amt ELSE -m.amt END) FILTER (WHERE m.d < p_from), 0) AS prior_amt,
+               coalesce(sum(m.qty) FILTER (WHERE m.d >= p_from AND NOT m.is_out), 0) AS in_qty,
+               coalesce(sum(m.amt) FILTER (WHERE m.d >= p_from AND NOT m.is_out), 0) AS in_amt,
+               coalesce(sum(m.qty) FILTER (WHERE m.d >= p_from AND m.is_out), 0) AS out_qty,
+               coalesce(sum(m.amt) FILTER (WHERE m.d >= p_from AND m.is_out), 0) AS out_amt
+        FROM moves m
+        GROUP BY m.code, m.warehouse
+    ), new_opening AS (
+        SELECT i.code, o.warehouse, max(i.name) AS name, sum(o.qty) AS qty, sum(o.amount) AS amt
+        FROM portal_v2.item_opening o
+        JOIN portal_v2.item i ON i.mst = o.mst AND i.id = o.item_id
+        CROSS JOIN year_start y
+        WHERE o.mst = p_mst AND o.year = y.yr AND o.confirmed
+        GROUP BY i.code, o.warehouse
+    ), legacy_opening AS (
+        SELECT t.ma_vattu AS code, t.ma_kho AS warehouse, max(t.ten_vattu) AS name,
+               sum(coalesce(t.luong_dau_ky, 0)) AS qty, sum(coalesce(t.gia_tri_dau_ky, 0)) AS amt
+        FROM public.tbldmvattu_hanghoa t CROSS JOIN year_start y
+        WHERE t.mst = p_mst AND t.nam::text = y.yr::text
+          AND NOT EXISTS (SELECT 1 FROM new_opening n WHERE n.code = t.ma_vattu AND n.warehouse = t.ma_kho)
+        GROUP BY t.ma_vattu, t.ma_kho
+    ), opening AS (
+        SELECT * FROM new_opening UNION ALL SELECT * FROM legacy_opening
+    ), combined AS (
+        SELECT coalesce(o.code, f.code)::text AS code,
+               coalesce(o.name, f.name)::text AS name,
+               coalesce(o.warehouse, f.warehouse)::text AS warehouse,
+               o.qty + coalesce(f.prior_qty, 0) AS open_qty,
+               coalesce(f.in_qty, 0) AS in_qty,
+               coalesce(f.out_qty, 0) AS out_qty,
+               o.qty + coalesce(f.prior_qty, 0) + coalesce(f.in_qty, 0) - coalesce(f.out_qty, 0) AS close_qty,
+               coalesce(o.qty, 0) + coalesce(f.prior_qty, 0) + coalesce(f.in_qty, 0) - coalesce(f.out_qty, 0) AS on_hand_qty,
+               o.amt + coalesce(f.prior_amt, 0) AS open_amt,
+               coalesce(f.in_amt, 0) AS in_amt,
+               coalesce(f.out_amt, 0) AS out_amt,
+               o.amt + coalesce(f.prior_amt, 0) + coalesce(f.in_amt, 0) - coalesce(f.out_amt, 0) AS close_amt,
+               (o.qty IS NULL
+                OR EXISTS (SELECT 1 FROM portal_v2.cost_dirty d CROSS JOIN year_start y
+                        WHERE d.mst = p_mst AND d.year = y.yr
+                          AND d.warehouse = coalesce(o.warehouse, f.warehouse)
+                          AND d.item_code = coalesce(o.code, f.code) AND d.dirty_from <= p_to)
+                OR EXISTS (SELECT 1 FROM portal_v2.stock_movement sm CROSS JOIN year_start y
+                           WHERE sm.mst = p_mst AND sm.year = y.yr
+                             AND sm.warehouse = coalesce(o.warehouse, f.warehouse)
+                             AND sm.item_code = coalesce(o.code, f.code)
+                             AND sm.move_date <= p_to AND sm.provisional)
+                OR (coalesce(f.out_qty, 0) > 0 AND coalesce(f.out_amt, 0) = 0)) AS is_prov
+        FROM opening o FULL JOIN flows f ON o.code = f.code AND o.warehouse = f.warehouse
+    )
+    SELECT c.code, c.name, c.warehouse,
+           c.open_qty, c.in_qty, c.out_qty, c.close_qty, c.on_hand_qty AS on_hand,
+           round(c.open_amt, 0), round(c.in_amt, 0), round(c.out_amt, 0), round(c.close_amt, 0),
+           CASE WHEN c.close_qty > 0 THEN round(c.close_amt / c.close_qty, 6) ELSE NULL END AS unit_cost,
+           CASE WHEN c.is_prov THEN 'provisional' ELSE 'official' END AS cost_status,
+           c.is_prov AS provisional
+    FROM combined c;
+$$;
+
 REVOKE EXECUTE ON FUNCTION portal_v2.user_can_access_warehouse(text,text,text,boolean),
     portal_v2.cost_source_version(text,integer,date),
     portal_v2.compute_stock_cost(text,integer,date,date,text[],text[],text,boolean),
-    portal_v2.cost_close_check(text,date) FROM PUBLIC;
+    portal_v2.cost_close_check(text,date),
+    portal_v2.inventory_rows_v2(text,date,date) FROM PUBLIC;
 REVOKE EXECUTE ON PROCEDURE portal_v2.cost_reference_v1(text,refcursor),
     portal_v2.cost_preview_v1(text,refcursor),
     portal_v2.cost_apply_v1(text,refcursor),

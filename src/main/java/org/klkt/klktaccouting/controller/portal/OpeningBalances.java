@@ -3,6 +3,7 @@ package org.klkt.klktaccouting.controller.portal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.klkt.klktaccouting.exception.VoucherRuleErrors;
 import org.klkt.klktaccouting.service.portal.OpeningService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -14,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import java.util.Map;
 
 @RestController
+@VoucherRuleErrors
 @RequestMapping("/api/portal/opening")
 public class OpeningBalances {
     private final OpeningService opening;

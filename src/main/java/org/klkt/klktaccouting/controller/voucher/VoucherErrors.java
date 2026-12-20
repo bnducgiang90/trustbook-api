@@ -54,6 +54,7 @@ public class VoucherErrors {
             try {
                 var parsed = JSON.readTree(detail);
                 if (parsed.hasNonNull("code")) result.put("code", parsed.get("code").asText());
+                if (parsed.hasNonNull("existing")) result.set("existing", parsed.get("existing"));
                 if (parsed.path("errors").isArray()) parsed.get("errors").forEach(errors::add);
                 if (parsed.path("issues").isArray()) parsed.get("issues").forEach(issues::add);
                 else if (parsed.path("errors").isArray()) parsed.get("errors").forEach(issues::add);

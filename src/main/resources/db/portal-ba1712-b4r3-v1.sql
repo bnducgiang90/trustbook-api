@@ -455,6 +455,20 @@ BEGIN
                     v_acc := nullif(btrim(coalesce(v_alloc->>'account', '')), '');
                     v_subj := nullif(btrim(coalesce(v_alloc->>'subjectId', '')), '');
 
+                    -- QA-06: Enforce the exact 11 canonical ALLOCATION_ROLES (never silently ignore unknown roles!)
+                    IF v_role IS NULL OR v_role NOT IN (
+                        'goods', 'tax_deductible', 'tax_non_deductible', 'tax_allocated', 'tax_output',
+                        'fee', 'payment', 'cogs', 'asset_cost', 'asset_decrease', 'asset_depreciation'
+                    ) THEN
+                        v_issues := v_issues || jsonb_build_object(
+                            'code', 'validation_failed', 'severity', 'error', 'tab', v_tab, 'row', v_idx,
+                            'field', 'role', 'entryId', v_eid, 'currency', v_currency,
+                            'expected', 'goods|tax_deductible|tax_non_deductible|tax_allocated|tax_output|fee|payment|cogs|asset_cost|asset_decrease|asset_depreciation',
+                            'actual', coalesce(v_role, ''), 'delta', NULL,
+                            'message', format('TAB %s dòng %s · Vai trò phân bổ "%s" không hợp lệ.', v_tab, v_idx, coalesce(v_role, '')));
+                        CONTINUE;
+                    END IF;
+
                     -- Resolve entryId -> entry index
                     v_entry_idx := NULL;
                     IF v_eid IS NOT NULL AND v_entry_map ? v_eid THEN
@@ -474,10 +488,12 @@ BEGIN
 
                     v_entry := v_entries->(v_entry_idx - 1);
 
-                    -- Default side by role when omitted
+                    -- Default side by (tab, role) when omitted
                     IF v_side IS NULL THEN
                         v_side := CASE
-                            WHEN v_role IN ('payable','tax_output','asset_decrease','revenue') THEN 'credit'
+                            WHEN v_role IN ('tax_output', 'asset_decrease') THEN 'credit'
+                            WHEN v_role = 'goods' AND v_tab IN ('invoiceOut', 'stockOut') THEN 'credit'
+                            WHEN v_role = 'payment' AND v_tab IN ('invoiceIn', 'stockIn') THEN 'credit'
                             ELSE 'debit'
                         END;
                     END IF;
@@ -535,26 +551,40 @@ BEGIN
                                 - coalesce(nullif(btrim(coalesce(v_row->>'giamTru', v_row->>'chietKhau', '')), '')::numeric, 0);
                         ELSIF v_group.role IN ('tax_deductible','tax_non_deductible','tax_allocated') AND coalesce(v_row->>'tienThue','') ~ '^-?\d+(\.\d+)?$' THEN
                             v_expected := (v_row->>'tienThue')::numeric;
-                        ELSIF v_group.role IN ('payable','payment') AND coalesce(v_row->>'tongTien','') ~ '^-?\d+(\.\d+)?$' THEN
+                        ELSIF v_group.role = 'fee' AND coalesce(v_row->>'chiPhi','') ~ '^-?\d+(\.\d+)?$' THEN
+                            v_expected := (v_row->>'chiPhi')::numeric;
+                        ELSIF v_group.role = 'payment' AND coalesce(v_row->>'tongTien','') ~ '^-?\d+(\.\d+)?$' THEN
                             v_expected := (v_row->>'tongTien')::numeric;
                         END IF;
                     ELSIF v_tab = 'invoiceOut' THEN
-                        IF v_group.role IN ('goods','revenue') AND coalesce(v_row->>'tienHang','') ~ '^-?\d+(\.\d+)?$' THEN
+                        IF v_group.role = 'goods' AND coalesce(v_row->>'tienHang','') ~ '^-?\d+(\.\d+)?$' THEN
                             v_expected := (v_row->>'tienHang')::numeric
                                 - coalesce(nullif(btrim(coalesce(v_row->>'giamTru', v_row->>'chietKhau', '')), '')::numeric, 0);
                         ELSIF v_group.role = 'tax_output' AND coalesce(v_row->>'tienThue','') ~ '^-?\d+(\.\d+)?$' THEN
                             v_expected := (v_row->>'tienThue')::numeric;
-                        ELSIF v_group.role IN ('receivable','payment') AND coalesce(v_row->>'tongTien','') ~ '^-?\d+(\.\d+)?$' THEN
+                        ELSIF v_group.role = 'fee' AND coalesce(v_row->>'chiPhi','') ~ '^-?\d+(\.\d+)?$' THEN
+                            v_expected := (v_row->>'chiPhi')::numeric;
+                        ELSIF v_group.role = 'payment' AND coalesce(v_row->>'tongTien','') ~ '^-?\d+(\.\d+)?$' THEN
                             v_expected := (v_row->>'tongTien')::numeric;
                         END IF;
                     ELSIF v_tab = 'stockIn' THEN
                         IF v_group.role = 'goods' AND coalesce(v_row->>'thanhTien','') ~ '^-?\d+(\.\d+)?$' THEN
                             v_expected := (v_row->>'thanhTien')::numeric
+                                + CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_row->'allocations') a WHERE a->>'role' = 'tax_non_deductible')
+                                       THEN 0 ELSE coalesce(nullif(btrim(coalesce(v_row->>'thueKhongKhauTru','')), '')::numeric, 0) END
+                                + CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_row->'allocations') a WHERE a->>'role' = 'fee')
+                                       THEN 0 ELSE coalesce(nullif(btrim(coalesce(v_row->>'chiPhi','')), '')::numeric, 0) END;
+                        ELSIF v_group.role = 'tax_non_deductible' AND coalesce(v_row->>'thueKhongKhauTru','') ~ '^-?\d+(\.\d+)?$' THEN
+                            v_expected := (v_row->>'thueKhongKhauTru')::numeric;
+                        ELSIF v_group.role = 'fee' AND coalesce(v_row->>'chiPhi','') ~ '^-?\d+(\.\d+)?$' THEN
+                            v_expected := (v_row->>'chiPhi')::numeric;
+                        ELSIF v_group.role = 'payment' AND coalesce(v_row->>'thanhTien','') ~ '^-?\d+(\.\d+)?$' THEN
+                            v_expected := (v_row->>'thanhTien')::numeric
                                 + coalesce(nullif(btrim(coalesce(v_row->>'thueKhongKhauTru','')), '')::numeric, 0)
                                 + coalesce(nullif(btrim(coalesce(v_row->>'chiPhi','')), '')::numeric, 0);
                         END IF;
                     ELSIF v_tab = 'stockOut' THEN
-                        IF v_group.role IN ('goods','revenue','receivable') AND coalesce(v_row->>'thanhTienBan','') ~ '^-?\d+(\.\d+)?$' THEN
+                        IF v_group.role IN ('goods','payment') AND coalesce(v_row->>'thanhTienBan','') ~ '^-?\d+(\.\d+)?$' THEN
                             v_expected := (v_row->>'thanhTienBan')::numeric;
                         ELSIF v_group.role = 'cogs' THEN
                             IF coalesce(v_row->>'thanhTien','') ~ '^-?\d+(\.\d+)?$' THEN
@@ -1305,8 +1335,10 @@ BEGIN
         history = history || jsonb_build_object(
             'action', 'reopen',
             'actor', actor,
+            'reopenedBy', actor,
             'reason', v_reason,
             'at', now(),
+            'reopenedAt', now(),
             'snapshotId', v_snap_id,
             'priorVersion', v.version,
             'priorApprovedBy', v.approved_by,
@@ -1379,9 +1411,25 @@ DECLARE
     v_uid text := nullif(btrim(p->>'uid'), '');
     v_day date := portal_v2.voucher_day(p->>'day');
     v_hdr text := nullif(btrim(p->>'hdrId'), '');
+    v_num text := nullif(btrim(p->>'voucherNumber'), '');
+    v_stt integer := nullif(btrim(p->>'sttGs'), '')::integer;
     v_doc jsonb := p->'payload';
     v_row jsonb;
 BEGIN
+    -- QA-14 (F-08 R3-15): Ensure allocated voucher_number and stt_gs are synced onto tblchungtu_hdr & tblgiaodich_taikhoan
+    IF v_mst IS NOT NULL AND v_hdr IS NOT NULL THEN
+        IF v_num IS NOT NULL OR v_stt IS NOT NULL THEN
+            UPDATE public.tblchungtu_hdr
+            SET kyhieu_ct = CASE WHEN nullif(btrim(kyhieu_ct), '') IS NULL THEN coalesce(v_num, kyhieu_ct) ELSE kyhieu_ct END,
+                stt_gs = CASE WHEN stt_gs IS NULL THEN coalesce(v_stt, stt_gs) ELSE stt_gs END
+            WHERE mst = v_mst AND id = v_hdr;
+        END IF;
+        IF v_stt IS NOT NULL THEN
+            UPDATE public.tblgiaodich_taikhoan
+            SET stt_gs = v_stt
+            WHERE mst = v_mst AND hdr_id = v_hdr AND stt_gs IS DISTINCT FROM v_stt;
+        END IF;
+    END IF;
     IF v_mst IS NOT NULL AND v_day IS NOT NULL THEN
         FOR v_row IN SELECT value FROM jsonb_array_elements(portal_v2.rows_of(v_doc, 'stockIn')) LOOP
             PERFORM portal_v2.mark_cost_dirty(v_mst, v_day,
@@ -1398,7 +1446,83 @@ BEGIN
                 'core_direct_post', v_hdr, v_uid);
         END LOOP;
     END IF;
-    OPEN p_result FOR SELECT true AS ok;
+    OPEN p_result FOR SELECT true AS ok, v_num AS voucher_number, v_stt AS stt_gs;
+END $$;
+
+-- QA-05: Expose may_reopen & approved_by_name in portal_v2.review_queue_v1 and purchase.workspace_v1
+CREATE OR REPLACE PROCEDURE portal_v2.review_queue_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    args jsonb := p_params::jsonb;
+    v_mst text := args->>'mst';
+    actor text := args->>'uid';
+BEGIN
+    OPEN p_result FOR
+    SELECT v.id, v.day, v.kind, v.title, v.state, v.version, v.header_id,
+           coalesce(v.voucher_number, h.kyhieu_ct) AS voucher_number,
+           coalesce(v.stt_gs, h.stt_gs) AS stt_gs,
+           v.payload::text AS body, v.history::text AS history,
+           v.signing_required, v.signed_by, v.approved_by,
+           (SELECT coalesce(nullif(btrim(u.fullname), ''), u.username)
+            FROM public.k_users u WHERE u.u_id = v.approved_by LIMIT 1) AS approved_by_name,
+           EXISTS (SELECT 1 FROM portal_v2.voucher_signer s WHERE s.mst = v.mst AND s.uid = m.uid)
+               AND v.approved_by <> m.uid AND v.author <> m.uid AS may_sign,
+           v.author = m.uid AS mine,
+           m.reviewer AND v.author <> m.uid AS may_review,
+           EXISTS (SELECT 1 FROM portal_v2.unit_permission up
+                   WHERE up.mst = v.mst AND up.user_id = m.uid AND up.permission = 'voucher.reopen')
+               AND v.author <> m.uid AS may_reopen,
+           portal_v2.invoice_status(v.mst, v.header_id) AS invoice_status,
+           CASE WHEN v.header_id IS NULL THEN '[]'::jsonb ELSE portal_v2.invoice_lines(v.mst, v.header_id) END AS invoice_lines
+    FROM portal_v2.voucher_review v
+    JOIN purchase.member m USING(mst)
+    LEFT JOIN public.tblchungtu_hdr h ON h.mst = v.mst AND h.id = v.header_id
+    WHERE m.mst = v_mst AND m.uid = actor AND (m.reviewer OR v.author = m.uid)
+      AND extract(year FROM v.day) = (args->>'year')::int
+    ORDER BY v.day DESC, v.id;
+END $$;
+
+CREATE OR REPLACE PROCEDURE purchase.workspace_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_actor text := p->>'uid';
+    unit_id text := p->>'mst';
+    first_day date := (p->>'month')::date;
+    workspace_data jsonb;
+    v_has_reopen boolean;
+    v_docs jsonb;
+BEGIN
+    workspace_data := purchase.workspace(v_actor, unit_id, first_day);
+    v_has_reopen := EXISTS (
+        SELECT 1 FROM portal_v2.unit_permission up
+        WHERE up.mst = unit_id AND up.user_id = v_actor AND up.permission = 'voucher.reopen'
+    );
+    SELECT coalesce(jsonb_agg(
+        d || jsonb_build_object(
+            'may_reopen', (v_has_reopen AND NOT coalesce((d->>'mine')::boolean, false)),
+            'approved_by_name', (
+                SELECT h->>'actor' FROM jsonb_array_elements(coalesce(d->'history', '[]'::jsonb)) h
+                WHERE h->>'action' = 'APPROVE' ORDER BY h->>'at' DESC LIMIT 1
+            )
+        )
+    ), '[]'::jsonb) INTO v_docs
+    FROM jsonb_array_elements(coalesce(workspace_data->'docs', '[]'::jsonb)) d;
+
+    OPEN p_result FOR
+    SELECT (workspace_data || jsonb_build_object(
+        'docs', v_docs,
+        'may_reopen', v_has_reopen,
+        'payments', coalesce((
+            SELECT jsonb_agg(jsonb_build_object('id', pay.id, 'receipt', pay.receipt, 'amount', pay.amount,
+                        'day', pay.day::text, 'header_id', pay.header_id,
+                        'voucher_number', h.kyhieu_ct, 'stt_gs', h.stt_gs) ORDER BY pay.created_at)
+            FROM purchase.payment pay JOIN purchase.receipt r ON r.id = pay.receipt
+            LEFT JOIN public.tblchungtu_hdr h ON h.mst = r.mst AND h.id = pay.header_id
+            JOIN purchase.member m ON m.mst = r.mst
+            WHERE m.uid = v_actor AND r.mst = unit_id AND r.month = first_day
+        ), '[]'::jsonb)
+    )) AS data;
 END $$;
 
 -- Update purchase.change_receipt (C003): add REOPEN action (P03/F-09), enforce assert_number_scope on SUBMIT/APPROVE,

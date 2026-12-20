@@ -129,13 +129,18 @@ class Ba1712C3DatabaseTests {
         var preview = one("portal_v2.cost_preview_v1", json.createObjectNode().put("mst", mst).put("uid", "boss")
                 .put("from", "2026-01-01").put("to", "2026-01-31"));
         assertTrue(preview.get("blockers").isEmpty());
-        var rows = preview.get("rows");
-        assertEquals(3, rows.size());
-        assertEquals("550000", rows.get(1).get("computedAmount").asText());
-        assertEquals("20", rows.get(2).get("closingQty").asText());
-        assertEquals("2300000", rows.get(2).get("closingAmount").asText());
+        // QA-09: rows[] has scope summaries with pagination; movements[] has per-movement lines
+        assertEquals(1, preview.get("rows").size());
+        assertEquals(1, preview.get("totalRows").asInt());
+        assertEquals("20", preview.get("rows").get(0).get("closingQty").asText());
+        assertEquals("2300000", preview.get("rows").get(0).get("closingAmount").asText());
+        var moves = preview.get("movements");
+        assertEquals(3, moves.size());
+        assertEquals("550000", moves.get(1).get("computedAmount").asText());
+        assertEquals("20", moves.get(2).get("closingQty").asText());
+        assertEquals("2300000", moves.get(2).get("closingAmount").asText());
 
-        // Apply run -> updates cost to 550000, leaves sales price 200000 / 1000000 untouched (GV02, GV07)
+        // Apply run -> updates cost to 550000, posts balanced GL 632/156 in tblgiaodich_taikhoan, leaves sales price untouched (GV02, GV07)
         String reqId = UUID.randomUUID().toString();
         var applied = one("portal_v2.cost_apply_v1", json.createObjectNode().put("mst", mst).put("uid", "boss")
                 .put("id", preview.get("id").asText()).put("requestId", reqId).put("version", 1)
@@ -143,6 +148,7 @@ class Ba1712C3DatabaseTests {
         assertEquals("applied", applied.get("state").asText());
         assertEquals("550000", scalar("select thanh_tien::bigint::text from public.tblchungtu_dtl_xuatvattu where mst='" + mst + "' and id='X1'"));
         assertEquals("1000000", scalar("select thanh_tien_ban::bigint::text from public.tblchungtu_dtl_xuatvattu where mst='" + mst + "' and id='X1'"));
+        assertEquals("550000", scalar("select sum(so_tien_no)::bigint::text from public.tblgiaodich_taikhoan where mst='" + mst + "' and sohieutk='632' and htoan_id like 'COST-%'"));
 
         // Reference price after N2 is 115000
         var ref = one("portal_v2.cost_reference_v1", json.createObjectNode().put("mst", mst).put("uid", "boss")
@@ -161,7 +167,7 @@ class Ba1712C3DatabaseTests {
         var p2 = one("portal_v2.cost_preview_v1", json.createObjectNode().put("mst", mst).put("uid", "boss")
                 .put("from", "2026-01-01").put("to", "2026-01-31"));
         JsonNode rowA = null;
-        for (JsonNode r : p2.get("rows")) if ("XA".equals(r.get("lineId").asText())) rowA = r;
+        for (JsonNode r : p2.get("movements")) if ("XA".equals(r.get("lineId").asText())) rowA = r;
         assertNotNull(rowA);
         assertEquals("100", rowA.get("computedAmount").asText());
         assertEquals("0", rowA.get("closingQty").asText());
@@ -181,8 +187,8 @@ class Ba1712C3DatabaseTests {
             """.formatted(mst));
         var provPreview = one("portal_v2.cost_preview_v1", json.createObjectNode().put("mst", mst).put("uid", "boss")
                 .put("from", "2026-01-01").put("to", "2026-01-10"));
-        assertEquals("300", provPreview.get("rows").get(0).get("computedAmount").asText());
-        assertTrue(provPreview.get("rows").get(0).get("provisional").asBoolean());
+        assertEquals("300", provPreview.get("movements").get(0).get("computedAmount").asText());
+        assertTrue(provPreview.get("movements").get(0).get("provisional").asBoolean());
         assertEquals("provisional_cost", fails("portal_v2.cost_apply_v1", json.createObjectNode().put("mst", mst).put("uid", "boss")
                 .put("id", provPreview.get("id").asText()).put("requestId", UUID.randomUUID().toString())
                 .put("version", 1).put("sourceVersion", provPreview.get("sourceVersion").asText())).get("code").asText());
@@ -195,10 +201,10 @@ class Ba1712C3DatabaseTests {
         var resolved = one("portal_v2.cost_preview_v1", json.createObjectNode().put("mst", mst).put("uid", "boss")
                 .put("from", "2026-01-01").put("to", "2026-01-31"));
         assertTrue(resolved.get("blockers").isEmpty());
-        assertEquals("330", resolved.get("rows").get(0).get("computedAmount").asText());
-        assertFalse(resolved.get("rows").get(0).get("provisional").asBoolean());
-        assertEquals("1", resolved.get("rows").get(1).get("closingQty").asText());
-        assertEquals("130", resolved.get("rows").get(1).get("closingAmount").asText());
+        assertEquals("330", resolved.get("movements").get(0).get("computedAmount").asText());
+        assertFalse(resolved.get("movements").get(0).get("provisional").asBoolean());
+        assertEquals("1", resolved.get("movements").get(1).get("closingQty").asText());
+        assertEquals("130", resolved.get("movements").get(1).get("closingAmount").asText());
     }
 
     @Test void warehousePermissionRevocationAndAllThreePeriodClosePathsMatchGv09Gv10R316() throws Exception {
@@ -220,7 +226,8 @@ class Ba1712C3DatabaseTests {
         p.putArray("warehouseIds").add("K1");
         var preview = one("portal_v2.cost_preview_v1", p);
         assertEquals(2, preview.get("rows").size());
-        assertEquals("200", preview.get("rows").get(1).get("computedAmount").asText()); // Transfer destination gets exact 200!
+        assertEquals(2, preview.get("movements").size());
+        assertEquals("200", preview.get("movements").get(1).get("computedAmount").asText()); // Transfer destination gets exact 200!
 
         // Revoke staff access to K2 between preview and apply -> apply & read both return 403 and do NOT mention "K2"
         execute("update portal_v2.warehouse_access set can_read=false, can_write=false where mst='" + mst + "' and user_id='staff' and warehouse='K2'");

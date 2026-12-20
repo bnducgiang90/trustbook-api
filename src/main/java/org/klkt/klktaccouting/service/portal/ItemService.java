@@ -39,6 +39,7 @@ public class ItemService {
         if (query.hasNonNull("date")) params.put("date", query.get("date").asText());
         if (query.hasNonNull("q")) params.put("q", query.get("q").asText());
         JsonNode rows = repository.search(params);
+        JsonNode groups = repository.groups(params);
         long total = rows.isEmpty() ? 0L : rows.get(0).path("total").asLong(rows.size());
         ObjectNode result = mapper.createObjectNode().put("total", total).put("page", page).put("size", size);
         var items = result.putArray("items");
@@ -47,6 +48,7 @@ public class ItemService {
             item.remove("total");
             items.add(item);
         }
+        result.set("groups", groups.isArray() ? groups : mapper.createArrayNode());
         return result;
     }
 
@@ -87,8 +89,10 @@ public class ItemService {
             }
         }
         ObjectNode params = verifiedScope(context);
-        int year = input.hasNonNull("year") ? input.path("year").asInt()
-                : params.path("year").asInt(LocalDate.now().getYear());
+        // QA-17 (AGENTS.md): ALWAYS use year from server-verified session context; never allow client JSON to override year!
+        int year = params.hasNonNull("year") && params.path("year").asInt(0) > 0
+                ? params.path("year").asInt()
+                : LocalDate.now().getYear();
         params.put("year", year);
         if (input.hasNonNull("version")) params.put("version", input.get("version").asInt());
         if (input.hasNonNull("requestId")) params.put("requestId", input.get("requestId").asText());

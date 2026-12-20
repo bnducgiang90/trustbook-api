@@ -62,6 +62,15 @@ public class TrialController {
         return service.sample(scope(user, wid), input);
     }
 
+    @GetMapping("/api/commerce/ops/trial-extensions")
+    public JsonNode opsList(@RequestAttribute("user") Map<String, Object> user,
+                            @RequestParam(required = false) String state) throws SQLException {
+        String staffUid = ops.require(user, "ops", "ops_approver", "admin");
+        ObjectNode ctx = mapper.createObjectNode().put("uid", staffUid);
+        if (state != null && !state.isBlank()) ctx.put("state", state.strip().toLowerCase());
+        return service.opsListExtensions(ctx);
+    }
+
     @PostMapping("/api/commerce/ops/trial-extensions/{id}/decide")
     public JsonNode opsDecide(@RequestAttribute("user") Map<String, Object> user,
                               @PathVariable UUID id,

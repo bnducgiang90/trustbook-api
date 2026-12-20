@@ -53,6 +53,7 @@ class SignupTests {
     @Test void trialRejectsReusedEmail() throws Exception {
         var trial=signup.create(signup.prepare(scope,input));
         assertEquals(14,trial.required("days").asInt());
+        input.put("requestId",UUID.randomUUID().toString());
         input.withObject("/unit").put("mst","9900000022");
         var next=signup.prepare(scope,input);
         assertTrue(assertThrows(CommerceProblem.class,()->signup.create(next)).getMessage().contains("Email"));
@@ -61,7 +62,9 @@ class SignupTests {
     @Test void trialRejectsReusedTaxCode() throws Exception {
         var prepared=signup.prepare(scope,input);
         signup.create(prepared);
-        assertTrue(assertThrows(CommerceProblem.class,()->signup.create(prepared)).getMessage().contains("thuế"));
+        input.put("requestId",UUID.randomUUID().toString());
+        var second=signup.prepare(scope,input);
+        assertTrue(assertThrows(CommerceProblem.class,()->signup.create(second)).getMessage().contains("thuế"));
     }
 
     @Test void invitationCountsOnceAndCanBeAcceptedTwice() throws Exception {

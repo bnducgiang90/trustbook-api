@@ -15,6 +15,10 @@ public class RenumberRepository {
         this.database = database;
     }
 
+    public JsonNode list(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.renumber_list_v1", Map.of("p_params", params.toString()));
+    }
+
     public JsonNode preview(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("portal_v2.renumber_preview_v1", Map.of("p_params", params.toString()));
     }

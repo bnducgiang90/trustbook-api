@@ -361,6 +361,24 @@ BEGIN
     FROM paged;
 END $$;
 
+-- QA-16: List active item groups for Quick-Create dropdown
+CREATE OR REPLACE PROCEDURE portal_v2.item_groups_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := nullif(btrim(p->>'mst'), '');
+    v_uid text := nullif(btrim(p->>'uid'), '');
+BEGIN
+    IF v_mst IS NULL OR v_uid IS NULL THEN
+        PERFORM portal_v2.fail('V0403', 'not_allowed', 'Thiếu ngữ cảnh đơn vị hoặc người dùng.');
+    END IF;
+    OPEN p_result FOR
+    SELECT g.id::text AS id, g.code, g.name
+    FROM portal_v2.item_group g
+    WHERE g.mst = v_mst AND g.active
+    ORDER BY g.code COLLATE "C", g.name;
+END $$;
+
 -- POST /api/portal/items: quick-add item with concurrency protection & requestId idempotency (WH01–WH04).
 CREATE OR REPLACE PROCEDURE portal_v2.item_create_v1(IN p_params text, INOUT p_result refcursor)
 LANGUAGE plpgsql AS $$
@@ -430,11 +448,24 @@ BEGIN
     END IF;
 
     -- Check duplicate code within MST (exact string, leading zeros preserved: '1' != '01')
-    SELECT id INTO v_existing_id FROM portal_v2.item WHERE mst = v_mst AND code = v_code;
+    SELECT * INTO v_item FROM portal_v2.item WHERE mst = v_mst AND code = v_code;
     IF FOUND THEN
         RAISE EXCEPTION USING ERRCODE = 'V0409',
             MESSAGE = format('Mã vật tư %s đã tồn tại trong đơn vị.', v_code),
-            DETAIL = jsonb_build_object('code', 'item_exists', 'existingId', v_existing_id::text)::text;
+            DETAIL = jsonb_build_object(
+                'code', 'item_exists',
+                'existingId', v_item.id::text,
+                'existing', jsonb_build_object(
+                    'id', v_item.id::text,
+                    'code', v_item.code,
+                    'name', v_item.name,
+                    'groupId', v_item.group_id::text,
+                    'uom', v_item.uom,
+                    'accounts', coalesce((SELECT jsonb_agg(a.account ORDER BY a.account)
+                                          FROM portal_v2.item_account a
+                                          WHERE a.mst = v_mst AND a.item_id = v_item.id), '[]'::jsonb)
+                )
+            )::text;
     END IF;
 
     INSERT INTO portal_v2.item(mst, code, name, group_id, uom, active, version, request_id, created_by)
@@ -562,6 +593,7 @@ BEGIN
 
     OPEN p_result FOR
     SELECT v_wh AS warehouse, v_item_id::text AS "itemId", v_year AS year, v_new_ver AS version,
+           v_has_move AS "costDirty",
            (SELECT jsonb_agg(jsonb_build_object(
                 'account', o.account, 'qty', trim_scale(o.qty)::text, 'amount', trim_scale(o.amount)::text,
                 'confirmed', o.confirmed, 'version', o.version) ORDER BY o.account)
@@ -620,8 +652,8 @@ BEGIN
                coalesce(du_no_dau_ky,0) AS debit, coalesce(du_co_dau_ky,0) AS credit
         FROM public.tbldmtaikhoan_chitiet WHERE mst = book ORDER BY sohieutk, ma_chitiet LIMIT 5000;
     WHEN 'stock' THEN OPEN p_result FOR
-        -- F-07: Unified stock opening source from portal_v2.item_opening + portal_v2.item
-        SELECT i.code AS code, i.name AS name, o.warehouse AS warehouse, o.account AS account,
+        -- F-07 / QA-08: Unified stock opening source from portal_v2.item_opening + portal_v2.item (with itemId!)
+        SELECT i.id::text AS "itemId", i.code AS code, i.name AS name, o.warehouse AS warehouse, o.account AS account,
                i.uom AS unit, o.qty AS quantity, o.amount AS amount, o.confirmed AS confirmed, o.version AS version
         FROM portal_v2.item_opening o
         JOIN portal_v2.item i ON i.mst = o.mst AND i.id = o.item_id
@@ -767,7 +799,7 @@ BEGIN
     IF v_any_move THEN
         PERFORM portal_v2.invalidate_cost_previews(book, fy);
     END IF;
-    OPEN p_result FOR SELECT true AS ok;
+    OPEN p_result FOR SELECT true AS ok, v_any_move AS "costDirty";
 END $$;
 
 CREATE OR REPLACE PROCEDURE portal_v2.opening_change_v1(IN p_params text, INOUT p_result refcursor)
@@ -835,7 +867,8 @@ LANGUAGE sql STABLE AS $$
     FROM opening o FULL JOIN flows f ON o.code = f.code AND o.warehouse = f.warehouse;
 $$;
 
--- WH06 (G3–G7): Support non-deductible VAT (nonDeductible / khongKhauTru) in purchase.post_receipt.
+-- WH06 / QA-03 (G3–G7): Support non-deductible VAT (line or draft fallback), HALF_UP VAT per tax rate group,
+-- and F-06 Largest Remainder allocation of tax across lines in purchase.post_receipt.
 CREATE OR REPLACE FUNCTION purchase.post_receipt(doc purchase.receipt, actor text) RETURNS text
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -852,6 +885,12 @@ DECLARE
     stock_amt numeric;
     stock_price numeric;
     non_deductible boolean;
+    draft_nd boolean := coalesce((doc.body->>'nonDeductible')::boolean, (doc.body->>'khongKhauTru')::boolean, false);
+    v_tax_map jsonb := '{}'::jsonb;
+    v_grp record;
+    v_grp_tax numeric;
+    v_alloc jsonb;
+    v_a jsonb;
     n integer := 0;
     row_id text;
 BEGIN
@@ -871,14 +910,43 @@ BEGIN
         mst_donvi,ten_donvi,hinhthuctt,nsd,ngay_thaydoi)
       VALUES(h,doc.mst,v_num,v_stt,'PN',d,doc.body->>'note',partner.id,
         partner.mst_kh_ncc,partner.ten_congty,'Công nợ',actor,now());
+
+    -- Compute HALF_UP VAT per tax rate group (G3-G7) and allocate across lines via F-06 Largest Remainder
+    FOR v_grp IN
+        WITH numbered AS (
+            SELECT ord::text AS lid,
+                   coalesce((l->>'vat')::numeric, 0) AS vat_rate,
+                   round((l->>'qty')::numeric * (l->>'price')::numeric) AS net_amt
+            FROM jsonb_array_elements(doc.body->'lines') WITH ORDINALITY AS t(l, ord)
+        )
+        SELECT vat_rate,
+               sum(net_amt) AS total_net,
+               jsonb_agg(jsonb_build_object('id', lid, 'base', net_amt) ORDER BY lid) AS targets
+        FROM numbered
+        GROUP BY vat_rate
+    LOOP
+        v_grp_tax := round(v_grp.total_net * v_grp.vat_rate / 100, 0);
+        IF v_grp_tax > 0 THEN
+            v_alloc := portal_v2.allocate_largest_remainder(v_grp_tax, 0, v_grp.targets);
+            FOR v_a IN SELECT value FROM jsonb_array_elements(v_alloc) LOOP
+                v_tax_map := v_tax_map || jsonb_build_object(v_a->>'id', (v_a->>'amount')::numeric);
+            END LOOP;
+        END IF;
+    END LOOP;
+
     FOR line IN SELECT value FROM jsonb_array_elements(doc.body->'lines') LOOP
         n := n+1;
         SELECT * INTO STRICT item FROM public.tbldmvattu_hanghoa WHERE mst=doc.mst
           AND sohieutk=line->>'account' AND ma_kho=line->>'warehouse' AND ma_nhom=line->>'group'
           AND ma_vattu=line->>'sku' AND trang_thai=1 AND (nam IS NULL OR nam=extract(year FROM d));
         amount := round((line->>'qty')::numeric * (line->>'price')::numeric);
-        tax := round(amount * (line->>'vat')::numeric / 100);
-        non_deductible := coalesce((line->>'nonDeductible')::boolean, (line->>'khongKhauTru')::boolean, false);
+        non_deductible := coalesce((line->>'nonDeductible')::boolean, (line->>'khongKhauTru')::boolean, draft_nd, false);
+        tax := coalesce(
+            CASE WHEN non_deductible AND coalesce(line->>'nonDeductibleTax','') ~ '^\d+(\.\d+)?$'
+                 THEN round((line->>'nonDeductibleTax')::numeric, 0) END,
+            (v_tax_map->>(n::text))::numeric,
+            0
+        );
         stock_amt := CASE WHEN non_deductible THEN amount + tax ELSE amount END;
         stock_price := CASE WHEN non_deductible AND (line->>'qty')::numeric > 0
                             THEN round(stock_amt / (line->>'qty')::numeric, 8)
@@ -914,6 +982,7 @@ REVOKE EXECUTE ON FUNCTION portal_v2.item_immutable_after_movement(),
     portal_v2.year_has_closed_period(text,integer) FROM PUBLIC;
 REVOKE EXECUTE ON PROCEDURE portal_v2.item_migrate_legacy_v1(text,refcursor),
     portal_v2.item_search_v1(text,refcursor),
+    portal_v2.item_groups_v1(text,refcursor),
     portal_v2.item_create_v1(text,refcursor),
     portal_v2.item_opening_save_v1(text,refcursor) FROM PUBLIC;
 COMMIT;

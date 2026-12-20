@@ -52,16 +52,35 @@ public class CoreService {
         scope.set("year",user.path("financialYear"));
         if (vouchers.enabled(scope).asBoolean()) return vouchers.legacy(scope,input);
         ObjectNode normalized = normalizeDirect(scope, input);
-        repository.prepareDirect(normalized);
+        JsonNode preparedRows = repository.prepareDirect(normalized);
+        JsonNode prepared = preparedRows.isArray() && !preparedRows.isEmpty() ? preparedRows.get(0) : preparedRows;
         ObjectNode params = input.deepCopy();
         params.remove("requestId");
+        // QA-14 (F-08 R3-15): propagate allocated voucher_number into legacy upsert payload BEFORE insert
+        if (prepared != null && prepared.hasNonNull("voucher_number")) {
+            String voucherNumber = prepared.get("voucher_number").asText();
+            ObjectNode nkc = params.has("nhatKyChung") && params.get("nhatKyChung").isObject()
+                    ? (ObjectNode) params.get("nhatKyChung") : params.putObject("nhatKyChung");
+            ObjectNode ct = nkc.has("chungTu") && nkc.get("chungTu").isObject()
+                    ? (ObjectNode) nkc.get("chungTu") : nkc.putObject("chungTu");
+            ct.put("kyHieuCt", voucherNumber);
+            ct.put("soChungTu", voucherNumber);
+            ct.put("soCt", voucherNumber);
+        }
         params.set("user",user);
         JsonNode hdrId = repository.upsert(params);
         ObjectNode fin = normalized.deepCopy();
         fin.set("hdrId", hdrId);
+        if (prepared != null && prepared.isObject()) {
+            if (prepared.hasNonNull("voucher_number")) fin.set("voucherNumber", prepared.get("voucher_number"));
+            if (prepared.hasNonNull("stt_gs")) fin.set("sttGs", prepared.get("stt_gs"));
+        }
         repository.finalizeDirect(fin);
         var response = mapper.createObjectNode().put("errorCode","000");
-        response.putObject("data").set("hdr_id", hdrId);
+        var data = response.putObject("data");
+        data.set("hdr_id", hdrId);
+        if (prepared != null && prepared.hasNonNull("voucher_number")) data.set("voucher_number", prepared.get("voucher_number"));
+        if (prepared != null && prepared.hasNonNull("stt_gs")) data.set("stt_gs", prepared.get("stt_gs"));
         return response;
     }
 

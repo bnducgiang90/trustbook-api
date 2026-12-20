@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS commerce.staff_permission (
     PRIMARY KEY (user_id, permission)
 );
 
+ALTER TABLE commerce.trial
+    ADD COLUMN IF NOT EXISTS plan_request_id uuid;
+
 CREATE TABLE IF NOT EXISTS commerce.trial_extension_request (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace uuid NOT NULL REFERENCES commerce.workspace (id),
@@ -98,11 +101,13 @@ CREATE TABLE IF NOT EXISTS commerce.trial_extension_request (
     decided_by text,
     decided_at timestamptz,
     decision_reason text,
+    decision_request_id uuid,
     version integer NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (workspace, request_id)
 );
+ALTER TABLE commerce.trial_extension_request ADD COLUMN IF NOT EXISTS decision_request_id uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS trial_ext_one_pending ON commerce.trial_extension_request (workspace) WHERE state = 'pending';
 
 -- 4. Isolated sample workspace, short-lived sample session, milestones & sales lead (DT04, DT05, DT18)
@@ -336,8 +341,13 @@ BEGIN
 
     v_days := greatest(0, ceil(extract(epoch FROM (t.ends - v_now)) / 86400.0)::integer);
     v_milestones := commerce.trial_milestone_count(p_wid);
-    SELECT EXISTS (SELECT 1 FROM commerce.orders WHERE workspace = p_wid AND state IN ('pending', 'confirming') AND expires > v_now)
-    INTO v_pending_order;
+    -- QA-15: include paid_pending_activation (state='paid' AND period_start IS NULL) as pending order!
+    SELECT EXISTS (
+        SELECT 1 FROM commerce.orders
+        WHERE workspace = p_wid
+          AND ((state IN ('pending', 'confirming') AND expires > v_now)
+               OR (state = 'paid' AND period_start IS NULL))
+    ) INTO v_pending_order;
 
     RETURN jsonb_build_object(
         'trial', true,
@@ -352,6 +362,7 @@ BEGIN
         'switched', t.switched_at IS NOT NULL,
         'version', t.version,
         'milestones', v_milestones,
+        'milestonesTotal', 5,
         'limits', jsonb_build_object(
             'units', CASE WHEN t.plan = 'Partner' THEN NULL ELSE w.unit_limit END,
             'clients', CASE WHEN t.plan = 'Partner' THEN coalesce(w.client_limit, 10) ELSE NULL END,
@@ -448,6 +459,21 @@ BEGIN
         END AS used;
 END $$;
 
+-- QA-15: Support trial signup requestId idempotency in signup_lock_v1 & signup_trial_v1
+CREATE OR REPLACE PROCEDURE commerce.signup_lock_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_req_id uuid := nullif(btrim(coalesce(p->>'requestId', '')), '')::uuid;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('signup:' || (p->>'uid')));
+    IF coalesce((p->>'trial')::boolean, false) AND v_req_id IS NOT NULL THEN
+        OPEN p_result FOR SELECT workspace FROM commerce.trial WHERE request_id = v_req_id AND user_id = p->>'uid';
+        RETURN;
+    END IF;
+    OPEN p_result FOR SELECT workspace FROM commerce.orders WHERE id = v_req_id AND created_by = p->>'uid';
+END $$;
+
 CREATE OR REPLACE PROCEDURE commerce.signup_trial_v1(IN p_params text, INOUT p_result refcursor)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -457,11 +483,24 @@ DECLARE
     v_mst text := btrim(p->>'mst');
     v_norm_mst text := replace(v_mst, '-', '');
     v_email text := lower(btrim(p->>'email'));
+    v_req_id uuid := nullif(btrim(coalesce(p->>'requestId', '')), '')::uuid;
     v_now timestamptz := now();
     v_ends timestamptz := v_now + interval '14 days';
     v_arch timestamptz := v_ends + interval '30 days';
     v_lim record;
+    v_existing commerce.trial%rowtype;
 BEGIN
+    IF v_req_id IS NOT NULL THEN
+        SELECT * INTO v_existing FROM commerce.trial WHERE workspace = v_wid AND request_id = v_req_id;
+        IF FOUND THEN
+            IF v_existing.plan = v_plan AND replace(v_existing.mst, '-', '') = v_norm_mst THEN
+                OPEN p_result FOR SELECT 14 AS days;
+                RETURN;
+            END IF;
+            PERFORM portal_v2.fail('V0409', 'request_conflict', 'Mã yêu cầu dùng thử đã được dùng cho nội dung khác.');
+        END IF;
+    END IF;
+
     SELECT * INTO v_lim FROM commerce.plan_limits(v_plan);
 
     UPDATE commerce.workspace
@@ -470,8 +509,8 @@ BEGIN
         unit_limit = v_lim.unit_limit, client_limit = v_lim.client_limit, seat_limit = v_lim.seat_limit
     WHERE id = v_wid;
 
-    INSERT INTO commerce.trial(workspace, user_id, mst, email, plan, original_plan, terms_version, started_at, ends, archive_at, version)
-    VALUES (v_wid, p->>'uid', v_mst, v_email, v_plan, v_plan, p->>'termsVersion', v_now, v_ends, v_arch, 1);
+    INSERT INTO commerce.trial(workspace, user_id, mst, email, plan, original_plan, terms_version, started_at, ends, archive_at, version, request_id)
+    VALUES (v_wid, p->>'uid', v_mst, v_email, v_plan, v_plan, p->>'termsVersion', v_now, v_ends, v_arch, 1, v_req_id);
 
     INSERT INTO commerce.trial_identity_claim(identity_type, identity_key, plan, workspace)
     VALUES ('email', v_email, v_plan, v_wid);
@@ -692,7 +731,7 @@ BEGIN
     SELECT * INTO v_ext FROM commerce.trial_extension_request WHERE workspace = v_wid AND request_id = v_req_id FOR UPDATE;
     IF FOUND THEN
         OPEN p_result FOR SELECT CASE WHEN v_ext.state = 'approved' THEN 200 ELSE 202 END AS http_status,
-            v_ext.id::text AS "requestId", v_ext.state, (v_ext.state = 'approved') AS extended,
+            v_ext.id::text AS id, v_ext.id::text AS "requestId", v_ext.state, (v_ext.state = 'approved') AS extended,
             v_t.ends AS "endsAt", v_t.archive_at AS "archiveAt", v_t.version;
         RETURN;
     END IF;
@@ -736,13 +775,13 @@ BEGIN
         DELETE FROM commerce.notice WHERE workspace = v_wid AND event_key IN ('trial-e-3-' || v_wid::text, 'trial-e-1-' || v_wid::text)
           AND expected_end IS NOT NULL AND expected_end < v_new_ends AND false; -- keep emitted history intact
 
-        OPEN p_result FOR SELECT 200 AS http_status, v_ext_id::text AS "requestId", 'approved'::text AS state,
+        OPEN p_result FOR SELECT 200 AS http_status, v_ext_id::text AS id, v_ext_id::text AS "requestId", 'approved'::text AS state,
             true AS extended, v_new_ends AS "endsAt", v_new_arch AS "archiveAt", (v_t.version + 1) AS version;
     ELSE
         -- Below 2 milestones -> create at most 1 pending request, return 202 Accepted (DT06, F-01)
         SELECT * INTO v_ext FROM commerce.trial_extension_request WHERE workspace = v_wid AND state = 'pending' FOR UPDATE;
         IF FOUND THEN
-            OPEN p_result FOR SELECT 202 AS http_status, v_ext.id::text AS "requestId", 'pending'::text AS state,
+            OPEN p_result FOR SELECT 202 AS http_status, v_ext.id::text AS id, v_ext.id::text AS "requestId", 'pending'::text AS state,
                 false AS extended, v_t.ends AS "endsAt", v_t.archive_at AS "archiveAt", v_t.version;
             RETURN;
         END IF;
@@ -750,12 +789,38 @@ BEGIN
         VALUES (v_wid, v_uid, v_req_id, v_milestones, 'pending')
         RETURNING id INTO v_ext_id;
 
-        OPEN p_result FOR SELECT 202 AS http_status, v_ext_id::text AS "requestId", 'pending'::text AS state,
+        OPEN p_result FOR SELECT 202 AS http_status, v_ext_id::text AS id, v_ext_id::text AS "requestId", 'pending'::text AS state,
             false AS extended, v_t.ends AS "endsAt", v_t.archive_at AS "archiveAt", v_t.version;
     END IF;
 END $$;
 
--- F-01 (R3-01, R3-02): Dedicated Ops trial extension decision using StaffService.verified + trial.extend.approve!
+-- QA-01: GET /api/commerce/ops/trial-extensions (Ops list guarded by trial.extend.approve + scope_workspace)
+CREATE OR REPLACE PROCEDURE commerce.trial_extension_list_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_uid text := p->>'uid';
+    v_state text := nullif(lower(btrim(coalesce(p->>'state', ''))), '');
+    v_perm record;
+BEGIN
+    SELECT * INTO v_perm FROM commerce.staff_permission WHERE user_id = v_uid AND permission = 'trial.extend.approve';
+    IF NOT FOUND THEN
+        PERFORM portal_v2.fail('V0403', 'not_allowed', 'Cần quyền Ops trial.extend.approve để xem danh sách gia hạn dùng thử.');
+    END IF;
+
+    OPEN p_result FOR
+    SELECT r.id::text AS id, r.workspace::text AS workspace, w.name AS "workspaceName",
+           t.plan, r.milestone_count AS milestones, t.ends AS "endsAt",
+           r.state, r.version, r.created_at AS "createdAt"
+    FROM commerce.trial_extension_request r
+    JOIN commerce.workspace w ON w.id = r.workspace
+    JOIN commerce.trial t ON t.workspace = r.workspace
+    WHERE (v_perm.scope_workspace IS NULL OR r.workspace = v_perm.scope_workspace)
+      AND (v_state IS NULL OR r.state = v_state)
+    ORDER BY (r.state = 'pending') DESC, r.created_at DESC;
+END $$;
+
+-- F-01 (R3-01, R3-02, QA-15): Dedicated Ops trial extension decision with requestId idempotency!
 -- C124/C125 remain customer tickets and NEVER touch this table.
 CREATE OR REPLACE PROCEDURE commerce.trial_extension_decide_v1(IN p_params text, INOUT p_result refcursor)
 LANGUAGE plpgsql AS $$
@@ -763,6 +828,7 @@ DECLARE
     p jsonb := p_params::jsonb;
     v_ext_id uuid := (p->>'id')::uuid;
     v_uid text := p->>'uid';
+    v_req_id uuid := nullif(btrim(coalesce(p->>'requestId', '')), '')::uuid;
     v_decision text := lower(btrim(coalesce(p->>'decision', '')));
     v_reason text := btrim(coalesce(p->>'reason', ''));
     v_expected_ver integer := (p->>'version')::integer;
@@ -795,6 +861,17 @@ BEGIN
     SELECT * INTO v_t FROM commerce.trial WHERE workspace = v_ext.workspace FOR UPDATE;
     SELECT * INTO v_ext FROM commerce.trial_extension_request WHERE id = v_ext_id FOR UPDATE;
 
+    -- QA-15: Idempotent replay by decision_request_id
+    IF v_req_id IS NOT NULL AND v_ext.decision_request_id = v_req_id THEN
+        IF v_ext.decided_by = v_uid AND v_ext.decision_reason = v_reason
+           AND ((v_decision = 'approve' AND v_ext.state = 'approved') OR (v_decision = 'reject' AND v_ext.state = 'rejected')) THEN
+            OPEN p_result FOR SELECT v_ext_id::text AS id, v_ext.state, v_ext.version,
+                v_t.ends AS "endsAt", v_t.archive_at AS "archiveAt";
+            RETURN;
+        END IF;
+        PERFORM portal_v2.fail('V0409', 'request_conflict', 'Mã yêu cầu quyết định đã dùng cho nội dung khác.');
+    END IF;
+
     IF v_ext.state <> 'pending' THEN
         PERFORM portal_v2.fail('V0409', 'version_conflict', 'Yêu cầu gia hạn đã được xử lý hoặc đóng.');
     END IF;
@@ -816,14 +893,14 @@ BEGIN
         UPDATE commerce.workspace SET ends = v_new_ends WHERE id = v_ext.workspace;
         UPDATE commerce.trial_extension_request
         SET state = 'approved', decided_by = v_uid, decided_at = now(), decision_reason = v_reason,
-            version = version + 1, updated_at = now()
+            decision_request_id = v_req_id, version = version + 1, updated_at = now()
         WHERE id = v_ext_id;
     ELSE
         v_new_ends := v_t.ends;
         v_new_arch := v_t.archive_at;
         UPDATE commerce.trial_extension_request
         SET state = 'rejected', decided_by = v_uid, decided_at = now(), decision_reason = v_reason,
-            version = version + 1, updated_at = now()
+            decision_request_id = v_req_id, version = version + 1, updated_at = now()
         WHERE id = v_ext_id;
     END IF;
 
@@ -836,13 +913,14 @@ BEGIN
         (v_ext.version + 1) AS version, v_new_ends AS "endsAt", v_new_arch AS "archiveAt";
 END $$;
 
--- 10. Trial plan switch (max once, keeps T/E/data, checks limits per dimension & Mini<->enterprise block — DT08/DT09/R3-18)
+-- 10. Trial plan switch (max once, keeps T/E/data, checks limits per dimension, Mini<->enterprise block & requestId idempotency)
 CREATE OR REPLACE PROCEDURE commerce.trial_plan_v2(IN p_params text, INOUT p_result refcursor)
 LANGUAGE plpgsql AS $$
 DECLARE
     p jsonb := p_params::jsonb;
     v_wid uuid := (p->>'wid')::uuid;
     v_uid text := p->>'uid';
+    v_req_id uuid := nullif(btrim(coalesce(p->>'requestId', '')), '')::uuid;
     v_target text := btrim(coalesce(p->>'plan', ''));
     v_expected_ver integer := (p->>'version')::integer;
     v_t commerce.trial%rowtype;
@@ -866,6 +944,16 @@ BEGIN
     IF NOT FOUND OR v_t.converted_order_id IS NOT NULL THEN
         PERFORM portal_v2.fail('V0409', 'trial_expired', 'Không gian không còn ở trạng thái dùng thử.');
     END IF;
+
+    -- QA-15: Idempotent replay by plan_request_id
+    IF v_req_id IS NOT NULL AND v_t.plan_request_id = v_req_id THEN
+        IF v_t.plan = v_target THEN
+            OPEN p_result FOR SELECT commerce.trial_status(v_wid) AS "trialInfo";
+            RETURN;
+        END IF;
+        PERFORM portal_v2.fail('V0409', 'request_conflict', 'Mã yêu cầu đổi gói đã dùng cho gói khác.');
+    END IF;
+
     IF now() >= v_t.ends THEN
         PERFORM portal_v2.fail('V0409', 'trial_expired', 'Đã hết hạn dùng thử, không thể đổi gói.');
     END IF;
@@ -878,8 +966,9 @@ BEGIN
     IF v_t.version IS DISTINCT FROM v_expected_ver THEN
         PERFORM portal_v2.fail('V0409', 'version_conflict', 'Trạng thái dùng thử đã thay đổi.');
     END IF;
-    IF EXISTS (SELECT 1 FROM commerce.orders WHERE workspace = v_wid AND state IN ('pending', 'confirming') AND expires > now()) THEN
-        PERFORM portal_v2.fail('V0409', 'order_pending', 'Đang có đơn hàng chờ thanh toán. Hủy đơn trước khi đổi gói dùng thử.');
+    IF EXISTS (SELECT 1 FROM commerce.orders WHERE workspace = v_wid
+               AND ((state IN ('pending', 'confirming') AND expires > now()) OR (state = 'paid' AND period_start IS NULL))) THEN
+        PERFORM portal_v2.fail('V0409', 'order_pending', 'Đang có đơn hàng chờ thanh toán hoặc chờ kích hoạt. Xử lý đơn trước khi đổi gói dùng thử.');
     END IF;
 
     -- P06 & R3-18: Never auto-convert between Mini (household) and enterprise/sme books without approved mapping!
@@ -930,13 +1019,13 @@ BEGIN
     WHERE id = v_wid;
 
     UPDATE commerce.trial
-    SET plan = v_target, switched_at = now(), version = version + 1
+    SET plan = v_target, switched_at = now(), plan_request_id = v_req_id, version = version + 1
     WHERE workspace = v_wid;
 
     OPEN p_result FOR SELECT commerce.trial_status(v_wid) AS "trialInfo";
 END $$;
 
--- 11. Trial progress & Pro/Partner sales lead (DT05, DT18)
+-- 11. Trial progress & Pro/Partner sales lead (DT05, DT18, QA-11)
 CREATE OR REPLACE PROCEDURE commerce.trial_progress_v2(IN p_params text, INOUT p_result refcursor)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -949,6 +1038,9 @@ DECLARE
     v_reports integer;
     v_invites integer;
     v_plan text;
+    v_m1 boolean; v_m2 boolean; v_m3 boolean; v_m4 boolean; v_m5 boolean;
+    v_items jsonb;
+    v_next_step text;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM commerce.membership WHERE workspace = v_wid AND user_id = v_uid) THEN
         PERFORM portal_v2.fail('V0404', 'not_found', 'Không tìm thấy không gian làm việc.');
@@ -965,6 +1057,36 @@ BEGIN
     WHERE u.workspace = v_wid AND w.category = 'reports';
     SELECT count(DISTINCT lower(email)) INTO v_invites FROM commerce.invitation WHERE workspace = v_wid;
 
+    v_m1 := EXISTS (SELECT 1 FROM commerce.trial_milestone_event WHERE workspace = v_wid AND milestone = 1)
+         OR EXISTS (SELECT 1 FROM commerce.sample_session WHERE workspace = v_wid);
+    v_m2 := EXISTS (SELECT 1 FROM commerce.trial_milestone_event WHERE workspace = v_wid AND milestone = 2)
+         OR EXISTS (SELECT 1 FROM commerce.unit u JOIN portal_v2.item i ON i.mst = u.mst WHERE u.workspace = v_wid)
+         OR EXISTS (SELECT 1 FROM commerce.unit u JOIN public.tblkhachhang_nhacungcap p2 ON p2.mst = u.mst WHERE u.workspace = v_wid);
+    v_m3 := EXISTS (SELECT 1 FROM commerce.trial_milestone_event WHERE workspace = v_wid AND milestone = 3)
+         OR v_posted > 0;
+    v_m4 := EXISTS (SELECT 1 FROM commerce.trial_milestone_event WHERE workspace = v_wid AND milestone = 4)
+         OR v_reports > 0;
+    v_m5 := EXISTS (SELECT 1 FROM commerce.trial_milestone_event WHERE workspace = v_wid AND milestone = 5)
+         OR v_invites > 0
+         OR EXISTS (SELECT 1 FROM commerce.unit u JOIN portal_v2.opening_log ol ON ol.mst = u.mst WHERE u.workspace = v_wid);
+
+    v_items := jsonb_build_array(
+        jsonb_build_object('key', 'sample', 'label', 'Mở không gian dữ liệu mẫu', 'done', v_m1, 'at', NULL),
+        jsonb_build_object('key', 'catalog', 'label', 'Tạo danh mục vật tư hoặc đối tác', 'done', v_m2, 'at', NULL),
+        jsonb_build_object('key', 'voucher', 'label', 'Ghi sổ chứng từ đầu tiên', 'done', v_m3, 'at', NULL),
+        jsonb_build_object('key', 'report', 'label', 'Xem hoặc lưu báo cáo kế toán', 'done', v_m4, 'at', NULL),
+        jsonb_build_object('key', 'team', 'label', 'Mời thành viên hoặc chốt số dư đầu kỳ', 'done', v_m5, 'at', NULL)
+    );
+
+    v_next_step := CASE
+        WHEN NOT v_m1 THEN 'Mở không gian dữ liệu mẫu để làm quen nhanh.'
+        WHEN NOT v_m2 THEN 'Thêm vật tư hoặc đối tác đầu tiên vào danh mục.'
+        WHEN NOT v_m3 THEN 'Lập và ghi sổ chứng từ đầu tiên.'
+        WHEN NOT v_m4 THEN 'Mở Báo cáo để đối chiếu sổ sách.'
+        WHEN NOT v_m5 THEN 'Mời thành viên cùng làm việc hoặc xác nhận số dư đầu kỳ.'
+        ELSE 'Bạn đã hoàn tất 5/5 mốc dùng thử. Chọn gói phù hợp để chuyển sang dùng chính thức.'
+    END;
+
     -- DT18: Create single internal sales lead for Pro/Partner at >=3 milestones or >=3 distinct invites (ZERO ledger data!)
     IF coalesce((v_st->>'trial')::boolean, false) AND v_plan IN ('Pro', 'Partner')
        AND (v_milestones >= 3 OR v_invites >= 3) THEN
@@ -973,9 +1095,10 @@ BEGIN
         ON CONFLICT (workspace) DO NOTHING;
     END IF;
 
-    OPEN p_result FOR SELECT v_milestones AS milestones, 5 AS "totalMilestones",
-        v_posted AS "postedVouchers", v_reports AS "viewedReports", v_invites AS "invitedPeople",
-        v_st AS "trialInfo",
+    OPEN p_result FOR SELECT v_milestones AS milestones, 5 AS "milestonesTotal", 5 AS "totalMilestones",
+        v_items AS items, v_posted AS "vouchersPosted", v_posted AS "postedVouchers",
+        v_reports AS "viewedReports", v_invites AS "invitedPeople",
+        v_next_step AS "nextStep", v_st AS "trialInfo",
         EXISTS (SELECT 1 FROM commerce.trial_sales_lead WHERE workspace = v_wid) AS "leadCreated";
 END $$;
 
@@ -1031,6 +1154,32 @@ BEGIN
         true AS isolated, v_sample.dataset;
 END $$;
 
+-- QA-07: Validate X-Portal-Sample session token (or sampleId with active user session) and return isolated dataset
+CREATE OR REPLACE PROCEDURE commerce.trial_sample_read_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_tok uuid := nullif(btrim(coalesce(p->>'token', '')), '')::uuid;
+    v_uid text := nullif(btrim(coalesce(p->>'uid', '')), '');
+BEGIN
+    IF v_tok IS NULL OR v_uid IS NULL THEN
+        OPEN p_result FOR SELECT NULL::text AS "sampleId" WHERE false;
+        RETURN;
+    END IF;
+
+    OPEN p_result FOR
+    SELECT sw.id::text AS "sampleId", ss.token::text AS token, sw.workspace::text AS workspace,
+           sw.plan, sw.synthetic_code AS code, ss.expires_at AS "expiresAt", sw.dataset
+    FROM commerce.sample_session ss
+    JOIN commerce.sample_workspace sw ON sw.id = ss.sample_id
+    JOIN commerce.membership m ON m.workspace = ss.workspace AND m.user_id = v_uid
+    WHERE ss.user_id = v_uid
+      AND ss.expires_at > now()
+      AND (ss.token = v_tok OR sw.id = v_tok)
+    ORDER BY ss.created_at DESC
+    LIMIT 1;
+END $$;
+
 -- 13. F-08 (R3-17): Direct DB-clock trial E/A write gates in C115 (invitations), C039 (accept), C112-C114 (enrollment), C128 (units)
 CREATE OR REPLACE PROCEDURE commerce.invitation_owner_v1(IN p_params text, INOUT p_result refcursor)
 LANGUAGE plpgsql AS $$
@@ -1083,6 +1232,40 @@ BEGIN
     PERFORM commerce.assert_trial_writable(v_wid);
     OPEN p_result FOR SELECT w.id, w.plan, w.ends FROM commerce.workspace w JOIN commerce.membership m ON m.workspace = w.id
     WHERE w.id = v_wid AND m.user_id = (p->>'uid') AND m.role = 'owner' FOR UPDATE OF w;
+END $$;
+
+-- QA-12 (F-08 R3-17): Enforce DB-clock E/A read-only gate in C114 enrollment_reply_v1 and C113 enrollment_attach_v1
+CREATE OR REPLACE PROCEDURE commerce.enrollment_reply_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_wid uuid;
+    saved commerce.unit_request%rowtype;
+BEGIN
+    SELECT workspace INTO v_wid FROM commerce.unit_request WHERE id = (p->>'id')::uuid FOR UPDATE;
+    IF v_wid IS NOT NULL THEN
+        PERFORM 1 FROM commerce.workspace WHERE id = v_wid FOR UPDATE;
+        PERFORM commerce.assert_trial_writable(v_wid);
+    END IF;
+    UPDATE commerce.unit_request SET status = 'in_review', info_reply = (p->>'message')
+    WHERE id = (p->>'id')::uuid AND status = 'need_info'
+    RETURNING * INTO saved;
+    OPEN p_result FOR SELECT saved.assignee, saved.name, saved.mst WHERE saved.id IS NOT NULL;
+END $$;
+
+CREATE OR REPLACE PROCEDURE commerce.enrollment_attach_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_wid uuid;
+BEGIN
+    SELECT workspace INTO v_wid FROM commerce.unit_request WHERE id = (p->>'id')::uuid FOR UPDATE;
+    IF v_wid IS NOT NULL THEN
+        PERFORM 1 FROM commerce.workspace WHERE id = v_wid FOR UPDATE;
+        PERFORM commerce.assert_trial_writable(v_wid);
+    END IF;
+    INSERT INTO commerce.unit_request_file(request_id, file_id) VALUES ((p->>'id')::uuid, (p->>'file')::uuid);
+    OPEN p_result FOR SELECT found AS changed;
 END $$;
 
 -- 14. P08 & F-08 (R3-19): C187 share_read_v1 (block after A or access loss, watermark during trial [T,A))
@@ -1284,9 +1467,11 @@ BEGIN
         RETURN;
     END IF;
 
-    -- P09 (DT22): Verify live usage against target order limits for trial conversions and existing workspaces (never auto-delete seats/units!)
+    -- P09 (DT22, QA-15): Verify live usage (including active invitations!) against target order limits
     SELECT count(*) INTO v_used_units FROM commerce.unit WHERE workspace = wid;
-    SELECT count(*) INTO v_used_seats FROM commerce.membership WHERE workspace = wid;
+    SELECT (SELECT count(*) FROM commerce.membership WHERE workspace = wid)
+         + (SELECT count(*) FROM commerce.invitation WHERE workspace = wid AND accepted_at IS NULL AND expires > v_now)
+    INTO v_used_seats;
     IF (v_is_trial OR EXISTS (SELECT 1 FROM commerce.workspace WHERE id = wid AND plan IS NOT NULL))
        AND NOT coalesce((p->>'change')::boolean, false)
        AND (v_used_units > v_units OR v_used_seats > v_seats) THEN
@@ -1449,10 +1634,12 @@ REVOKE EXECUTE ON FUNCTION commerce.plan_limits(text),
 REVOKE EXECUTE ON PROCEDURE commerce.trial_status_v2(text,refcursor),
     commerce.trial_notices_v2(text,refcursor),
     commerce.trial_extend_v2(text,refcursor),
+    commerce.trial_extension_list_v1(text,refcursor),
     commerce.trial_extension_decide_v1(text,refcursor),
     commerce.trial_plan_v2(text,refcursor),
     commerce.trial_progress_v2(text,refcursor),
     commerce.trial_sample_v2(text,refcursor),
+    commerce.trial_sample_read_v1(text,refcursor),
     commerce.refund_propose_v1(text,refcursor),
     commerce.refund_approve_v1(text,refcursor),
     commerce.refund_confirm_v1(text,refcursor) FROM PUBLIC;

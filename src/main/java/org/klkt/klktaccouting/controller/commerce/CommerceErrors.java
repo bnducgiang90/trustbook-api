@@ -21,6 +21,11 @@ class CommerceErrors {
         if (problem.reason()==org.klkt.klktaccouting.exception.CommerceProblem.Reason.DUPLICATE_FILE)
             return ResponseEntity.status(code).body(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
                     .put("message",problem.getMessage()).put("code","duplicate_file"));
+        if (problem.code() != null && !problem.code().isBlank()) {
+            String message = Objects.toString(problem.getMessage(), "Kiểm tra quyền truy cập và trạng thái hồ sơ.");
+            return ResponseEntity.status(code).body(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                    .put("message", message).put("code", problem.code()));
+        }
         return status(new ResponseStatusException(code,problem.getMessage()));
     }
 

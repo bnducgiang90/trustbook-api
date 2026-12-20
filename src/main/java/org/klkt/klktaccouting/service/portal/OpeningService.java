@@ -194,6 +194,7 @@ public class OpeningService {
         params.set("rows",plan);
         var write = repository.save(params).required(0);
         if (write.has("error")) return write;
+        if (write.has("costDirty")) result.set("costDirty", write.get("costDirty"));
         if (tab.equals("accounts")) repository.rollup(params).required(0);
         return result;
     }

@@ -1,6 +1,7 @@
 package org.klkt.klktaccouting.service.commerce;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.klkt.klktaccouting.repository.commerce.TrialRepository;
 import org.springframework.stereotype.Service;
@@ -14,9 +15,11 @@ import java.util.UUID;
 @Transactional(rollbackFor = Exception.class)
 public class TrialService {
     private final TrialRepository repository;
+    private final ObjectMapper mapper;
 
-    public TrialService(TrialRepository repository) {
+    public TrialService(TrialRepository repository, ObjectMapper mapper) {
         this.repository = repository;
+        this.mapper = mapper;
     }
 
     public JsonNode status(JsonNode context) throws SQLException {
@@ -32,6 +35,13 @@ public class TrialService {
         ObjectNode params = context.deepCopy();
         params.put("requestId", reqId.toString()).put("version", input.get("version").asInt());
         return repository.extend(params).required(0);
+    }
+
+    public JsonNode opsListExtensions(JsonNode context) throws SQLException {
+        JsonNode rows = repository.opsListExtensions(context);
+        ObjectNode out = mapper.createObjectNode();
+        out.set("items", rows.isArray() ? rows : mapper.createArrayNode());
+        return out;
     }
 
     public JsonNode opsDecideExtension(JsonNode context, JsonNode input) throws SQLException {
@@ -77,6 +87,15 @@ public class TrialService {
             params.put("requestId", reqId.toString());
         }
         return repository.sample(params).required(0);
+    }
+
+    public JsonNode resolveSample(JsonNode context) throws SQLException {
+        UUID token = parseUuid(context.path("token").asText(""));
+        if (token == null || !context.hasNonNull("uid")) return mapper.createArrayNode();
+        ObjectNode params = mapper.createObjectNode()
+                .put("token", token.toString())
+                .put("uid", context.get("uid").asText());
+        return repository.resolveSample(params);
     }
 
     private static UUID parseUuid(String raw) {

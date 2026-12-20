@@ -49,6 +49,9 @@ public class CostService {
             throw new IllegalArgumentException("Khoảng ngày tính giá vốn không hợp lệ.");
         }
         ObjectNode params = verifiedScope(context).put("from", from.toString()).put("to", to.toString());
+        int page = Math.max(1, input.path("page").asInt(1));
+        int size = Math.max(1, Math.min(100, input.path("size").asInt(30)));
+        params.put("page", page).put("size", size);
         if (input.has("warehouseIds") && input.get("warehouseIds").isArray()) {
             params.set("warehouseIds", input.get("warehouseIds"));
         }
@@ -74,7 +77,11 @@ public class CostService {
     }
 
     public JsonNode read(JsonNode context) throws SQLException {
-        return repository.read(verifiedScope(context)).required(0);
+        ObjectNode params = verifiedScope(context);
+        int page = Math.max(1, params.path("page").asInt(1));
+        int size = Math.max(1, Math.min(100, params.path("size").asInt(30)));
+        params.put("page", page).put("size", size);
+        return repository.read(params).required(0);
     }
 
     public JsonNode closeCheck(JsonNode context) throws SQLException {
