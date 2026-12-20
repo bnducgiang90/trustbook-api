@@ -42,4 +42,16 @@ public class VoucherRepository {
     public JsonNode submit(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("portal_v2.review_submit_v1", Map.of("p_params",params.toString()));
     }
+
+    public JsonNode reopen(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.review_reopen_v1", Map.of("p_params",params.toString()));
+    }
+
+    public JsonNode check(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.voucher_check_v1", Map.of("p_params",params.toString()));
+    }
+
+    public JsonNode allocate(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.allocate_largest_remainder_v1", Map.of("p_params",params.toString()));
+    }
 }

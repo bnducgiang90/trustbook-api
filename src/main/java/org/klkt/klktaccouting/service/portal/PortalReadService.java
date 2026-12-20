@@ -76,7 +76,11 @@ public class PortalReadService {
                     .put("posting", posting).put("invoice", invoice);
         }
         // Catalogs and menu counts are complete lists, the other views are paged.
-        if (view == PortalView.VOUCHER_KINDS) return complete(result, repository.voucherKinds(params));
+        if (view == PortalView.VOUCHER_KINDS) {
+            var kinds = repository.voucherKinds(params);
+            result.set("kinds", kinds);
+            return complete(result, kinds);
+        }
         if (view == PortalView.VOUCHER_COUNTS) return complete(result, repository.voucherCounts(params));
         if (view == PortalView.TAXABLE_GOODS) return complete(result, repository.taxableGoods(params));
         var records = view == PortalView.VOUCHER_LIST ? repository.voucherList(params) : repository.read(params);

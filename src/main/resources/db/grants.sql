@@ -495,3 +495,16 @@ GRANT EXECUTE ON PROCEDURE portal_v2.partner_options_v1(text,refcursor), portal_
     portal_v2.partner_status_v1(text,refcursor), portal_v2.partner_roles_v1(text,refcursor),
     portal_v2.partner_merge_list_v1(text,refcursor), portal_v2.partner_merge_preview_v1(text,refcursor),
     portal_v2.partner_merge_v1(text,refcursor), portal_v2.partner_merge_undo_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-B4R3-BE: append-only reopen snapshots, allocations, voucher check, C133 direct-post.
+REVOKE UPDATE, DELETE ON portal_v2.voucher_reopen_snapshot FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.fail_issues(text,text,text,jsonb),
+    portal_v2.has_allocations(jsonb),
+    portal_v2.mark_cost_dirty(text,date,text,text,text,text,text,text),
+    portal_v2.allocate_largest_remainder(numeric,integer,jsonb),
+    portal_v2.voucher_check(text,text,date,jsonb,text,jsonb) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.allocate_largest_remainder_v1(text,refcursor),
+    portal_v2.voucher_check_v1(text,refcursor),
+    portal_v2.review_reopen_v1(text,refcursor),
+    portal_v2.core_direct_prepare_v1(text,refcursor),
+    portal_v2.core_direct_finalize_v1(text,refcursor) TO :"app_role";

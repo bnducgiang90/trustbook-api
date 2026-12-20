@@ -31,4 +31,12 @@ public class CoreRepository {
                 Map.of("p_params",params.toString()));
         return mapper.valueToTree(result.get("p_output"));
     }
+
+    public JsonNode prepareDirect(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.core_direct_prepare_v1", Map.of("p_params", params.toString()));
+    }
+
+    public JsonNode finalizeDirect(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.core_direct_finalize_v1", Map.of("p_params", params.toString()));
+    }
 }
