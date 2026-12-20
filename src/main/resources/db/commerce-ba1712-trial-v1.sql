@@ -1284,10 +1284,12 @@ BEGIN
         RETURN;
     END IF;
 
-    -- P09 (DT22): Verify live usage against target order limits (never auto-delete seats/units!)
+    -- P09 (DT22): Verify live usage against target order limits for trial conversions and existing workspaces (never auto-delete seats/units!)
     SELECT count(*) INTO v_used_units FROM commerce.unit WHERE workspace = wid;
     SELECT count(*) INTO v_used_seats FROM commerce.membership WHERE workspace = wid;
-    IF NOT coalesce((p->>'change')::boolean, false) AND (v_used_units > v_units OR v_used_seats > v_seats) THEN
+    IF (v_is_trial OR EXISTS (SELECT 1 FROM commerce.workspace WHERE id = wid AND plan IS NOT NULL))
+       AND NOT coalesce((p->>'change')::boolean, false)
+       AND (v_used_units > v_units OR v_used_seats > v_seats) THEN
         INSERT INTO commerce.activation_queue(order_id, workspace, state, last_error, lookup_code)
         VALUES (target, wid, 'exception', 'limit_exceeded_at_activation', 'ACT-' || upper(left(target::text, 8)))
         ON CONFLICT (order_id) DO UPDATE SET state = 'exception', last_error = 'limit_exceeded_at_activation', updated_at = now();
