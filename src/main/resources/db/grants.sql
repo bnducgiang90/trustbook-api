@@ -495,3 +495,73 @@ GRANT EXECUTE ON PROCEDURE portal_v2.partner_options_v1(text,refcursor), portal_
     portal_v2.partner_status_v1(text,refcursor), portal_v2.partner_roles_v1(text,refcursor),
     portal_v2.partner_merge_list_v1(text,refcursor), portal_v2.partner_merge_preview_v1(text,refcursor),
     portal_v2.partner_merge_v1(text,refcursor), portal_v2.partner_merge_undo_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-B4R3-BE: append-only reopen snapshots, allocations, voucher check, C133 direct-post.
+REVOKE UPDATE, DELETE ON portal_v2.voucher_reopen_snapshot FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.fail_issues(text,text,text,jsonb),
+    portal_v2.has_allocations(jsonb),
+    portal_v2.mark_cost_dirty(text,date,text,text,text,text,text,text),
+    portal_v2.allocate_largest_remainder(numeric,integer,jsonb),
+    portal_v2.voucher_check(text,text,date,jsonb,text,jsonb) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.allocate_largest_remainder_v1(text,refcursor),
+    portal_v2.voucher_check_v1(text,refcursor),
+    portal_v2.review_reopen_v1(text,refcursor),
+    portal_v2.core_direct_prepare_v1(text,refcursor),
+    portal_v2.core_direct_finalize_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C2-BE: multi-warehouse item catalog & unified opening balances.
+REVOKE UPDATE, DELETE ON portal_v2.item_legacy_map FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.item_immutable_after_movement(),
+    portal_v2.invalidate_cost_previews(text,integer),
+    portal_v2.item_has_movements_in_year(text,integer,text,text),
+    portal_v2.year_has_closed_period(text,integer) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.item_migrate_legacy_v1(text,refcursor),
+    portal_v2.item_search_v1(text,refcursor),
+    portal_v2.item_groups_v1(text,refcursor),
+    portal_v2.item_create_v1(text,refcursor),
+    portal_v2.item_opening_save_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C3-BE: stock costing & period close check.
+REVOKE UPDATE, DELETE ON portal_v2.cost_posting FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.user_can_access_warehouse(text,text,text,boolean),
+    portal_v2.cost_source_version(text,integer,date),
+    portal_v2.compute_stock_cost(text,integer,date,date,text[],text[],text,boolean),
+    portal_v2.cost_close_check(text,date),
+    portal_v2.inventory_rows_v2(text,date,date) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.cost_reference_v1(text,refcursor),
+    portal_v2.cost_preview_v1(text,refcursor),
+    portal_v2.cost_apply_v1(text,refcursor),
+    portal_v2.cost_read_v1(text,refcursor),
+    portal_v2.cost_close_check_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C4-BE: voucher renumbering; app_role CANNOT write renumber_active_tx directly (F-03).
+REVOKE INSERT, UPDATE, DELETE ON portal_v2.renumber_active_tx FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.renumber_source_version(text,integer),
+    portal_v2.renumber_norm_code(text),
+    portal_v2.renumber_suffix(text,text) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.renumber_list_v1(text,refcursor),
+    portal_v2.renumber_preview_v1(text,refcursor),
+    portal_v2.renumber_submit_v1(text,refcursor),
+    portal_v2.renumber_decide_v1(text,refcursor),
+    portal_v2.renumber_apply_v1(text,refcursor),
+    portal_v2.renumber_read_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-TRIAL-02-BE: trial lifecycle, F-01 Ops extension, F-02/P09 activation & refund.
+REVOKE UPDATE, DELETE ON commerce.payment_event_log FROM :"app_role";
+REVOKE DELETE ON commerce.trial_identity_claim, commerce.trial_extension_request, commerce.activation_queue FROM :"app_role";
+GRANT EXECUTE ON FUNCTION commerce.plan_limits(text),
+    commerce.trial_milestone_count(uuid),
+    commerce.trial_status(uuid),
+    commerce.assert_trial_writable(uuid) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE commerce.trial_status_v2(text,refcursor),
+    commerce.trial_notices_v2(text,refcursor),
+    commerce.trial_extend_v2(text,refcursor),
+    commerce.trial_extension_list_v1(text,refcursor),
+    commerce.trial_extension_decide_v1(text,refcursor),
+    commerce.trial_plan_v2(text,refcursor),
+    commerce.trial_progress_v2(text,refcursor),
+    commerce.trial_sample_v2(text,refcursor),
+    commerce.trial_sample_read_v1(text,refcursor),
+    commerce.refund_propose_v1(text,refcursor),
+    commerce.refund_approve_v1(text,refcursor),
+    commerce.refund_confirm_v1(text,refcursor) TO :"app_role";

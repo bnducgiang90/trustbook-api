@@ -140,6 +140,7 @@ public class SettlementService {
             throw new CommerceProblem(CONFLICT,"Đang kiểm tra khả năng phục hồi dữ liệu. Vui lòng chờ vận hành xác nhận trước khi gia hạn.");
         }
         Instant now=instant(repository.clock(input).get(0).required("stamp"));
+        boolean fromTrial=space.path("is_trial").asBoolean(false);
         boolean change=Set.of("change","addon").contains(order.path("kind").asText());
         Instant previous=space.hasNonNull("ends") ? instant(space.get("ends")) : null;
         Instant start=change && order.hasNonNull("effective_at") ? instant(order.get("effective_at")) : now;
@@ -150,15 +151,17 @@ public class SettlementService {
             if (previous==null) throw new CommerceProblem(CONFLICT,"Không gian chưa có kỳ dịch vụ để đổi gói.");
             end=previous;
         } else {
-            boolean early=previous!=null && previous.isAfter(start);
+            // F-02 (R3-03): Trial -> Paid starts strictly at activation DB clock (never adds remaining trial days!).
+            // F-10/Q06 (R3-22): Already-paid workspace early renewal keeps chaining from previous ends!
+            boolean early=!fromTrial && previous!=null && previous.isAfter(start);
             if (early) start=previous;
-            int anchor=(change || early) && space.hasNonNull("anchor") ? space.get("anchor").asInt() : start.atZone(ZONE).getDayOfMonth();
+            int anchor=(!fromTrial && (change || early)) && space.hasNonNull("anchor") ? space.get("anchor").asInt() : start.atZone(ZONE).getDayOfMonth();
             params.put("anchor",anchor);
             end=periodEnd(start.atZone(ZONE),anchor,months).toInstant();
         }
         for (String key:List.of("id","plan","units","seats","quote_id")) params.set(key,order.get(key));
         params.put("start",start.toString()).put("end",end.toString()).put("change",change)
-                .put("title",change ? "Đổi gói có hiệu lực" : previous==null ? "Dịch vụ sẵn sàng" : "Gia hạn thành công");
+                .put("title",change ? "Đổi gói có hiệu lực" : (fromTrial || previous==null) ? "Dịch vụ sẵn sàng" : "Gia hạn thành công");
         return repository.activate(params).get(0);
     }
 

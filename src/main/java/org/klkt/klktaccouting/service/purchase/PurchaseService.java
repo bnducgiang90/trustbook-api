@@ -37,9 +37,20 @@ public class PurchaseService {
         String action = string(command, "action");
         Integer version = scalar(command, "version", Integer.class);
         require(action != null && version != null && version >= 0, "Thiếu thao tác hoặc phiên bản.");
-        require(Set.of("SAVE","SUBMIT","RETURN","APPROVE","POST").contains(action), "Thao tác không hợp lệ.");
+        require(Set.of("SAVE","SUBMIT","RETURN","APPROVE","POST","REOPEN").contains(action), "Thao tác không hợp lệ.");
         String reason = string(command, "reason");
         if ("RETURN".equals(action)) require(text(reason,500), "Nhập lý do trả lại (tối đa 500 ký tự).");
+        if ("REOPEN".equals(action)) {
+            require(text(reason,500), "Nhập lý do mở lại (từ 1 đến 500 ký tự).");
+            UUID requestId = scalar(command, "requestId", UUID.class);
+            require(requestId != null, "Thiếu mã yêu cầu hợp lệ (requestId).");
+            reason = reason.strip();
+            ObjectNode params = verified(context).put("action",action).put("version",version)
+                    .put("reason",reason).put("requestId",requestId.toString());
+            var result = repository.change(params).required(0).required("version");
+            if (!result.isIntegralNumber()) throw new SQLException("Invalid purchase version");
+            return mapper.createObjectNode().put("id",context.required("id").asText()).put("version",result.intValue());
+        }
         ObjectNode params = verified(context).put("action",action).put("version",version).put("reason",reason);
         if ("SAVE".equals(action)) params.set("draft", draft(command.path("draft"), context.path("month").asText()));
         var result = repository.change(params).required(0).required("version");
@@ -92,8 +103,11 @@ public class PurchaseService {
         require(note == null || note.length() <= 150, "Diễn giải tối đa 150 ký tự.");
         var lines = input.path("lines");
         require(lines.isArray() && !lines.isEmpty() && lines.size() <= 100, "Chứng từ cần từ 1 đến 100 dòng.");
+        boolean draftNonDeductible = Boolean.TRUE.equals(scalar(input, "nonDeductible", Boolean.class))
+                || Boolean.TRUE.equals(scalar(input, "khongKhauTru", Boolean.class));
         var draft = mapper.createObjectNode().put("date",date.toString()).put("invoiceDate",invoiceDate.toString())
-                .put("supplier",supplier).put("series",series).put("invoice",invoice).put("note",note);
+                .put("supplier",supplier).put("series",series).put("invoice",invoice).put("note",note)
+                .put("nonDeductible", draftNonDeductible);
         var normalized = draft.putArray("lines");
         BigDecimal total = BigDecimal.ZERO;
         for (JsonNode line : lines) {
@@ -113,8 +127,17 @@ public class PurchaseService {
             total = total.add(net).add(tax);
             require(total.compareTo(BigDecimal.valueOf(9007199254740991L)) <= 0,
                     row+"Tổng tiền vượt giới hạn hiển thị chính xác.");
-            normalized.addObject().put("sku",sku).put("account",account).put("warehouse",warehouse)
-                    .put("group",group).put("qty",qty).put("price",price).put("vat",vat);
+            Boolean lineNd = scalar(line, "nonDeductible", Boolean.class);
+            if (lineNd == null) lineNd = scalar(line, "khongKhauTru", Boolean.class);
+            boolean nonDeductible = lineNd != null ? lineNd : draftNonDeductible;
+            var item = normalized.addObject().put("sku",sku).put("account",account).put("warehouse",warehouse)
+                    .put("group",group).put("qty",qty).put("price",price).put("vat",vat)
+                    .put("nonDeductible", nonDeductible);
+            String lineId = string(line, "lineId");
+            if (lineId != null && !lineId.isBlank()) item.put("lineId", lineId.strip());
+            if (line.has("allocations") && line.get("allocations").isArray()) {
+                item.set("allocations", line.get("allocations").deepCopy());
+            }
         }
         return draft;
     }

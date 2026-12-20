@@ -49,11 +49,15 @@ public class VoucherErrors {
     private static ObjectNode body(String message, String fallback, String detail) {
         var result = JsonNodeFactory.instance.objectNode().put("message", message).put("code", fallback);
         var errors = result.putArray("errors");
+        var issues = result.putArray("issues");
         if (detail != null && detail.startsWith("{")) {
             try {
                 var parsed = JSON.readTree(detail);
                 if (parsed.hasNonNull("code")) result.put("code", parsed.get("code").asText());
+                if (parsed.hasNonNull("existing")) result.set("existing", parsed.get("existing"));
                 if (parsed.path("errors").isArray()) parsed.get("errors").forEach(errors::add);
+                if (parsed.path("issues").isArray()) parsed.get("issues").forEach(issues::add);
+                else if (parsed.path("errors").isArray()) parsed.get("errors").forEach(issues::add);
             } catch (JsonProcessingException ignored) {
                 // A detail that is not ours, for example from a built-in constraint.
             }

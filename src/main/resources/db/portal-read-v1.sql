@@ -325,8 +325,11 @@ begin
     when 'INVENTORY' then
         source_sql := $view$
             select r.code,r.name,r.warehouse,r.opening_qty::text opening_qty,r.incoming::text incoming,
-              r.outgoing::text outgoing,r.closing_qty::text closing_qty,r.on_hand::text on_hand
-              from scope s cross join lateral portal_v2.inventory_rows(s.mst,s.start_date,s.end_date) r
+              r.outgoing::text outgoing,r.closing_qty::text closing_qty,r.on_hand::text on_hand,
+              r.opening_amount::text opening_amount,r.incoming_amount::text incoming_amount,
+              r.outgoing_amount::text outgoing_amount,r.closing_amount::text closing_amount,
+              r.unit_cost::text unit_cost,r.cost_status,r.provisional
+              from scope s cross join lateral portal_v2.inventory_rows_v2(s.mst,s.start_date,s.end_date) r
         $view$;
         sort_sql := 'code,warehouse';
     when 'ASSETMOVES' then

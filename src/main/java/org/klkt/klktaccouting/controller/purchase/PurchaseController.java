@@ -67,18 +67,29 @@ public class PurchaseController {
     public ResponseEntity<JsonNode> databaseError(SQLException ex) {
         String state=ex.getSQLState()==null ? "" : ex.getSQLState();
         int status=switch(state) {
-            case "42501" -> 403;
-            case "P0002" -> 404;
-            case "22023" -> 400;
-            case "23505","P0001","TBLCK" -> 409;
+            case "42501","V0403" -> 403;
+            case "P0002","V0404" -> 404;
+            case "22023","V0400" -> 400;
+            case "23505","P0001","TBLCK","V0409" -> 409;
             default -> 500;
         };
         String message=switch(state) {
             case "23505" -> "Số hóa đơn đã tồn tại cho nhà cung cấp, ký hiệu và năm hóa đơn này.";
-            case "P0001","42501","TBLCK","22023" -> PostgresErrors.message(ex, "Không thể thực hiện thao tác.");
+            case "P0001","42501","TBLCK","22023","V0400","V0403","V0404","V0409" -> PostgresErrors.message(ex, "Không thể thực hiện thao tác.");
             case "P0002" -> "Chứng từ hoặc dữ liệu danh mục không còn tồn tại.";
             default -> "Không đọc hoặc ghi được dữ liệu mua hàng.";
         };
-        return ResponseEntity.status(status).body(mapper.createObjectNode().put("message",message));
+        ObjectNode body = mapper.createObjectNode().put("message", message);
+        String detail = PostgresErrors.detail(ex);
+        if (detail != null && detail.startsWith("{")) {
+            try {
+                JsonNode parsed = mapper.readTree(detail);
+                if (parsed.hasNonNull("code")) body.put("code", parsed.get("code").asText());
+                if (parsed.path("issues").isArray()) body.set("issues", parsed.get("issues"));
+            } catch (Exception ignored) {
+                // Keep plain message body when detail is not JSON.
+            }
+        }
+        return ResponseEntity.status(status).body(body);
     }
 }

@@ -156,7 +156,35 @@ public class VoucherService {
         var params = scope(context).put("username",scalar(input,"username",String.class))
                 .put("reviewer",Boolean.TRUE.equals(scalar(input,"reviewer",Boolean.class)))
                 .put("signer",Boolean.TRUE.equals(scalar(input,"signer",Boolean.class)));
+        if (input.has("reopen")) params.put("reopen", Boolean.TRUE.equals(scalar(input,"reopen",Boolean.class)));
         return vouchers.assign(params).required(0);
+    }
+
+    public JsonNode reopen(JsonNode context, JsonNode input) throws SQLException {
+        if (!input.isObject()) throw bad("Yêu cầu không hợp lệ.");
+        Integer version = scalar(input, "version", Integer.class);
+        UUID requestId = scalar(input, "requestId", UUID.class);
+        String reason = scalar(input, "reason", String.class);
+        String trimmed = reason == null ? "" : reason.strip();
+        if (version == null || version < 1 || requestId == null || trimmed.isEmpty() || trimmed.length() > 500) {
+            throw bad("Nhập phiên bản, mã yêu cầu hợp lệ và lý do mở lại từ 1 đến 500 ký tự.");
+        }
+        var params = scope(context).put("version", version).put("requestId", requestId.toString()).put("reason", trimmed);
+        return vouchers.reopen(params).required(0);
+    }
+
+    public JsonNode check(JsonNode context, JsonNode input) throws SQLException {
+        var params = scope(context);
+        if (input.has("kind")) params.set("kind", input.get("kind"));
+        if (input.has("day")) params.set("day", input.get("day"));
+        if (input.has("mode")) params.set("mode", input.get("mode"));
+        params.set("payload", input.path("payload"));
+        if (input.has("existing")) params.set("existing", input.get("existing"));
+        return vouchers.check(params).required(0);
+    }
+
+    public JsonNode allocate(JsonNode input) throws SQLException {
+        return vouchers.allocate(input).required(0);
     }
 
     public JsonNode period(JsonNode context, JsonNode input) throws SQLException {
