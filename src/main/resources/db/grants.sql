@@ -531,3 +531,14 @@ GRANT EXECUTE ON PROCEDURE portal_v2.cost_reference_v1(text,refcursor),
     portal_v2.cost_apply_v1(text,refcursor),
     portal_v2.cost_read_v1(text,refcursor),
     portal_v2.cost_close_check_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C4-BE: voucher renumbering; app_role CANNOT write renumber_active_tx directly (F-03).
+REVOKE INSERT, UPDATE, DELETE ON portal_v2.renumber_active_tx FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.renumber_source_version(text,integer),
+    portal_v2.renumber_norm_code(text),
+    portal_v2.renumber_suffix(text,text) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.renumber_preview_v1(text,refcursor),
+    portal_v2.renumber_submit_v1(text,refcursor),
+    portal_v2.renumber_decide_v1(text,refcursor),
+    portal_v2.renumber_apply_v1(text,refcursor),
+    portal_v2.renumber_read_v1(text,refcursor) TO :"app_role";

@@ -75,6 +75,7 @@ GET /api/portal/opening/{tab}/columns
 GET /api/portal/opening/{tab}/export
 GET /api/portal/partner-merges
 GET /api/portal/periods
+GET /api/portal/renumber/{id}
 GET /api/portal/settings/vouchers
 GET /api/portal/shares/mine
 GET /api/portal/shares/{id}
@@ -182,6 +183,10 @@ POST /api/portal/partner-merges/preview
 POST /api/portal/partner-merges/{id}/undo
 POST /api/portal/periods/lock
 POST /api/portal/periods/unlock
+POST /api/portal/renumber/preview
+POST /api/portal/renumber/{id}/apply
+POST /api/portal/renumber/{id}/decision
+POST /api/portal/renumber/{id}/submit
 POST /api/portal/shares
 POST /api/portal/stock/cost-runs/preview
 POST /api/portal/stock/cost-runs/{id}/apply
