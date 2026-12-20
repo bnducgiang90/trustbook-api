@@ -78,6 +78,8 @@ GET /api/portal/periods
 GET /api/portal/settings/vouchers
 GET /api/portal/shares/mine
 GET /api/portal/shares/{id}
+GET /api/portal/stock/cost-reference
+GET /api/portal/stock/cost-runs/{id}
 GET /api/portal/voucher-reviews
 GET /api/portal/vouchers/{id}/history
 GET /api/portal/work/{category}
@@ -181,6 +183,8 @@ POST /api/portal/partner-merges/{id}/undo
 POST /api/portal/periods/lock
 POST /api/portal/periods/unlock
 POST /api/portal/shares
+POST /api/portal/stock/cost-runs/preview
+POST /api/portal/stock/cost-runs/{id}/apply
 POST /api/portal/voucher-reviews
 POST /api/portal/voucher-reviews/{id}
 POST /api/portal/voucher-reviews/{id}/invoice

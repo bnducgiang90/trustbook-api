@@ -519,3 +519,15 @@ GRANT EXECUTE ON PROCEDURE portal_v2.item_migrate_legacy_v1(text,refcursor),
     portal_v2.item_search_v1(text,refcursor),
     portal_v2.item_create_v1(text,refcursor),
     portal_v2.item_opening_save_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C3-BE: stock costing & period close check.
+REVOKE UPDATE, DELETE ON portal_v2.cost_posting FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.user_can_access_warehouse(text,text,text,boolean),
+    portal_v2.cost_source_version(text,integer,date),
+    portal_v2.compute_stock_cost(text,integer,date,date,text[],text[],text,boolean),
+    portal_v2.cost_close_check(text,date) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.cost_reference_v1(text,refcursor),
+    portal_v2.cost_preview_v1(text,refcursor),
+    portal_v2.cost_apply_v1(text,refcursor),
+    portal_v2.cost_read_v1(text,refcursor),
+    portal_v2.cost_close_check_v1(text,refcursor) TO :"app_role";
