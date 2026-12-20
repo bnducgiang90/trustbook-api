@@ -320,4 +320,162 @@ class Ba1712QaR1RegressionTests {
         assertEquals(itemId, dupBody.path("existing").path("id").asText());
         assertEquals("VT-DUP", dupBody.path("existing").path("code").asText());
     }
+
+    @Test
+    void qaR201_purchaseNonDeductibleTaxCannotBeForgedByClient() throws Exception {
+        jdbc.update("""
+                insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,trang_thai,updated_by)
+                values (?, 'SUP1', '0109998887', 'NCC QA R201', true, true, 1, 'qa')
+                """, mst);
+        jdbc.update("""
+                insert into public.tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,luong_dau_ky,gia_tri_dau_ky,nam,trang_thai)
+                values (?, '156', 'K1', 'G1', 'SKU-R201', 'Hang QA R201', 'cai', 0, 0, 2026, 1)
+                """, mst);
+
+        String docId = UUID.randomUUID().toString();
+        ObjectNode makerCtx = mapper.createObjectNode()
+                .put("uid", ownerUid).put("username", "owner_qa")
+                .put("mst", mst).put("month", "2026-01-01").put("id", docId);
+        ObjectNode revCtx = mapper.createObjectNode()
+                .put("uid", reviewerUid).put("username", "rev_qa")
+                .put("mst", mst).put("month", "2026-01-01").put("id", docId);
+
+        ObjectNode saveCmd = mapper.createObjectNode().put("action", "SAVE").put("version", 0);
+        ObjectNode draft = saveCmd.putObject("draft")
+                .put("date", "2026-01-15").put("invoiceDate", "2026-01-15")
+                .put("supplier", "SUP1").put("series", "1C26T").put("invoice", "R201-001")
+                .put("note", "QA-R2-01 forged tax").put("nonDeductible", true);
+        draft.putArray("lines").addObject()
+                .put("lineId", "pl-forged")
+                .put("sku", "SKU-R201").put("account", "156").put("warehouse", "K1").put("group", "G1")
+                .put("qty", 1).put("price", 1000000).put("vat", 10)
+                .put("nonDeductible", true).put("nonDeductibleTax", 999999);
+
+        purchaseService.change(makerCtx, saveCmd);
+
+        // 1) PurchaseService.draft() must NOT persist client-supplied nonDeductibleTax
+        String storedBody = jdbc.queryForObject("select body::text from purchase.receipt where id = ?::uuid", String.class, docId);
+        JsonNode storedLine = mapper.readTree(storedBody).path("lines").get(0);
+        assertFalse(storedLine.has("nonDeductibleTax"), "PurchaseService.draft() must drop client nonDeductibleTax");
+
+        // 2) Defense-in-depth: even if nonDeductibleTax=999999 existed in purchase.receipt.body, post_receipt must ignore it
+        jdbc.update("""
+                update purchase.receipt
+                set body = jsonb_set(body, '{lines,0,nonDeductibleTax}', '"999999"'::jsonb, true)
+                where id = ?::uuid
+                """, docId);
+
+        purchaseService.change(makerCtx, mapper.createObjectNode().put("action", "SUBMIT").put("version", 1));
+        purchaseService.change(revCtx, mapper.createObjectNode().put("action", "APPROVE").put("version", 2));
+        purchaseService.change(revCtx, mapper.createObjectNode().put("action", "POST").put("version", 3));
+
+        String hdrId = jdbc.queryForObject("select header_id from purchase.receipt where id = ?::uuid", String.class, docId);
+        assertNotNull(hdrId);
+        assertEquals(1100000L, jdbc.queryForObject(
+                "select so_tien::bigint from public.tblchungtu_dtl_hachtoan where mst = ? and hdr_id = ? and tk_no = '156' and tk_co = '331'",
+                Long.class, mst, hdrId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from public.tblchungtu_dtl_hachtoan where mst = ? and hdr_id = ? and tk_no = '1331'",
+                Integer.class, mst, hdrId));
+        assertEquals(1100000L, jdbc.queryForObject(
+                "select thanh_tien::bigint from public.tblchungtu_dtl_nhapvattu where mst = ? and hdr_id = ?",
+                Long.class, mst, hdrId));
+        assertEquals(100000L, jdbc.queryForObject(
+                "select thue::bigint from public.tblchungtu_dtl_hoadon where mst = ? and hdr_id = ?",
+                Long.class, mst, hdrId));
+        assertEquals(1100000L, jdbc.queryForObject(
+                "select tongtien::bigint from public.tblchungtu_dtl_hoadon where mst = ? and hdr_id = ?",
+                Long.class, mst, hdrId));
+    }
+
+    @Test
+    void qaR201_purchasePostReceiptUsesStableF06TieBreakForTenOrMoreLines() throws Exception {
+        jdbc.update("""
+                insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,trang_thai,updated_by)
+                values (?, 'SUP2', '0109998888', 'NCC QA F06', true, true, 1, 'qa')
+                """, mst);
+        jdbc.update("""
+                insert into public.tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,luong_dau_ky,gia_tri_dau_ky,nam,trang_thai)
+                values (?, '156', 'K1', 'G1', 'SKU-F06', 'Hang QA F06', 'cai', 0, 0, 2026, 1)
+                """, mst);
+
+        // Case A: 10 identical lines without lineId -> lpad(ord, 6, '0') yields '000001'..'000010';
+        // F-06 binary DESC tie-break awards the 1 VND VAT (round(10 * 10%)) to line 10 ('000010'), NOT line 9 ('9').
+        String docA = UUID.randomUUID().toString();
+        ObjectNode makerA = mapper.createObjectNode()
+                .put("uid", ownerUid).put("username", "owner_qa")
+                .put("mst", mst).put("month", "2026-01-01").put("id", docA);
+        ObjectNode revA = mapper.createObjectNode()
+                .put("uid", reviewerUid).put("username", "rev_qa")
+                .put("mst", mst).put("month", "2026-01-01").put("id", docA);
+        ObjectNode saveA = mapper.createObjectNode().put("action", "SAVE").put("version", 0);
+        ObjectNode draftA = saveA.putObject("draft")
+                .put("date", "2026-01-16").put("invoiceDate", "2026-01-16")
+                .put("supplier", "SUP2").put("series", "1C26T").put("invoice", "R201-F06A")
+                .put("note", "F06 10 lines lpad").put("nonDeductible", true);
+        var linesA = draftA.putArray("lines");
+        for (int i = 1; i <= 10; i++) {
+            linesA.addObject()
+                    .put("sku", "SKU-F06").put("account", "156").put("warehouse", "K1").put("group", "G1")
+                    .put("qty", 1).put("price", 1).put("vat", 10).put("nonDeductible", true);
+        }
+        purchaseService.change(makerA, saveA);
+        purchaseService.change(makerA, mapper.createObjectNode().put("action", "SUBMIT").put("version", 1));
+        purchaseService.change(revA, mapper.createObjectNode().put("action", "APPROVE").put("version", 2));
+        purchaseService.change(revA, mapper.createObjectNode().put("action", "POST").put("version", 3));
+
+        String hdrA = jdbc.queryForObject("select header_id from purchase.receipt where id = ?::uuid", String.class, docA);
+        assertEquals(1L, jdbc.queryForObject(
+                "select thue::bigint from public.tblchungtu_dtl_hoadon where mst = ? and hdr_id = ? and id = ?",
+                Long.class, mst, hdrA, hdrA + "-10"));
+        assertEquals(2L, jdbc.queryForObject(
+                "select thanh_tien::bigint from public.tblchungtu_dtl_nhapvattu where mst = ? and hdr_id = ? and id = ?",
+                Long.class, mst, hdrA, hdrA + "-10"));
+        assertEquals(0L, jdbc.queryForObject(
+                "select thue::bigint from public.tblchungtu_dtl_hoadon where mst = ? and hdr_id = ? and id = ?",
+                Long.class, mst, hdrA, hdrA + "-9"));
+        assertEquals(11L, jdbc.queryForObject(
+                "select sum(so_tien)::bigint from public.tblchungtu_dtl_hachtoan where mst = ? and hdr_id = ? and tk_no = '156'",
+                Long.class, mst, hdrA));
+
+        // Case B: 10 identical lines WITH explicit lineId -> 'z-first' on line 1 outranks 'a-02'..'a-10' in binary DESC order.
+        String docB = UUID.randomUUID().toString();
+        ObjectNode makerB = mapper.createObjectNode()
+                .put("uid", ownerUid).put("username", "owner_qa")
+                .put("mst", mst).put("month", "2026-01-01").put("id", docB);
+        ObjectNode revB = mapper.createObjectNode()
+                .put("uid", reviewerUid).put("username", "rev_qa")
+                .put("mst", mst).put("month", "2026-01-01").put("id", docB);
+        ObjectNode saveB = mapper.createObjectNode().put("action", "SAVE").put("version", 0);
+        ObjectNode draftB = saveB.putObject("draft")
+                .put("date", "2026-01-17").put("invoiceDate", "2026-01-17")
+                .put("supplier", "SUP2").put("series", "1C26T").put("invoice", "R201-F06B")
+                .put("note", "F06 10 lines lineId").put("nonDeductible", true);
+        var linesB = draftB.putArray("lines");
+        for (int i = 1; i <= 10; i++) {
+            String lid = (i == 1) ? "z-first" : String.format("a-%02d", i);
+            linesB.addObject()
+                    .put("lineId", lid)
+                    .put("sku", "SKU-F06").put("account", "156").put("warehouse", "K1").put("group", "G1")
+                    .put("qty", 1).put("price", 1).put("vat", 10).put("nonDeductible", true);
+        }
+        purchaseService.change(makerB, saveB);
+        purchaseService.change(makerB, mapper.createObjectNode().put("action", "SUBMIT").put("version", 1));
+        purchaseService.change(revB, mapper.createObjectNode().put("action", "APPROVE").put("version", 2));
+        purchaseService.change(revB, mapper.createObjectNode().put("action", "POST").put("version", 3));
+
+        String hdrB = jdbc.queryForObject("select header_id from purchase.receipt where id = ?::uuid", String.class, docB);
+        assertEquals(1L, jdbc.queryForObject(
+                "select thue::bigint from public.tblchungtu_dtl_hoadon where mst = ? and hdr_id = ? and id = ?",
+                Long.class, mst, hdrB, hdrB + "-1"));
+        assertEquals(2L, jdbc.queryForObject(
+                "select thanh_tien::bigint from public.tblchungtu_dtl_nhapvattu where mst = ? and hdr_id = ? and id = ?",
+                Long.class, mst, hdrB, hdrB + "-1"));
+        assertEquals(0L, jdbc.queryForObject(
+                "select thue::bigint from public.tblchungtu_dtl_hoadon where mst = ? and hdr_id = ? and id = ?",
+                Long.class, mst, hdrB, hdrB + "-10"));
+        assertEquals(11L, jdbc.queryForObject(
+                "select sum(so_tien)::bigint from public.tblchungtu_dtl_hachtoan where mst = ? and hdr_id = ? and tk_no = '156'",
+                Long.class, mst, hdrB));
+    }
 }

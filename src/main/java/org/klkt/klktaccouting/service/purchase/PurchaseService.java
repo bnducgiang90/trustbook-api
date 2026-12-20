@@ -135,8 +135,6 @@ public class PurchaseService {
                     .put("nonDeductible", nonDeductible);
             String lineId = string(line, "lineId");
             if (lineId != null && !lineId.isBlank()) item.put("lineId", lineId.strip());
-            BigDecimal ndTax = scalar(line, "nonDeductibleTax", BigDecimal.class);
-            if (ndTax != null && ndTax.signum() >= 0) item.put("nonDeductibleTax", ndTax);
             if (line.has("allocations") && line.get("allocations").isArray()) {
                 item.set("allocations", line.get("allocations").deepCopy());
             }

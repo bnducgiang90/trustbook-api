@@ -891,6 +891,7 @@ DECLARE
     v_grp_tax numeric;
     v_alloc jsonb;
     v_a jsonb;
+    v_lid text;
     n integer := 0;
     row_id text;
 BEGIN
@@ -912,16 +913,17 @@ BEGIN
         partner.mst_kh_ncc,partner.ten_congty,'Công nợ',actor,now());
 
     -- Compute HALF_UP VAT per tax rate group (G3-G7) and allocate across lines via F-06 Largest Remainder
+    -- QA-R2-01: use stable key (lineId or zero-padded 6-digit ordinal) and compute tax strictly server-side
     FOR v_grp IN
         WITH numbered AS (
-            SELECT ord::text AS lid,
+            SELECT coalesce(nullif(btrim(l->>'lineId'), ''), lpad(ord::text, 6, '0')) AS lid,
                    coalesce((l->>'vat')::numeric, 0) AS vat_rate,
                    round((l->>'qty')::numeric * (l->>'price')::numeric) AS net_amt
             FROM jsonb_array_elements(doc.body->'lines') WITH ORDINALITY AS t(l, ord)
         )
         SELECT vat_rate,
                sum(net_amt) AS total_net,
-               jsonb_agg(jsonb_build_object('id', lid, 'base', net_amt) ORDER BY lid) AS targets
+               jsonb_agg(jsonb_build_object('id', lid, 'base', net_amt) ORDER BY lid COLLATE "C") AS targets
         FROM numbered
         GROUP BY vat_rate
     LOOP
@@ -936,17 +938,13 @@ BEGIN
 
     FOR line IN SELECT value FROM jsonb_array_elements(doc.body->'lines') LOOP
         n := n+1;
+        v_lid := coalesce(nullif(btrim(line->>'lineId'), ''), lpad(n::text, 6, '0'));
         SELECT * INTO STRICT item FROM public.tbldmvattu_hanghoa WHERE mst=doc.mst
           AND sohieutk=line->>'account' AND ma_kho=line->>'warehouse' AND ma_nhom=line->>'group'
           AND ma_vattu=line->>'sku' AND trang_thai=1 AND (nam IS NULL OR nam=extract(year FROM d));
         amount := round((line->>'qty')::numeric * (line->>'price')::numeric);
         non_deductible := coalesce((line->>'nonDeductible')::boolean, (line->>'khongKhauTru')::boolean, draft_nd, false);
-        tax := coalesce(
-            CASE WHEN non_deductible AND coalesce(line->>'nonDeductibleTax','') ~ '^\d+(\.\d+)?$'
-                 THEN round((line->>'nonDeductibleTax')::numeric, 0) END,
-            (v_tax_map->>(n::text))::numeric,
-            0
-        );
+        tax := coalesce((v_tax_map->>v_lid)::numeric, 0);
         stock_amt := CASE WHEN non_deductible THEN amount + tax ELSE amount END;
         stock_price := CASE WHEN non_deductible AND (line->>'qty')::numeric > 0
                             THEN round(stock_amt / (line->>'qty')::numeric, 8)
