@@ -137,10 +137,14 @@ public class OrderService {
             if (!matches(old,input)) throw new CommerceProblem(CONFLICT,"Mã yêu cầu đã được dùng cho đơn khác.");
             return old;
         }
+        if (workspace.path("trial_archived").asBoolean(false)) {
+            throw new CommerceProblem(CONFLICT,"Không gian dùng thử đã hết thời hạn lưu trữ, không thể tạo đơn hàng mới.");
+        }
         if (repository.recovery(scope).get(0).required("pending").asBoolean()) {
             throw new CommerceProblem(CONFLICT,"Đang kiểm tra khả năng phục hồi dữ liệu. Vui lòng chờ vận hành xác nhận trước khi gia hạn.");
         }
-        if (workspace.hasNonNull("plan") && !workspace.get("plan").equals(input.get("plan"))) {
+        if (workspace.hasNonNull("plan") && !workspace.path("is_trial").asBoolean(false)
+                && !workspace.get("plan").equals(input.get("plan"))) {
             throw new CommerceProblem(CONFLICT,"Đổi gói cần báo giá riêng.");
         }
         params.put("buyer",field(input,"buyer",150)).put("address",field(input,"address",300));
@@ -185,6 +189,12 @@ public class OrderService {
     private JsonNode link(JsonNode scope,JsonNode input) throws SQLException {
         var w=workspace(scope);
         if (!"owner".equals(w.path("role").asText())) throw new CommerceProblem(FORBIDDEN,null);
+        if (w.path("trial_read_only").asBoolean(false)) {
+            throw new CommerceProblem(FORBIDDEN,"Gói dùng thử đã chuyển sang chỉ đọc, không thể thêm đơn vị mới.");
+        }
+        if (w.path("trial_archived").asBoolean(false)) {
+            throw new CommerceProblem(CONFLICT,"Không gian dùng thử đã hết thời hạn lưu trữ.");
+        }
         if (!w.hasNonNull("ends") || !OffsetDateTime.parse(w.get("ends").asText()).toInstant().isAfter(Instant.now())) {
             throw new CommerceProblem(CONFLICT,"Gói chưa sẵn sàng hoặc đã hết hạn.");
         }
@@ -223,7 +233,9 @@ public class OrderService {
         }
         var book=repository.books(params).path(0);
         if (book.isMissingNode()) throw new CommerceProblem(INVALID,"Chọn đơn vị đang quản trị và năm tài chính đã mở.");
-        if (repository.count(params).get(0).required("units").asLong()>=w.path("unit_limit").asLong()) {
+        long maxUnits = "Partner".equals(plan) && w.hasNonNull("client_limit")
+                ? w.path("client_limit").asLong() : w.path("unit_limit").asLong();
+        if (repository.count(params).get(0).required("units").asLong() >= maxUnits) {
             throw new CommerceProblem(CONFLICT,"Đã đạt hạn mức đơn vị.");
         }
         var result=repository.setup(params.set("name",book.get("k_name"))).get(0);

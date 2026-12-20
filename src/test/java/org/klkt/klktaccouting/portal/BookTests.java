@@ -88,7 +88,8 @@ class BookTests {
                 }
             }
         }
-        assertEquals(31,files.size());
+        assertEquals(42,files.size());
+        assertTrue(files.contains("manifest.json"));
         assertTrue(files.contains("commerce.cash_entry.ndjson"));
     }
 }

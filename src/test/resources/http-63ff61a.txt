@@ -54,6 +54,7 @@ GET /api/commerce/workspaces/{wid}
 GET /api/commerce/workspaces/{wid}/orders/{id}/print
 GET /api/commerce/workspaces/{wid}/orders/{id}/qr.png
 GET /api/commerce/workspaces/{wid}/setup-draft
+GET /api/commerce/workspaces/{wid}/trial/progress
 GET /api/commerce/workspaces/{wid}/units/{mst}/export
 GET /api/dm/accounts
 GET /api/dm/accounts/details
@@ -129,6 +130,7 @@ POST /api/commerce/ops/receipts/propose
 POST /api/commerce/ops/requests/{id}
 POST /api/commerce/ops/requests/{id}/handover
 POST /api/commerce/ops/requests/{id}/recover
+POST /api/commerce/ops/trial-extensions/{id}/decide
 POST /api/commerce/ops/unit-admins
 POST /api/commerce/ops/verify
 POST /api/commerce/ops/verify/code
@@ -149,6 +151,9 @@ POST /api/commerce/workspaces/{wid}/orders/{id}/gateway
 POST /api/commerce/workspaces/{wid}/quotes/{id}/accept
 POST /api/commerce/workspaces/{wid}/requests
 POST /api/commerce/workspaces/{wid}/requests/{id}
+POST /api/commerce/workspaces/{wid}/trial/extension
+POST /api/commerce/workspaces/{wid}/trial/plan
+POST /api/commerce/workspaces/{wid}/trial/sample
 POST /api/commerce/workspaces/{wid}/units
 POST /api/core/get-list-data
 POST /api/core/upsert-tax-doc

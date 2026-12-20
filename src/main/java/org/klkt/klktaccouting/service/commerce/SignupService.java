@@ -101,7 +101,7 @@ public class SignupService {
                 trial ? "Thiếu thông tin đơn vị." : "Thiếu thông tin đơn vị hoặc đơn hàng.");
         String plan=input.path("plan").asText("");
         if (trial) {
-            if (!Set.of("Mini","Basic","Pro").contains(plan)) throw new CommerceProblem(INVALID,"Chọn gói Mini, Basic hoặc Pro để dùng thử.");
+            if (!Set.of("Mini","Basic","Pro","Partner").contains(plan)) throw new CommerceProblem(INVALID,"Chọn gói Mini, Basic, Pro hoặc Partner để dùng thử.");
             var offer=repository.offer(input).path(0);
             if (offer.isMissingNode()) throw new CommerceProblem(INVALID,"Gói này chưa mở bán.");
             if (!input.path("consent").asBoolean() || !offer.required("terms_version").equals(input.get("termsVersion"))) {

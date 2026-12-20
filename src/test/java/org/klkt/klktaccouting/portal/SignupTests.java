@@ -80,6 +80,11 @@ class SignupTests {
         assertEquals(invitations.accept(accept),invitations.accept(accept));
         assertEquals("viewer",jdbc.queryForObject("select role from commerce.membership where workspace=?::uuid and user_id=?",
                 String.class,scope.get("wid").asText(),recipient));
+        // DT01: Basic trial has 5 seats (owner + reader + 3 more invites = 5; 6th seat blocked with TB409)
+        for (int i = 3; i <= 5; i++) {
+            invite.put("email", "seat" + i + "@example.test");
+            invitations.invite(scope, invite);
+        }
         invite.put("email","another@example.test");
         assertEquals("TB409",assertThrows(SQLException.class,()->invitations.invite(scope,invite)).getSQLState());
     }

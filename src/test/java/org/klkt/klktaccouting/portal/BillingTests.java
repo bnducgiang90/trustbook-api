@@ -31,7 +31,8 @@ class BillingTests {
         assertTrue(service.billing(params).required("readUntil").isTextual());
         jdbc.update("insert into commerce.membership values(?,'lab-reader','member')",UUID.fromString(id));
         var limited=service.billing(params.put("uid","lab-reader"));
-        assertEquals(3,limited.size());
+        assertEquals(4,limited.size());
+        assertFalse(limited.required("trial").asBoolean());
         assertTrue(limited.required("orders").isEmpty());
         assertFalse(limited.has("mails"));
         assertEquals("TB404",assertThrows(SQLException.class,()->service.billing(params.put("uid","outside"))).getSQLState());

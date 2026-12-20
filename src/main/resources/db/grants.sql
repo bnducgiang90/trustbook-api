@@ -542,3 +542,21 @@ GRANT EXECUTE ON PROCEDURE portal_v2.renumber_preview_v1(text,refcursor),
     portal_v2.renumber_decide_v1(text,refcursor),
     portal_v2.renumber_apply_v1(text,refcursor),
     portal_v2.renumber_read_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-TRIAL-02-BE: trial lifecycle, F-01 Ops extension, F-02/P09 activation & refund.
+REVOKE UPDATE, DELETE ON commerce.payment_event_log FROM :"app_role";
+REVOKE DELETE ON commerce.trial_identity_claim, commerce.trial_extension_request, commerce.activation_queue FROM :"app_role";
+GRANT EXECUTE ON FUNCTION commerce.plan_limits(text),
+    commerce.trial_milestone_count(uuid),
+    commerce.trial_status(uuid),
+    commerce.assert_trial_writable(uuid) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE commerce.trial_status_v2(text,refcursor),
+    commerce.trial_notices_v2(text,refcursor),
+    commerce.trial_extend_v2(text,refcursor),
+    commerce.trial_extension_decide_v1(text,refcursor),
+    commerce.trial_plan_v2(text,refcursor),
+    commerce.trial_progress_v2(text,refcursor),
+    commerce.trial_sample_v2(text,refcursor),
+    commerce.refund_propose_v1(text,refcursor),
+    commerce.refund_approve_v1(text,refcursor),
+    commerce.refund_confirm_v1(text,refcursor) TO :"app_role";
