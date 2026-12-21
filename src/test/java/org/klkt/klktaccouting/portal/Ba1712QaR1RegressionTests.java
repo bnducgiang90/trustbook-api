@@ -478,4 +478,123 @@ class Ba1712QaR1RegressionTests {
                 "select sum(so_tien)::bigint from public.tblchungtu_dtl_hachtoan where mst = ? and hdr_id = ? and tk_no = '156'",
                 Long.class, mst, hdrB));
     }
+
+    @Test
+    void qaUat7903_voucherCheckIgnoresPlaceholderRowsButBlocksRealDataInDisallowedTabs() throws Exception {
+        // 1) phieuthutienmat (allowed: stockOut, invoiceOut; disallowed: stockIn, invoiceIn, assets)
+        // FE blank placeholder rows containing only key/lineId or empty values must NOT trigger tab_not_allowed.
+        String ptPlaceholderJson = jdbc.queryForObject(
+                "select portal_v2.voucher_check(?, 'phieuthutienmat', '2026-01-10'::date, ?::jsonb, 'draft', null)::text",
+                String.class, mst,
+                """
+                {"schemaVersion":4,"supportsAllocations":true,"currency":"VND",
+                 "entries":[{"key":"e1","lineId":"E1","debit":"1111","credit":"511","amount":"250000"}],
+                 "stockIn":[{"key":"k1","lineId":"l1"}],
+                 "stockOut":[{"key":"k2","lineId":"l2"}],
+                 "invoiceIn":[{"key":"k3","lineId":"l3","soHoaDon":"","tienHang":null,"allocations":[],"khongKhauTru":false}],
+                 "invoiceOut":[{"key":"k4","lineId":"l4"}],
+                 "assets":[{"key":"k5","lineId":"l5"}]}
+                """);
+        JsonNode ptPlaceholder = mapper.readTree(ptPlaceholderJson);
+        assertTrue(ptPlaceholder.required("ok").asBoolean(), "Placeholder rows in disallowed tabs must be ignored: " + ptPlaceholderJson);
+        assertEquals(0, ptPlaceholder.required("issues").size());
+
+        // 2) phieuchitienmat (disallowed: stockOut, invoiceOut, assets) with placeholder rows also passes
+        String pcPlaceholderJson = jdbc.queryForObject(
+                "select portal_v2.voucher_check(?, 'phieuchitienmat', '2026-01-10'::date, ?::jsonb, 'submit', null)::text",
+                String.class, mst,
+                """
+                {"schemaVersion":4,"supportsAllocations":true,"currency":"VND",
+                 "entries":[{"key":"e1","lineId":"E1","debit":"331","credit":"1111","amount":"100000"}],
+                 "stockIn":[{"key":"k1","lineId":"l1"}],
+                 "stockOut":[{"key":"k2","lineId":"l2"}],
+                 "invoiceIn":[{"key":"k3","lineId":"l3"}],
+                 "invoiceOut":[{"key":"k4","lineId":"l4"}],
+                 "assets":[{"key":"k5"}]}
+                """);
+        JsonNode pcPlaceholder = mapper.readTree(pcPlaceholderJson);
+        assertTrue(pcPlaceholder.required("ok").asBoolean(), "Placeholder rows on phieuchitienmat must be ignored: " + pcPlaceholderJson);
+
+        // 3) Real business data in disallowed tabs (stockIn, invoiceIn, assets on phieuthutienmat) MUST still be blocked
+        String ptDisallowedJson = jdbc.queryForObject(
+                "select portal_v2.voucher_check(?, 'phieuthutienmat', '2026-01-10'::date, ?::jsonb, 'draft', null)::text",
+                String.class, mst,
+                """
+                {"schemaVersion":4,"supportsAllocations":true,"currency":"VND",
+                 "entries":[{"key":"e1","lineId":"E1","debit":"1111","credit":"511","amount":"250000"}],
+                 "stockIn":[{"key":"k1","lineId":"l1","maVatTu":"VT01","soLuong":1}],
+                 "invoiceIn":[{"key":"k2","lineId":"l2","soHoaDon":"000123"}],
+                 "assets":[{"key":"k3","lineId":"l3","code":"TS01","value":1000000}]}
+                """);
+        JsonNode ptDisallowed = mapper.readTree(ptDisallowedJson);
+        assertFalse(ptDisallowed.required("ok").asBoolean(), "Real business data in disallowed tabs must be blocked");
+        var blockedTabs = new java.util.HashSet<String>();
+        for (JsonNode iss : ptDisallowed.required("issues")) {
+            if ("tab_not_allowed".equals(iss.path("code").asText())) {
+                blockedTabs.add(iss.path("tab").asText());
+            }
+        }
+        assertEquals(java.util.Set.of("stockIn", "invoiceIn", "assets"), blockedTabs);
+
+        // 4) Legacy draft preservation: existing 1 real row in disallowed tab stays warning when count does not grow,
+        // while adding a 2nd real row is blocked with tab_not_allowed.
+        String existingLegacy = """
+                {"schemaVersion":3,"currency":"VND",
+                 "invoiceIn":[{"key":"old1","soHoaDon":"OLD-01"}],
+                 "assets":[{"key":"a1"}]}
+                """;
+        String updatedKeepLegacy = jdbc.queryForObject(
+                "select portal_v2.voucher_check(?, 'phieuthutienmat', '2026-01-10'::date, ?::jsonb, 'draft', ?::jsonb)::text",
+                String.class, mst,
+                """
+                {"schemaVersion":4,"supportsAllocations":true,"currency":"VND",
+                 "stockIn":[{"key":"k1","lineId":"l1"}],
+                 "invoiceIn":[{"key":"old1","lineId":"l2","soHoaDon":"OLD-01"}],
+                 "assets":[{"key":"a1","lineId":"l3"}]}
+                """, existingLegacy);
+        JsonNode keepNode = mapper.readTree(updatedKeepLegacy);
+        assertTrue(keepNode.required("ok").asBoolean(), "Keeping existing legacy row with placeholder in other tabs must warn only");
+        assertTrue(keepNode.required("warnings").toString().contains("legacy_tab_data"));
+
+        String updatedAddRow = jdbc.queryForObject(
+                "select portal_v2.voucher_check(?, 'phieuthutienmat', '2026-01-10'::date, ?::jsonb, 'draft', ?::jsonb)::text",
+                String.class, mst,
+                """
+                {"schemaVersion":4,"supportsAllocations":true,"currency":"VND",
+                 "invoiceIn":[{"key":"old1","soHoaDon":"OLD-01"},{"key":"new2","soHoaDon":"NEW-02"}]}
+                """, existingLegacy);
+        JsonNode addNode = mapper.readTree(updatedAddRow);
+        assertFalse(addNode.required("ok").asBoolean(), "Adding a new real row in disallowed tab must be blocked");
+        assertTrue(addNode.required("issues").toString().contains("tab_not_allowed"));
+    }
+
+    @Test
+    void qaUat79_settlementNoticesSkipsTrialOutboxWithoutViolatingStateCheck() throws Exception {
+        String eventKey = "trial-stale-check-" + UUID.randomUUID();
+        jdbc.update("""
+                insert into commerce.mail_outbox(event_key, template, recipient, data, priority, state)
+                values (?, 'TRIAL_WARN', 'qa-trial@test.local', '{}'::jsonb, 5, 'queued')
+                """, eventKey);
+
+        // Invoke commerce.settlement_notices_v1 (the 30s background Provisioning job path when TRUSTBOOK_SERVICE_MAIL=false)
+        assertDoesNotThrow(() -> jdbc.execute((java.sql.Connection con) -> {
+            try (var cs = con.prepareCall("CALL commerce.settlement_notices_v1(?, ?)")) {
+                cs.setString(1, "{}");
+                cs.registerOutParameter(2, java.sql.Types.REF_CURSOR);
+                cs.setNull(2, java.sql.Types.REF_CURSOR);
+                cs.execute();
+                try (var rs = (java.sql.ResultSet) cs.getObject(2)) {
+                    assertNotNull(rs);
+                    assertTrue(rs.next());
+                    assertTrue(rs.getBoolean("checked"));
+                }
+            }
+            return null;
+        }));
+
+        Map<String, Object> row = jdbc.queryForMap(
+                "select state, last_error from commerce.mail_outbox where event_key = ?", eventKey);
+        assertEquals("skipped", row.get("state"));
+        assertNotNull(row.get("last_error"));
+    }
 }
