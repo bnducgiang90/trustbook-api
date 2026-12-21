@@ -289,12 +289,45 @@ BEGIN
     END IF;
 
     -- Allowed tabs matrix check (CT01): keep legacy tab data with warning, block adding new rows to disallowed tab on v4+
+    -- QA-UAT-79-03: ignore blank placeholder rows (e.g. only key/lineId or empty values) while blocking any real business data.
     IF p_kind IS NOT NULL AND p_kind <> '' THEN
         SELECT k.tabs INTO v_allowed_tabs FROM portal_v2.voucher_kind k WHERE k.kind = p_kind;
         IF FOUND AND v_allowed_tabs IS NOT NULL THEN
             FOREACH v_tab IN ARRAY ARRAY['stockIn','stockOut','invoiceIn','invoiceOut','assets'] LOOP
-                v_curr_count := jsonb_array_length(portal_v2.rows_of(p_payload, v_tab));
-                v_prev_count := CASE WHEN p_existing IS NOT NULL THEN jsonb_array_length(portal_v2.rows_of(p_existing, v_tab)) ELSE 0 END;
+                SELECT count(*)::integer INTO v_curr_count
+                FROM jsonb_array_elements(portal_v2.rows_of(p_payload, v_tab)) AS r(line)
+                WHERE jsonb_typeof(r.line) <> 'object'
+                   OR EXISTS (
+                       SELECT 1
+                       FROM jsonb_each(r.line - 'key' - 'lineId') AS kv(k, v)
+                       WHERE CASE jsonb_typeof(kv.v)
+                           WHEN 'null' THEN false
+                           WHEN 'string' THEN btrim(kv.v #>> '{}') <> ''
+                           WHEN 'array' THEN jsonb_array_length(kv.v) > 0
+                           WHEN 'object' THEN kv.v <> '{}'::jsonb
+                           WHEN 'boolean' THEN kv.v::text = 'true'
+                           ELSE true
+                       END
+                   );
+                IF p_existing IS NOT NULL THEN
+                    SELECT count(*)::integer INTO v_prev_count
+                    FROM jsonb_array_elements(portal_v2.rows_of(p_existing, v_tab)) AS r(line)
+                    WHERE jsonb_typeof(r.line) <> 'object'
+                       OR EXISTS (
+                           SELECT 1
+                           FROM jsonb_each(r.line - 'key' - 'lineId') AS kv(k, v)
+                           WHERE CASE jsonb_typeof(kv.v)
+                               WHEN 'null' THEN false
+                               WHEN 'string' THEN btrim(kv.v #>> '{}') <> ''
+                               WHEN 'array' THEN jsonb_array_length(kv.v) > 0
+                               WHEN 'object' THEN kv.v <> '{}'::jsonb
+                               WHEN 'boolean' THEN kv.v::text = 'true'
+                               ELSE true
+                           END
+                       );
+                ELSE
+                    v_prev_count := 0;
+                END IF;
                 IF v_curr_count > 0 AND NOT (v_tab = ANY(v_allowed_tabs)) THEN
                     IF (p_existing IS NOT NULL AND v_curr_count <= v_prev_count)
                        OR (coalesce(nullif(p_payload->>'schemaVersion','')::integer, 0) < 4

@@ -692,8 +692,8 @@ BEGIN
       AND (effective_at IS NULL OR effective_at < now() - interval '15 minutes')
     ON CONFLICT DO NOTHING;
 
-    -- Cancel any stale trial rows accidentally in mail_outbox (F-05 R3-10 defense-in-depth)
-    UPDATE commerce.mail_outbox SET state = 'cancelled'
+    -- Skip any stale trial rows accidentally in mail_outbox (F-05 R3-10 defense-in-depth; valid states: queued/sent/failed/skipped)
+    UPDATE commerce.mail_outbox SET state = 'skipped', last_error = 'trial mail disabled (F-05)'
     WHERE state = 'queued' AND (lower(event_key) LIKE 'trial-%' OR upper(template) LIKE 'TRIAL%');
 
     OPEN p_result FOR SELECT true AS checked;
