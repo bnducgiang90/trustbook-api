@@ -25,6 +25,10 @@ public class CateService {
     /** One partner catalogue behind three table codes; the two old ones only stand for a role. */
     private static final Set<String> PARTNER_TABLES =
             Set.of("tbldmkhachhang", "tbldmnhacungcap", "tblkhachhang_nhacungcap");
+    /** Tables whose opening figures are one set for all years (FEAT-FISCAL-YEAR-01). */
+    private static final Set<String> OPENING_TABLES =
+            Set.of("tbldmtaikhoan", "tbldmtaikhoan_chitiet", "tbldmtaisan");
+    private static final Set<String> OPENING_WRITES = Set.of("upsert", "update", "opening");
 
     private final CateRepository repository;
     private final CatalogGuard guard;
@@ -206,19 +210,34 @@ public class CateService {
         };
     }
 
+    /** Outside the first year of the books these writes may not change opening figures; the database decides. */
+    private void checkOpening(JsonNode user, JsonNode input, String table, boolean partial) throws SQLException {
+        var check = mapper.createObjectNode().put("table", table).put("partial", partial);
+        check.set("mst", user.get("tax_code"));
+        String year = user.path("financialYear").asText("");
+        if (year.matches("[1-9][0-9]{3}")) check.put("year", Integer.parseInt(year));
+        check.set("row", input);
+        repository.sharedCheck(check).required(0);
+    }
+
     public JsonNode write(JsonNode user,JsonNode input,JsonNode operation) throws SQLException {
         var params = scoped(user,input);
         String table = input.path("table_code").asText("");
+        // The procedures lower the table code, so every check reads it the same way.
+        String checked = table.strip().toLowerCase(Locale.ROOT);
         String action = operation.asText();
         var scope = mapper.createObjectNode();
         scope.set("mst",user.get("tax_code"));
         scope.set("uid",user.get("uid"));
-        if (("opening".equals(action) || (!"update".equals(action) && CatalogGuard.CHART_TABLES.contains(table)))
+        if (("opening".equals(action) || (!"update".equals(action) && CatalogGuard.CHART_TABLES.contains(checked)))
                 && !guard.mayEditChart(scope).asBoolean()) {
             return mapper.createObjectNode().put("errorCode","403").put("errorMessage",CatalogGuard.CHART_REFUSED)
                     .put("message",CatalogGuard.CHART_REFUSED);
         }
-        if ("upsert".equals(action) && "tbldmtaisan".equals(table)) {
+        if (OPENING_WRITES.contains(action) && ("opening".equals(action) || OPENING_TABLES.contains(checked))) {
+            checkOpening(user, input, "opening".equals(action) ? "tbldmtaikhoan" : checked, "update".equals(action));
+        }
+        if ("upsert".equals(action) && "tbldmtaisan".equals(checked)) {
             scope.set("code",input.get("ma_taisan"));
             scope.set("id",input.get("id"));
             if (guard.assetCodeTaken(scope).asBoolean()) return mapper.createObjectNode().put("errorCode","409")

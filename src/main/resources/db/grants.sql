@@ -12,6 +12,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA portal_v2, purchase, commerce TO 
 -- Evidence tables: insert and read only.
 REVOKE UPDATE, DELETE ON commerce.ops_log, commerce.invoice_amendment, commerce.handover,
   commerce.payment_file, commerce.payment_entry_file, commerce.invoice_file, portal_v2.access_log FROM :"app_role";
+REVOKE UPDATE, DELETE ON portal_v2.year_log FROM :"app_role";
 -- Money records change state but are never deleted by the application.
 REVOKE DELETE ON commerce.receipt, commerce.payment_entry, commerce.payment_claim, commerce.refund,
   commerce.bank_account FROM :"app_role";
@@ -587,3 +588,11 @@ GRANT EXECUTE ON FUNCTION portal_v2.cost_pending_before(text,integer,date,date,t
     portal_v2.opening_parent_totals(text),
     portal_v2.opening_parent_holders(text),
     portal_v2.assert_opening_parents(text,text[]) TO :"app_role";
+
+-- FEAT-FISCAL-YEAR-01: working years, and the opening figures shared by every year.
+GRANT EXECUTE ON FUNCTION portal_v2.vn_today(), portal_v2.unit_default_year(text,date),
+    portal_v2.unit_next_year(text,date), portal_v2.unit_remind_year(text,date), portal_v2.unit_first_year(text),
+    portal_v2.shared_openings_editable(text,integer), portal_v2.refuse_shared_opening(text),
+    portal_v2.assert_opening_tab(text,integer,text), portal_v2.assert_shared_row(text,text,jsonb,boolean) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.opening_shared_check_v1(text,refcursor), portal_v2.unit_year_add_v1(text,refcursor),
+    portal_v2.unit_year_log_v1(text,refcursor) TO :"app_role";
