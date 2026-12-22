@@ -949,7 +949,7 @@ DECLARE
     l jsonb; n integer := 0; is_in boolean; item text; wh text; qty numeric;
     v_email text := nullif(btrim(doc#>>'{header,email}'),'');
     v_tk text; v_grp text; v_resolved_grp text; v_groups integer; v_locked boolean;
-    v_has_year_items boolean; v_field text; v_raw text; v_link integer;
+    v_field text; v_raw text; v_link integer;
     setting portal_v2.voucher_setting;
     v_code text; v_number text; warnings jsonb; v_check jsonb;
 BEGIN
@@ -1014,8 +1014,6 @@ BEGIN
             v_check->'issues');
     END IF;
 
-    v_has_year_items := EXISTS (SELECT FROM public.tbldmvattu_hanghoa x
-        WHERE x.mst=v_mst AND x.trang_thai=1 AND (x.nam IS NULL OR x.nam=extract(year FROM v_day)::int));
     FOREACH tab IN ARRAY ARRAY['stockIn','stockOut'] LOOP
         is_in := tab='stockIn';
         n := 0;
@@ -1025,17 +1023,9 @@ BEGIN
             wh := nullif(btrim(CASE WHEN is_in THEN l->>'maKhoNhap' ELSE l->>'maKhoXuat' END),'');
             v_tk := nullif(btrim(CASE WHEN is_in THEN l->>'tkNhap' ELSE l->>'tkXuat' END),'');
             v_grp := nullif(btrim(l->>'maNhom'),'');
-            WITH matched AS (
-                SELECT i.ma_nhom,i.sohieutk FROM public.tbldmvattu_hanghoa i
-                WHERE i.mst=v_mst AND i.ma_kho=wh AND i.ma_vattu=item AND i.trang_thai=1
-                  AND (v_tk IS NULL OR i.sohieutk = v_tk)
-                  AND (NOT v_has_year_items OR i.nam IS NULL OR i.nam=extract(year FROM v_day)::int)
-                  AND (v_grp IS NULL OR i.ma_nhom=v_grp)
-            )
-            SELECT count(DISTINCT matched.ma_nhom),min(matched.ma_nhom),bool_or(EXISTS (
-                SELECT FROM public.tbldmkhohang w WHERE w.mst=v_mst AND w.sohieutk = matched.sohieutk
-                  AND w.ma_kho=wh AND coalesce(w.trang_thai,1)=0))
-            INTO v_groups,v_resolved_grp,v_locked FROM matched;
+            SELECT count(DISTINCT m.group_code),min(m.group_code),bool_or(m.locked)
+            INTO v_groups,v_resolved_grp,v_locked
+            FROM portal_v2.stock_item_match(v_mst, extract(year FROM v_day)::int, wh, item, v_tk, v_grp) m;
             IF v_groups > 1 THEN
                 RAISE EXCEPTION 'Dòng % · Chọn Nhóm vật tư cho mã %.',n,item USING ERRCODE='V0400';
             ELSIF v_groups = 0 OR v_locked THEN
@@ -1687,9 +1677,9 @@ BEGIN
         THEN RAISE EXCEPTION 'Nhà cung cấp đã ngừng sử dụng.'; END IF;
         IF EXISTS (
             SELECT FROM jsonb_array_elements(doc.body->'lines') l WHERE NOT EXISTS (
-              SELECT FROM public.tbldmvattu_hanghoa i WHERE i.mst=unit_id AND i.ma_vattu=l->>'sku'
-                AND i.ma_kho=l->>'warehouse' AND i.ma_nhom=l->>'group' AND i.sohieutk=l->>'account'
-                AND i.trang_thai=1 AND (i.nam IS NULL OR i.nam=extract(year FROM period_start)))
+              SELECT FROM portal_v2.stock_item_match(unit_id, extract(year FROM period_start)::int,
+                  l->>'warehouse', l->>'sku', l->>'account', l->>'group', true)
+              WHERE l->>'group' IS NOT NULL AND l->>'account' IS NOT NULL)
         ) THEN RAISE EXCEPTION 'Có vật tư không còn hiệu lực trong kỳ.'; END IF;
         next_status:='PENDING';
     ELSIF action='RETURN' AND doc.status='PENDING' AND length(btrim(reason)) BETWEEN 1 AND 500 THEN next_status:='DRAFT';

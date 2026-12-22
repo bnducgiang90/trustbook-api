@@ -1,6 +1,10 @@
 package org.klkt.klktaccouting.exception;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -62,12 +66,20 @@ public class GlobalExceptionHandler {
         return null;
     }
 
+    public static final String INTERNAL_MESSAGE = "Hệ thống gặp lỗi. Vui lòng thử lại sau.";
+
+    /** Anything nobody mapped: a guard stays a conflict; the rest is a 500 whose cause goes to the log only. */
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String, String>> handleGlobalException(Exception ex) {
+    public ResponseEntity<JsonNode> handleGlobalException(Exception ex) {
+        return unexpected(ex);
+    }
+
+    public static ResponseEntity<JsonNode> unexpected(Exception ex) {
         String guard = guardMessage(ex);
-        if (guard != null) return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", guard));
-        Map<String, String> errorResponse = new HashMap<>();
-        errorResponse.put("error", ex.getMessage());
-        return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);
+        var body = JsonNodeFactory.instance.objectNode();
+        if (guard != null) return ResponseEntity.status(HttpStatus.CONFLICT).body(body.put("message", guard));
+        LoggerFactory.getLogger(GlobalExceptionHandler.class).error("Unhandled error", ex);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).contentType(MediaType.APPLICATION_JSON)
+                .body(body.put("message", INTERNAL_MESSAGE).put("error", INTERNAL_MESSAGE));
     }
 }

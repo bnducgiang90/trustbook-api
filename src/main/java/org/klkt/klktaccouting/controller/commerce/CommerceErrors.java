@@ -33,7 +33,7 @@ class CommerceErrors {
     }
 
     @ExceptionHandler(java.sql.SQLException.class)
-    ResponseEntity<com.fasterxml.jackson.databind.JsonNode> database(java.sql.SQLException error) throws java.sql.SQLException {
+    ResponseEntity<com.fasterxml.jackson.databind.JsonNode> database(java.sql.SQLException error) {
         String state = Objects.toString(error.getSQLState(),"");
         if ("TB413".equals(state) || "TB431".equals(state)) return status(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,error.getMessage()));
         if (Set.of("V0400","V0403","V0404","V0409").contains(state)) {
@@ -54,7 +54,8 @@ class CommerceErrors {
             }
             return ResponseEntity.status(httpCode).contentType(MediaType.APPLICATION_JSON).body(body);
         }
-        if (!Set.of("TB400","TB403","TB404","TB409","TB429").contains(state)) throw error;
+        if (!Set.of("TB400","TB403","TB404","TB409","TB429").contains(state))
+            return org.klkt.klktaccouting.exception.GlobalExceptionHandler.unexpected(error);
         int code = Integer.parseInt(state.substring(2));
         return status(new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(code),
                 code == 403 || code == 404 ? null : error.getMessage()));
