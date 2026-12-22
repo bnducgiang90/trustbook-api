@@ -139,9 +139,16 @@ class FiscalYearHttpTests {
         assertEquals(now, row.path("year").asInt());
         assertEquals(manager.fullName(), row.path("actor").asText());
         assertEquals(today.getMonthValue(), row.path("months").size());
-        var at = OffsetDateTime.parse(row.path("at").asText().replaceFirst("([+-]\\d\\d)$", "$1:00"));
+        var at = OffsetDateTime.parse(row.path("at").asText());
         assertEquals(today, at.atZoneSameInstant(VIETNAM).toLocalDate(), row.path("at").asText());
         assertEquals(403, send(HttpMethod.GET, "/api/portal/access/years", other, a, null, null).status());
+        // Without a display name the log still shows no e-mail, sign-in name or user id.
+        execute("update public.k_users set fullname='' where u_id='" + manager.uid() + "'");
+        assertEquals("Quản trị đơn vị", send(HttpMethod.GET, "/api/portal/access/years", accountant, a, null, null)
+                .body().get(0).path("actor").asText());
+        String untouched = unit(now);
+        var reader = user(untouched, "manager");
+        assertEquals("[]", send(HttpMethod.GET, "/api/portal/access/years", reader, untouched, null, null).body().toString());
 
         var listed = unitRow(manager, a);
         assertEquals(now, listed.path("default_year").asInt(), listed.toString());

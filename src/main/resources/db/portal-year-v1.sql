@@ -318,7 +318,8 @@ DECLARE
     p jsonb := p_params::jsonb;
 BEGIN
     OPEN p_result FOR
-    SELECT g.year, coalesce(nullif(u.fullname, ''), u.email, u.username, g.actor) AS actor, g.at,
+    -- The display name only, never an e-mail, sign-in name or user id.
+    SELECT g.year, coalesce(nullif(btrim(u.fullname), ''), 'Quản trị đơn vị') AS actor, g.at,
         to_jsonb(g.months) AS months
     FROM portal_v2.year_log g LEFT JOIN public.k_users u ON u.u_id = g.actor
     WHERE g.mst = p->>'mst'
