@@ -21,7 +21,7 @@ BEGIN
     RETURN coalesce((
         SELECT jsonb_agg(jsonb_build_object(
                    'code', 'cost_recalc_required', 'warehouse', x.warehouse, 'itemCode', x.item_code, 'account', x.account,
-                   'message', format('Kho %s, mã %s còn phát sinh ngày %s chưa tính giá vốn. Hãy chọn Từ ngày không muộn hơn ngày đó.',
+                   'date', to_char(x.first_day, 'YYYY-MM-DD'), 'message', format('Kho %s, mã %s còn phát sinh ngày %s chưa tính giá vốn. Hãy chọn Từ ngày không muộn hơn ngày đó.',
                        x.warehouse, x.item_code, to_char(x.first_day, 'DD/MM/YYYY')))
                ORDER BY x.warehouse, x.item_code, x.account)
         FROM (
@@ -153,8 +153,12 @@ DECLARE
     v_list text;
 BEGIN
     SELECT string_agg(format('TK %s: %s', t.code, concat_ws(', ',
-               CASE WHEN t.own_debit <> 0 THEN 'Nợ ' || trim_scale(t.own_debit) END,
-               CASE WHEN t.own_credit <> 0 THEN 'Có ' || trim_scale(t.own_credit) END)), '; ' ORDER BY t.code)
+               -- Money reads as 1.000.000,5: dots for thousands, a comma before any decimals.
+               CASE WHEN t.own_debit <> 0 THEN 'Nợ ' || translate(rtrim(
+                   to_char(t.own_debit, 'FM999,999,999,999,999,999,990.99999999'), '.'), ',.', '.,') END,
+               CASE WHEN t.own_credit <> 0 THEN 'Có ' || translate(rtrim(
+                   to_char(t.own_credit, 'FM999,999,999,999,999,999,990.99999999'), '.'), ',.', '.,') END)),
+               '; ' ORDER BY t.code)
     INTO v_list
     FROM portal_v2.opening_parent_totals(p_mst) t
     WHERE t.code = ANY(p_held) AND (t.own_debit <> t.leaf_debit OR t.own_credit <> t.leaf_credit);
@@ -2035,9 +2039,23 @@ BEGIN
                 ELSE
                     v_fee := CASE WHEN btrim(l->>'chiPhi') ~ '^\d+(\.\d+)?$' THEN btrim(l->>'chiPhi')::numeric ELSE 0 END;
                     v_fee_apart := 0; v_fee_apart_vnd := 0;
-                    -- A line amount that exceeds quantity x price by exactly the fee already carries it.
+                    -- The line amount already carries the fee when it exceeds quantity x price by exactly the fee, or
+                    -- when the ledger debits the stock account with exactly the line amounts of that account.
+                    -- The second test does not depend on the unit price, which the client may have rounded.
                     IF coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(l->'allocations') = 'array' THEN l->'allocations' END), 0) = 0
-                       AND amount = round(qty*price, places) + v_fee THEN
+                       AND (amount = round(qty*price, places) + v_fee OR (
+                            SELECT sum(CASE WHEN is_foreign THEN d.nguyen_te ELSE d.so_tien END)
+                            FROM public.tblchungtu_dtl_hachtoan d
+                            WHERE d.mst = v.mst AND d.hdr_id = header AND d.tk_no = l->>'tkNhap'
+                        ) = (
+                            SELECT sum(coalesce(nullif(btrim(s->>'thanhTien'),'')::numeric,
+                                           round(nullif(btrim(s->>'soLuong'),'')::numeric
+                                                 * nullif(btrim(s->>'donGiaBan'),'')::numeric, places))
+                                       + CASE WHEN deduct
+                                              THEN coalesce(nullif(btrim(s->>'thueKhongKhauTru'),''),'0')::numeric ELSE 0 END)
+                            FROM jsonb_array_elements(portal_v2.rows_of(v.payload,'stockIn')) s
+                            WHERE s->>'tkNhap' = l->>'tkNhap'
+                        )) THEN
                         v_fee := 0;
                     END IF;
                 END IF;
@@ -2781,6 +2799,8 @@ BEGIN
     ), items AS (
         SELECT sku, name, warehouse, item_group AS "group", account, unit
           FROM portal_v2.stock_item_list(unit_id, extract(year FROM period_start)::int)
+          -- An item with no warehouse stays selectable; a row of a warehouse the user cannot read does not show.
+          WHERE coalesce(warehouse, '') = '' OR portal_v2.warehouse_readable(unit_id, actor, warehouse)
           ORDER BY sku,warehouse
     ), entries AS (
         SELECT d.id, d.code, t.dong_ct AS line, t.tk_no AS debit, t.tk_co AS credit,

@@ -44,7 +44,7 @@ class Ba1712FixAOpeningDatabaseTests {
         var unrelated = fails(save("111", "5", "0"));
         assertEquals("opening_parent_balance", unrelated.get("code").asText());
         String message = unrelated.get("message").asText();
-        for (String part : new String[]{"TK 112: Nợ 1000", "TK 331: Có 700", "TK 221: Nợ 500", "TK 22: Nợ 500"}) {
+        for (String part : new String[]{"TK 112: Nợ 1.000", "TK 331: Có 700", "TK 221: Nợ 500", "TK 22: Nợ 500"}) {
             assertTrue(message.contains(part), message);
         }
         assertEquals("0", balance("111"));
@@ -72,6 +72,14 @@ class Ba1712FixAOpeningDatabaseTests {
         var refused = fails("portal_v2.opening_rollup_v1", params());
         assertEquals("opening_parent_balance", refused.get("code").asText());
         assertEquals("1000", balance("112"));
+    }
+
+    @Test void theRefusalGroupsThousandsAndKeepsDecimals() throws Exception {
+        execute("update public.tbldmtaikhoan set du_no_dau_ky=1000000 where mst='%1$s' and sohieutk='112'".formatted(mst));
+        execute("update public.tbldmtaikhoan set du_co_dau_ky=1234567.5 where mst='%1$s' and sohieutk='331'".formatted(mst));
+        String message = fails("portal_v2.opening_rollup_v1", params()).get("message").asText();
+        assertTrue(message.contains("TK 112: Nợ 1.000.000;"), message);
+        assertTrue(message.contains("TK 331: Có 1.234.567,5."), message);
     }
 
     private ObjectNode params() {

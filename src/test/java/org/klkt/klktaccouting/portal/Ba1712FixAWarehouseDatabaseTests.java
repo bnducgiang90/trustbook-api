@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -102,12 +104,32 @@ class Ba1712FixAWarehouseDatabaseTests {
             select gen_random_uuid(),'%1$s','2026-01-01','POSTED','boss','{}'::jsonb,h from unnest(array['H1','H2']) h
             """.formatted(mst));
         var warehouses = new ArrayList<String>();
-        try (Statement s = db.createStatement(); ResultSet r = s.executeQuery(
-                "select purchase.workspace('limited','" + mst + "','2026-01-01')::text")) {
-            assertTrue(r.next());
-            for (JsonNode line : json.readTree(r.getString(1)).get("stock")) warehouses.add(line.get("warehouse").asText());
-        }
+        for (JsonNode line : workspace("limited").get("stock")) warehouses.add(line.get("warehouse").asText());
         assertEquals(List.of("K1"), warehouses);
+    }
+
+    @Test void purchaseItemChoicesLeaveOutHiddenWarehouses() throws Exception {
+        execute("""
+            insert into public.tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,luong_dau_ky,gia_tri_dau_ky,nam,trang_thai)
+            values ('%1$s','156','','G1','NOWH','No warehouse','kg',0,0,2026,1)
+            """.formatted(mst));
+        assertEquals(Set.of("NOWH|", "OLD1|K1", "OLD2|K2", "VT1|K1", "VT1|K2"), itemChoices("boss"));
+        assertEquals(Set.of("NOWH|", "OLD1|K1", "VT1|K1"), itemChoices("limited"));
+    }
+
+    private Set<String> itemChoices(String uid) throws Exception {
+        var choices = new TreeSet<String>();
+        for (JsonNode item : workspace(uid).get("items"))
+            choices.add(item.get("sku").asText() + "|" + item.path("warehouse").asText(""));
+        return choices;
+    }
+
+    private JsonNode workspace(String uid) throws Exception {
+        try (Statement s = db.createStatement(); ResultSet r = s.executeQuery(
+                "select purchase.workspace('" + uid + "','" + mst + "','2026-01-01')::text")) {
+            assertTrue(r.next());
+            return json.readTree(r.getString(1));
+        }
     }
 
     private String available(String uid, String warehouse) throws Exception {

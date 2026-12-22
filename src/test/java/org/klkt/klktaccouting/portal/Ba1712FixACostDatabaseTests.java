@@ -67,6 +67,8 @@ class Ba1712FixACostDatabaseTests {
     private void assertLaterRunIsBlockedAndKeepsTheMarker() throws Exception {
         var preview = preview("2026-02-01", "2026-02-28");
         assertTrue(preview.get("blockers").toString().contains("cost_recalc_required"), preview.get("blockers").toString());
+        // The screen reads the date to propose the start of the range.
+        assertEquals("2026-01-10", preview.get("blockers").get(0).path("date").asText(), preview.get("blockers").toString());
         assertEquals("cost_recalc_required", fails("portal_v2.cost_apply_v1", applyParams(preview)).get("code").asText());
         assertEquals("2026-01-10", dirtyFrom());
         assertEquals("cost_recalc_required", fails("commerce.book_period_v1", closeParams(1)).get("code").asText());

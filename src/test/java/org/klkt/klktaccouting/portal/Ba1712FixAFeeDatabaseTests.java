@@ -92,6 +92,29 @@ class Ba1712FixAFeeDatabaseTests {
         assertStockMatchesLedger("1050000");
     }
 
+    /** 7 x 142.857 is not 1.000.000: a rounded unit price must not make the fee count twice. */
+    @Test void includedFeeIsNotChargedTwiceWhenTheUnitPriceWasRounded() throws Exception {
+        var req = voucher("VND", "1050000", null);
+        stock(req).put("soLuong", "7").put("donGiaBan", "142857").put("chiPhi", "50000");
+        post(req);
+        assertStockMatchesLedger("1050000");
+    }
+
+    @Test void feeOutsideTheLineAmountIsAddedWhenTheUnitPriceWasRounded() throws Exception {
+        var req = voucher("VND", "1000000", "50000");
+        stock(req).put("soLuong", "7").put("donGiaBan", "142857").put("chiPhi", "50000");
+        post(req);
+        assertStockMatchesLedger("1050000");
+    }
+
+    @Test void includedFeeIsNotChargedTwiceInForeignCurrency() throws Exception {
+        var req = voucher("USD", "105.00", null);
+        ((ObjectNode) req.get("payload")).put("rate", "25000");
+        stock(req).put("soLuong", "7").put("donGiaBan", "14.29").put("chiPhi", "5");
+        post(req);
+        assertStockMatchesLedger("2625000");
+    }
+
     @Test void feeBookedToAnExpenseAccountStaysOutOfTheStockValue() throws Exception {
         var req = voucher("VND", "1000000", "50000");
         ((ObjectNode) req.get("payload").get("entries").get(1)).put("debit", "6422");
