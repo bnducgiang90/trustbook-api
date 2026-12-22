@@ -558,6 +558,21 @@ BEGIN
     OPEN p_result FOR SELECT found AS queued;
 END $$;
 
+-- R3-09 (UAT-9 BUG-06, Human decision 22/12/2026): the notice trigger also writes mail. A trial workspace reads its trial
+-- notices and everything about its book request (received, more papers needed, result) in the app only; a paid workspace
+-- still gets the mail. Nothing is replayed after a conversion. Mail to the operations team does not come through here.
+CREATE OR REPLACE FUNCTION commerce.notice_mail_allowed(p_workspace uuid, p_event_key text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT p_event_key NOT LIKE 'trial-%' AND NOT (
+        (p_event_key LIKE 'book-request-%' OR p_event_key LIKE 'book-info-%'
+         OR p_event_key LIKE 'book-approved-%' OR p_event_key LIKE 'book-declined-%')
+        AND EXISTS (SELECT 1 FROM commerce.trial t WHERE t.workspace = p_workspace AND t.converted_order_id IS NULL))
+$$;
+REVOKE EXECUTE ON FUNCTION commerce.notice_mail_allowed(uuid,text) FROM PUBLIC;
+DROP TRIGGER IF EXISTS queue_notice ON commerce.notice;
+CREATE TRIGGER queue_notice AFTER INSERT ON commerce.notice FOR EACH ROW
+    WHEN (commerce.notice_mail_allowed(NEW.workspace, NEW.event_key)) EXECUTE FUNCTION commerce.enqueue_notice();
+
 -- F-05: 7 in-app trial milestones (T+0, T+3, T+7, E-3, E-1, E+3, E+25), zero mail_outbox writes!
 CREATE OR REPLACE PROCEDURE commerce.trial_notices_v2(IN p_params text, INOUT p_result refcursor)
 LANGUAGE plpgsql AS $$

@@ -75,6 +75,70 @@ CREATE TABLE IF NOT EXISTS portal_v2.item_legacy_map (
     FOREIGN KEY (mst, item_id) REFERENCES portal_v2.item (mst, id)
 );
 
+-- UAT-9 BUG-03: what a stock line may name. An active item card (F-07) with that account and group, in a warehouse of the
+-- unit, or an old catalogue row that was never converted. A deactivated card also blocks the old rows of its code.
+-- Submit, post and purchase read this rule. Nothing is written back to the old catalogue.
+CREATE OR REPLACE FUNCTION portal_v2.stock_item_match(
+    p_mst text, p_year integer, p_warehouse text, p_code text, p_account text, p_group text,
+    p_strict_year boolean DEFAULT false
+) RETURNS TABLE(group_code text, account text, name text, uom text, locked boolean)
+LANGUAGE sql STABLE AS $$
+    SELECT g.code::text, a.account::text, i.name::text, i.uom::text,
+        EXISTS (SELECT FROM public.tbldmkhohang w WHERE w.mst = p_mst AND w.sohieutk = a.account
+                AND w.ma_kho = p_warehouse AND coalesce(w.trang_thai, 1) = 0)
+    FROM portal_v2.item i
+    JOIN portal_v2.item_group g ON g.mst = i.mst AND g.id = i.group_id
+    JOIN portal_v2.item_account a ON a.mst = i.mst AND a.item_id = i.id
+    WHERE i.mst = p_mst AND i.code = p_code AND i.active
+      AND (p_account IS NULL OR a.account = p_account)
+      AND (p_group IS NULL OR g.code = p_group)
+      AND (EXISTS (SELECT FROM public.tbldmkhohang w WHERE w.mst = p_mst AND w.ma_kho = p_warehouse)
+           OR EXISTS (SELECT FROM portal_v2.item_opening o
+                      WHERE o.mst = p_mst AND o.item_id = i.id AND o.warehouse = p_warehouse))
+    UNION ALL
+    SELECT x.ma_nhom::text, x.sohieutk::text, x.ten_vattu::text, x.dvt::text,
+        EXISTS (SELECT FROM public.tbldmkhohang w WHERE w.mst = p_mst AND w.sohieutk = x.sohieutk
+                AND w.ma_kho = p_warehouse AND coalesce(w.trang_thai, 1) = 0)
+    FROM public.tbldmvattu_hanghoa x
+    WHERE x.mst = p_mst AND x.ma_kho = p_warehouse AND x.ma_vattu = p_code AND x.trang_thai = 1
+      AND (p_account IS NULL OR x.sohieutk = p_account)
+      AND (p_group IS NULL OR x.ma_nhom = p_group)
+      AND (x.nam IS NULL OR x.nam = p_year OR (NOT p_strict_year AND NOT EXISTS (
+            SELECT FROM public.tbldmvattu_hanghoa y
+            WHERE y.mst = p_mst AND y.trang_thai = 1 AND (y.nam IS NULL OR y.nam = p_year))))
+      AND NOT EXISTS (SELECT FROM portal_v2.item c WHERE c.mst = p_mst AND c.code = x.ma_vattu AND NOT c.active)
+      AND NOT EXISTS (SELECT FROM portal_v2.item_legacy_map m
+            WHERE m.mst = x.mst AND m.legacy_warehouse = x.ma_kho AND m.legacy_code = x.ma_vattu
+              AND m.legacy_group = coalesce(x.ma_nhom, '') AND m.legacy_account = btrim(x.sohieutk)
+              AND m.legacy_year = coalesce(x.nam, 0))
+$$;
+
+-- Purchase screen list: the same items the submit and posting rules accept (UAT-9 BUG-03).
+CREATE OR REPLACE FUNCTION portal_v2.stock_item_list(p_mst text, p_year integer)
+RETURNS TABLE(sku text, name text, warehouse text, item_group text, account text, unit text)
+LANGUAGE sql STABLE AS $$
+    WITH warehouses AS (
+        SELECT DISTINCT w.ma_kho::text AS code FROM public.tbldmkhohang w WHERE w.mst = p_mst
+    )
+    SELECT i.code::text, i.name::text, w.code, g.code::text, a.account::text, i.uom::text
+    FROM portal_v2.item i
+    JOIN portal_v2.item_group g ON g.mst = i.mst AND g.id = i.group_id
+    JOIN portal_v2.item_account a ON a.mst = i.mst AND a.item_id = i.id
+    CROSS JOIN warehouses w
+    WHERE i.mst = p_mst AND i.active
+      AND NOT EXISTS (SELECT FROM public.tbldmkhohang d WHERE d.mst = p_mst AND d.sohieutk = a.account
+                      AND d.ma_kho = w.code AND coalesce(d.trang_thai, 1) = 0)
+    UNION
+    SELECT x.ma_vattu::text, x.ten_vattu::text, x.ma_kho::text, x.ma_nhom::text, x.sohieutk::text, x.dvt::text
+    FROM public.tbldmvattu_hanghoa x
+    WHERE x.mst = p_mst AND x.trang_thai = 1 AND (x.nam IS NULL OR x.nam = p_year)
+      AND NOT EXISTS (SELECT FROM portal_v2.item c WHERE c.mst = p_mst AND c.code = x.ma_vattu AND NOT c.active)
+      AND NOT EXISTS (SELECT FROM portal_v2.item_legacy_map m
+            WHERE m.mst = x.mst AND m.legacy_warehouse = x.ma_kho AND m.legacy_code = x.ma_vattu
+              AND m.legacy_group = coalesce(x.ma_nhom, '') AND m.legacy_account = btrim(x.sohieutk)
+              AND m.legacy_year = coalesce(x.nam, 0))
+$$;
+
 -- Guard: forbid changing code, group_id, or uom after any stock movement exists (SPEC §4).
 CREATE OR REPLACE FUNCTION portal_v2.item_immutable_after_movement() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -322,6 +386,7 @@ BEGIN
     OPEN p_result FOR
     WITH filtered AS (
         SELECT i.id, i.code, i.name, i.group_id, i.uom, i.version, i.active,
+               (SELECT g.code FROM portal_v2.item_group g WHERE g.id = i.group_id) AS group_code,
                coalesce((SELECT jsonb_agg(a.account ORDER BY a.account)
                          FROM portal_v2.item_account a WHERE a.mst = i.mst AND a.item_id = i.id), '[]'::jsonb) AS accounts,
                CASE WHEN v_wh IS NULL THEN
@@ -355,7 +420,8 @@ BEGIN
         ORDER BY f.code COLLATE "C", f.id
         LIMIT v_size OFFSET v_offset
     )
-    SELECT id::text AS id, code, name, group_id::text AS "groupId", uom, accounts,
+    SELECT id::text AS id, code, name, group_id::text AS "groupId", group_code AS "groupCode",
+           group_code AS category, uom, accounts,
            trim_scale(opening_qty + net_move)::text AS available,
            opening_known AS "openingKnown", version, total_count AS total
     FROM paged;
@@ -438,6 +504,8 @@ BEGIN
         IF v_item.created_by = v_uid AND v_item.code = v_code AND v_item.name = v_name
            AND v_item.group_id = v_group_id AND v_item.uom = v_uom THEN
             OPEN p_result FOR SELECT v_item.id::text AS id, v_item.code, v_item.name, v_item.group_id::text AS "groupId",
+                (SELECT g.code FROM portal_v2.item_group g WHERE g.id = v_item.group_id) AS "groupCode",
+                (SELECT g.code FROM portal_v2.item_group g WHERE g.id = v_item.group_id) AS category,
                 v_item.uom,
                 (SELECT jsonb_agg(a.account ORDER BY a.account) FROM portal_v2.item_account a
                  WHERE a.mst = v_mst AND a.item_id = v_item.id) AS accounts,
@@ -460,6 +528,8 @@ BEGIN
                     'code', v_item.code,
                     'name', v_item.name,
                     'groupId', v_item.group_id::text,
+                    'groupCode', (SELECT g.code FROM portal_v2.item_group g WHERE g.id = v_item.group_id),
+                    'category', (SELECT g.code FROM portal_v2.item_group g WHERE g.id = v_item.group_id),
                     'uom', v_item.uom,
                     'accounts', coalesce((SELECT jsonb_agg(a.account ORDER BY a.account)
                                           FROM portal_v2.item_account a
@@ -478,6 +548,8 @@ BEGIN
 
     -- Note: Quick-add NEVER creates or overwrites item_opening (SPEC §4).
     OPEN p_result FOR SELECT v_item.id::text AS id, v_item.code, v_item.name, v_item.group_id::text AS "groupId",
+        (SELECT g.code FROM portal_v2.item_group g WHERE g.id = v_item.group_id) AS "groupCode",
+        (SELECT g.code FROM portal_v2.item_group g WHERE g.id = v_item.group_id) AS category,
         v_item.uom,
         (SELECT jsonb_agg(a.account ORDER BY a.account) FROM portal_v2.item_account a
          WHERE a.mst = v_mst AND a.item_id = v_item.id) AS accounts,
@@ -874,7 +946,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
     h text := 'PN' || nextval('purchase.header_seq');
     partner public.tblkhachhang_nhacungcap;
-    item public.tbldmvattu_hanghoa;
+    item record;
     line jsonb;
     d date := (doc.body->>'date')::date;
     v_year integer := extract(year FROM d);
@@ -939,9 +1011,11 @@ BEGIN
     FOR line IN SELECT value FROM jsonb_array_elements(doc.body->'lines') LOOP
         n := n+1;
         v_lid := coalesce(nullif(btrim(line->>'lineId'), ''), lpad(n::text, 6, '0'));
-        SELECT * INTO STRICT item FROM public.tbldmvattu_hanghoa WHERE mst=doc.mst
-          AND sohieutk=line->>'account' AND ma_kho=line->>'warehouse' AND ma_nhom=line->>'group'
-          AND ma_vattu=line->>'sku' AND trang_thai=1 AND (nam IS NULL OR nam=extract(year FROM d));
+        SELECT m.account, m.group_code, m.name, m.uom INTO item
+        FROM portal_v2.stock_item_match(doc.mst, extract(year FROM d)::int, line->>'warehouse', line->>'sku',
+            line->>'account', line->>'group', true) m
+        WHERE m.account = line->>'account' AND m.group_code = line->>'group' LIMIT 1;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Có vật tư không còn hiệu lực trong kỳ.'; END IF;
         amount := round((line->>'qty')::numeric * (line->>'price')::numeric);
         non_deductible := coalesce((line->>'nonDeductible')::boolean, (line->>'khongKhauTru')::boolean, draft_nd, false);
         tax := coalesce((v_tax_map->>v_lid)::numeric, 0);
@@ -953,12 +1027,12 @@ BEGIN
         INSERT INTO public.tblchungtu_dtl_nhapvattu
           (id,mst,hdr_id,ngay_ct,tk_no,tk_no_ma_kho,tk_no_ma_nhom,tk_co,ma_vattu,ten_vattu,
            dvt,soluong,soluong_theochungtu,don_gia,thanh_tien,dong_hachtoan)
-          VALUES(row_id,doc.mst,h,d,item.sohieutk,item.ma_kho,item.ma_nhom,'331',item.ma_vattu,
-           item.ten_vattu,item.dvt,(line->>'qty')::numeric,(line->>'qty')::numeric,
+          VALUES(row_id,doc.mst,h,d,item.account,line->>'warehouse',item.group_code,'331',line->>'sku',
+           item.name,item.uom,(line->>'qty')::numeric,(line->>'qty')::numeric,
            stock_price,stock_amt,2*n-1);
         INSERT INTO public.tblchungtu_dtl_hachtoan
           (id,mst,hdr_id,ngay_ct,dong_ct,tk_no,tk_co,doituong_co,so_tien,kyhieu_so_hoadon)
-          VALUES(row_id,doc.mst,h,d,2*n-1,item.sohieutk,'331',partner.id,stock_amt,doc.body->>'invoice');
+          VALUES(row_id,doc.mst,h,d,2*n-1,item.account,'331',partner.id,stock_amt,doc.body->>'invoice');
         IF tax > 0 AND NOT non_deductible THEN
           INSERT INTO public.tblchungtu_dtl_hachtoan
             (id,mst,hdr_id,ngay_ct,dong_ct,tk_no,tk_co,doituong_co,so_tien,kyhieu_so_hoadon)
@@ -983,4 +1057,6 @@ REVOKE EXECUTE ON PROCEDURE portal_v2.item_migrate_legacy_v1(text,refcursor),
     portal_v2.item_groups_v1(text,refcursor),
     portal_v2.item_create_v1(text,refcursor),
     portal_v2.item_opening_save_v1(text,refcursor) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION portal_v2.stock_item_match(text,integer,text,text,text,text,boolean),
+    portal_v2.stock_item_list(text,integer) FROM PUBLIC;
 COMMIT;

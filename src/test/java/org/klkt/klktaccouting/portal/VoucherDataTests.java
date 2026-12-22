@@ -155,12 +155,16 @@ class VoucherDataTests {
         String work = sql("portal-work-v1");
         assertTrue(work.indexOf("into v_id") < work.indexOf("if found then"));
         assertTrue(work.indexOf("if found then") < work.indexOf("upsert_partner_bank_account"));
-        for (String file : new String[]{"portal-review-v1","portal-voucher-numbering-v1"}) {
-            String body = sql(file);
-            assertTrue(body.contains("w.sohieutk = matched.sohieutk"));
-            assertTrue(body.contains("v_tk IS NULL OR i.sohieutk = v_tk"));
-            assertTrue(body.contains("NOT v_has_year_items"));
-        }
+        String review = sql("portal-review-v1");
+        assertTrue(review.contains("w.sohieutk = matched.sohieutk"));
+        assertTrue(review.contains("v_tk IS NULL OR i.sohieutk = v_tk"));
+        assertTrue(review.contains("NOT v_has_year_items"));
+        // Posting takes the same guards from the shared item match (BUG-03): account, year fallback, locked warehouse.
+        assertTrue(sql("portal-voucher-numbering-v1").contains("portal_v2.stock_item_match(v.mst"));
+        String match = sql("portal-ba1712-c2-v1");
+        assertTrue(match.contains("w.sohieutk = x.sohieutk"));
+        assertTrue(match.contains("p_account IS NULL OR x.sohieutk = p_account"));
+        assertTrue(match.contains("NOT p_strict_year AND NOT EXISTS"));
     }
 
     @Test void rollbackMatchesFiveDefinitionsFrom46236f57() throws Exception {

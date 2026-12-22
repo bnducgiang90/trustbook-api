@@ -114,7 +114,10 @@ class VoucherEntryTests {
             assertTrue(response.getBody().path("errors").isArray());
             assertTrue(response.getBody().path("message").isTextual());
         }
-        assertThrows(SQLException.class, () -> advice.database(new SQLException("x", "08006")));
+        // Any other state is not a voucher rule: a general 500, never a rethrow that surfaced as 401 (BUG-09).
+        var fault = advice.database(new SQLException("connection refused by host", "08006"));
+        assertEquals(500, fault.getStatusCode().value());
+        assertFalse(fault.getBody().toString().contains("refused"));
     }
 
     @Test void transferIsAllowedButACashPaymentStillCreditsCash() throws Exception {
