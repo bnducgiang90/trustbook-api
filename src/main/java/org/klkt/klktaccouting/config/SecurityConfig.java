@@ -1,6 +1,7 @@
 package org.klkt.klktaccouting.config;
 
 
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.klkt.klktaccouting.security.JwtAuthEntryPoint;
 import org.klkt.klktaccouting.security.JwtAuthFilter;
@@ -67,7 +68,10 @@ public class SecurityConfig {
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers(HttpMethod.GET, webAssets).permitAll()
+                        // Only the container's own forward to /error, so a failed request keeps its status
+                        // instead of turning into 401. A direct call to /error is still refused.
+                        auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                                .requestMatchers(HttpMethod.GET, webAssets).permitAll()
                                 .requestMatchers(HttpMethod.HEAD, webAssets).permitAll()
                                 .requestMatchers(
                                         "/api/commerce/invoice-feed", "/api/commerce/invoice-feed/*", "/api/commerce/consultation",

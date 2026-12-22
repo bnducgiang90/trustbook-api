@@ -147,10 +147,10 @@ CREATE OR REPLACE FUNCTION portal_v2.cost_source_version(
     p_mst text, p_year integer, p_to date
 ) RETURNS text LANGUAGE sql STABLE AS $$
     SELECT md5(concat_ws('|',
-        coalesce((SELECT string_agg(concat_ws(':', o.warehouse, i.code, o.account, o.qty, o.amount, o.confirmed, o.version), ';'
-                  ORDER BY o.warehouse, i.code, o.account)
+        coalesce((SELECT string_agg(concat_ws(':', o.year, o.warehouse, i.code, o.account, o.qty, o.amount, o.confirmed, o.version), ';'
+                  ORDER BY o.year, o.warehouse, i.code, o.account)
                   FROM portal_v2.item_opening o JOIN portal_v2.item i ON i.mst = o.mst AND i.id = o.item_id
-                  WHERE o.mst = p_mst AND o.year = p_year), ''),
+                  WHERE o.mst = p_mst AND o.year IN (p_year, p_year + 1)), ''),
         coalesce((SELECT string_agg(concat_ws(':', n.id, n.hdr_id, n.ngay_ct::date, n.tk_no, n.tk_no_ma_kho, n.ma_vattu, n.soluong, n.thanh_tien), ';'
                   ORDER BY n.ngay_ct::date, n.hdr_id, n.id)
                   FROM public.tblchungtu_dtl_nhapvattu n
@@ -212,8 +212,10 @@ DECLARE
     v_transfer_costs jsonb := '{}'::jsonb;
     v_transfer_prov jsonb := '{}'::jsonb;
     v_tkey text;
-    v_pass integer;
-    v_unresolved_transfers integer;
+    v_day date;
+    v_done integer := 0;
+    v_progress boolean;
+    v_cycle boolean := false;
     v_total_in_qty numeric := 0;
     v_total_out_qty numeric := 0;
     v_total_out_amt numeric := 0;
@@ -239,7 +241,8 @@ BEGIN
         closing_qty numeric(20,6),
         closing_amount numeric(20,2),
         provisional boolean,
-        resolved boolean
+        resolved boolean,
+        done integer
     ) ON COMMIT DROP;
     TRUNCATE _c3_moves;
 
@@ -311,7 +314,7 @@ BEGIN
            transfer_pair, qty, amount, posted_amount, false, false
     FROM ordered;
 
-    -- Transitive dependency expansion for warehouse/item filter (includes transfer destination warehouses!)
+    -- Transitive dependency expansion for warehouse/item filter: transfer destinations and sources (their cost is needed).
     IF (p_warehouses IS NOT NULL AND array_length(p_warehouses, 1) > 0)
        OR (p_items IS NOT NULL AND array_length(p_items, 1) > 0) THEN
         WITH RECURSIVE scope_wh(wh) AS (
@@ -319,10 +322,11 @@ BEGIN
             WHERE (p_warehouses IS NULL OR array_length(p_warehouses, 1) IS NULL OR warehouse = ANY(p_warehouses))
               AND (p_items IS NULL OR array_length(p_items, 1) IS NULL OR item_code = ANY(p_items))
             UNION
-            SELECT m_in.warehouse
+            SELECT other.warehouse
             FROM scope_wh sw
-            JOIN _c3_moves m_out ON m_out.warehouse = sw.wh AND m_out.direction = 'transfer_out' AND m_out.transfer_pair IS NOT NULL
-            JOIN _c3_moves m_in ON m_in.transfer_pair = m_out.transfer_pair AND m_in.direction = 'transfer_in'
+            JOIN _c3_moves leg ON leg.warehouse = sw.wh AND leg.direction IN ('transfer_out', 'transfer_in')
+                AND leg.transfer_pair IS NOT NULL
+            JOIN _c3_moves other ON other.transfer_pair = leg.transfer_pair AND other.direction IN ('transfer_out', 'transfer_in')
         )
         DELETE FROM _c3_moves m
         WHERE NOT (m.warehouse IN (SELECT wh FROM scope_wh))
@@ -371,80 +375,91 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- Process scopes iteratively (supports transfer chains across warehouses; max 10 passes detects cycles!)
-    FOR v_pass IN 1..10 LOOP
-        v_unresolved_transfers := 0;
+    -- Walk the movements in posting order (P04). A transfer is valued at its source before the destination receives it,
+    -- so no warehouse has to be complete before another one can start (UAT-9 BUG-01).
+    CREATE TEMP TABLE IF NOT EXISTS _c3_scopes (
+        warehouse text,
+        item_code text,
+        account text,
+        cur_qty numeric(20,6),
+        cur_amt numeric(28,12),
+        last_cost numeric(28,12),
+        PRIMARY KEY (warehouse, item_code, account)
+    ) ON COMMIT DROP;
+    TRUNCATE _c3_scopes;
 
-        FOR v_scope IN
-            SELECT warehouse, item_code, account
-            FROM (SELECT DISTINCT warehouse, item_code, account
-                  FROM _c3_moves
-                  WHERE warehouse <> '' AND item_code <> '' AND account <> '') sc
-            ORDER BY warehouse COLLATE "C", item_code COLLATE "C", account COLLATE "C"
+    FOR v_scope IN
+        SELECT warehouse, item_code, account
+        FROM (SELECT DISTINCT warehouse, item_code, account
+              FROM _c3_moves
+              WHERE warehouse <> '' AND item_code <> '' AND account <> '') sc
+        ORDER BY warehouse COLLATE "C", item_code COLLATE "C", account COLLATE "C"
+    LOOP
+        -- Load opening balance for (mst, year, warehouse, item_code, account)
+        v_has_opening := false;
+        v_opening_qty := 0;
+        v_opening_amt := 0;
+        v_opening_confirmed := false;
+
+        SELECT o.qty, o.amount, o.confirmed
+        INTO v_opening_qty, v_opening_amt, v_opening_confirmed
+        FROM portal_v2.item_opening o
+        JOIN portal_v2.item i ON i.mst = o.mst AND i.id = o.item_id
+        WHERE o.mst = p_mst AND o.year = p_year AND o.warehouse = v_scope.warehouse
+          AND i.code = v_scope.item_code AND o.account = v_scope.account;
+
+        IF FOUND THEN
+            v_has_opening := v_opening_confirmed;
+        ELSE
+            -- Check legacy tbldmvattu_hanghoa opening ONLY if no item card exists in portal_v2.item
+            IF NOT EXISTS (SELECT 1 FROM portal_v2.item WHERE mst = p_mst AND code = v_scope.item_code) THEN
+                SELECT coalesce(sum(luong_dau_ky), 0), coalesce(sum(gia_tri_dau_ky), 0), count(*) > 0
+                INTO v_opening_qty, v_opening_amt, v_has_opening
+                FROM public.tbldmvattu_hanghoa
+                WHERE mst = p_mst AND ma_kho = v_scope.warehouse AND ma_vattu = v_scope.item_code
+                  AND sohieutk = v_scope.account AND (nam = p_year OR nam IS NULL);
+            END IF;
+        END IF;
+
+        IF NOT v_has_opening THEN
+            v_blockers := v_blockers || jsonb_build_object(
+                'code', 'opening_missing', 'warehouse', v_scope.warehouse,
+                'itemCode', v_scope.item_code, 'account', v_scope.account,
+                'message', format('Chưa xác nhận tồn đầu kỳ năm %s cho vật tư %s kho %s TK %s.',
+                    p_year, v_scope.item_code, v_scope.warehouse, v_scope.account));
+            UPDATE _c3_moves SET resolved = true
+            WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code AND account = v_scope.account;
+            CONTINUE;
+        END IF;
+
+        INSERT INTO _c3_scopes(warehouse, item_code, account, cur_qty, cur_amt, last_cost)
+        VALUES (v_scope.warehouse, v_scope.item_code, v_scope.account, v_opening_qty, v_opening_amt,
+                CASE WHEN v_opening_qty > 0 THEN round(v_opening_amt / v_opening_qty, 12) END);
+    END LOOP;
+
+    -- Lines without warehouse, item or account already carry a blocker and are not valued.
+    UPDATE _c3_moves SET resolved = true WHERE warehouse = '' OR item_code = '' OR account = '';
+
+    FOR v_day IN SELECT DISTINCT move_date FROM _c3_moves WHERE NOT resolved ORDER BY move_date LOOP
         LOOP
-            -- Skip if all rows in this scope are already resolved
-            IF NOT EXISTS (SELECT 1 FROM _c3_moves WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code
-                           AND account = v_scope.account AND NOT resolved) THEN
-                CONTINUE;
-            END IF;
+            v_progress := false;
+            FOR v_mv IN SELECT * FROM _c3_moves WHERE move_date = v_day AND NOT resolved ORDER BY seq LOOP
+                SELECT cur_qty, cur_amt, last_cost INTO v_cur_qty, v_cur_amt, v_last_cost FROM _c3_scopes
+                WHERE warehouse = v_mv.warehouse AND item_code = v_mv.item_code AND account = v_mv.account;
 
-            -- Check if any transfer_in in this scope is still waiting for its transfer_out cost
-            IF EXISTS (SELECT 1 FROM _c3_moves m
-                       WHERE m.warehouse = v_scope.warehouse AND m.item_code = v_scope.item_code
-                         AND m.account = v_scope.account AND m.direction = 'transfer_in'
-                         AND m.transfer_pair IS NOT NULL AND NOT (v_transfer_costs ? m.transfer_pair)) THEN
-                v_unresolved_transfers := v_unresolved_transfers + 1;
-                CONTINUE;
-            END IF;
-
-            -- Load opening balance for (mst, year, warehouse, item_code, account)
-            v_has_opening := false;
-            v_opening_qty := 0;
-            v_opening_amt := 0;
-            v_opening_confirmed := false;
-
-            SELECT o.qty, o.amount, o.confirmed
-            INTO v_opening_qty, v_opening_amt, v_opening_confirmed
-            FROM portal_v2.item_opening o
-            JOIN portal_v2.item i ON i.mst = o.mst AND i.id = o.item_id
-            WHERE o.mst = p_mst AND o.year = p_year AND o.warehouse = v_scope.warehouse
-              AND i.code = v_scope.item_code AND o.account = v_scope.account;
-
-            IF FOUND THEN
-                v_has_opening := v_opening_confirmed;
-            ELSE
-                -- Check legacy tbldmvattu_hanghoa opening ONLY if no item card exists in portal_v2.item
-                IF NOT EXISTS (SELECT 1 FROM portal_v2.item WHERE mst = p_mst AND code = v_scope.item_code) THEN
-                    SELECT coalesce(sum(luong_dau_ky), 0), coalesce(sum(gia_tri_dau_ky), 0), count(*) > 0
-                    INTO v_opening_qty, v_opening_amt, v_has_opening
-                    FROM public.tbldmvattu_hanghoa
-                    WHERE mst = p_mst AND ma_kho = v_scope.warehouse AND ma_vattu = v_scope.item_code
-                      AND sohieutk = v_scope.account AND (nam = p_year OR nam IS NULL);
+                IF v_mv.direction = 'transfer_in' AND v_mv.transfer_pair IS NOT NULL THEN
+                    CONTINUE WHEN NOT (v_transfer_costs ? v_mv.transfer_pair);
+                ELSIF v_mv.direction IN ('out', 'transfer_out') THEN
+                    -- Issues of one stock keep their order.
+                    CONTINUE WHEN EXISTS (SELECT 1 FROM _c3_moves e
+                        WHERE e.warehouse = v_mv.warehouse AND e.item_code = v_mv.item_code AND e.account = v_mv.account AND e.move_date = v_day AND NOT e.resolved
+                          AND e.direction IN ('out', 'transfer_out') AND e.seq < v_mv.seq);
+                    -- A transfer that needs stock arriving by transfer on the same day waits for it.
+                    CONTINUE WHEN v_mv.direction = 'transfer_out' AND v_cur_qty < v_mv.qty AND EXISTS (SELECT 1 FROM _c3_moves r
+                        WHERE r.warehouse = v_mv.warehouse AND r.item_code = v_mv.item_code AND r.account = v_mv.account AND r.move_date = v_day AND NOT r.resolved
+                          AND r.direction = 'transfer_in');
                 END IF;
-            END IF;
 
-            IF NOT v_has_opening THEN
-                v_blockers := v_blockers || jsonb_build_object(
-                    'code', 'opening_missing', 'warehouse', v_scope.warehouse,
-                    'itemCode', v_scope.item_code, 'account', v_scope.account,
-                    'message', format('Chưa xác nhận tồn đầu kỳ năm %s cho vật tư %s kho %s TK %s.',
-                        p_year, v_scope.item_code, v_scope.warehouse, v_scope.account));
-                UPDATE _c3_moves SET resolved = true
-                WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code AND account = v_scope.account;
-                CONTINUE;
-            END IF;
-
-            v_cur_qty := v_opening_qty;
-            v_cur_amt := v_opening_amt;
-            v_last_cost := CASE WHEN v_cur_qty > 0 THEN round(v_cur_amt / v_cur_qty, 12) ELSE NULL END;
-
-            DELETE FROM _c3_shortages WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code AND account = v_scope.account;
-
-            FOR v_mv IN
-                SELECT * FROM _c3_moves
-                WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code AND account = v_scope.account
-                ORDER BY seq ASC
-            LOOP
                 IF v_mv.direction IN ('in', 'transfer_in') THEN
                     v_in_qty := v_mv.qty;
                     v_in_amt := CASE WHEN v_mv.direction = 'transfer_in' AND v_mv.transfer_pair IS NOT NULL
@@ -461,8 +476,8 @@ BEGIN
                         -- Backfill unresolved negative stock shortages in chronological order (GV04)
                         FOR v_sh IN
                             SELECT * FROM _c3_shortages
-                            WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code
-                              AND account = v_scope.account AND rem_short > 0
+                            WHERE warehouse = v_mv.warehouse AND item_code = v_mv.item_code
+                              AND account = v_mv.account AND rem_short > 0
                             ORDER BY seq ASC
                         LOOP
                             EXIT WHEN v_in_qty <= 0;
@@ -513,7 +528,7 @@ BEGIN
                         computed_amount = round(CASE WHEN v_mv.direction = 'transfer_in' AND v_mv.transfer_pair IS NOT NULL
                                                      THEN (v_transfer_costs->>v_mv.transfer_pair)::numeric ELSE v_mv.amount END, 0),
                         closing_qty = v_cur_qty - coalesce((SELECT sum(rem_short) FROM _c3_shortages
-                                      WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code AND account = v_scope.account), 0),
+                                      WHERE warehouse = v_mv.warehouse AND item_code = v_mv.item_code AND account = v_mv.account), 0),
                         closing_amount = round(v_cur_amt, 0),
                         provisional = v_prov,
                         resolved = true
@@ -524,9 +539,9 @@ BEGIN
                     IF v_cur_qty <= 0 THEN
                         v_blockers := v_blockers || jsonb_build_object(
                             'code', 'fee_without_stock', 'voucherId', v_mv.voucher_id, 'lineId', v_mv.line_id,
-                            'warehouse', v_scope.warehouse, 'itemCode', v_scope.item_code, 'account', v_scope.account,
+                            'warehouse', v_mv.warehouse, 'itemCode', v_mv.item_code, 'account', v_mv.account,
                             'message', format('Chi phí mua hàng %s không còn tồn kho để phân bổ cho %s/%s.',
-                                v_mv.voucher_id, v_scope.warehouse, v_scope.item_code));
+                                v_mv.voucher_id, v_mv.warehouse, v_mv.item_code));
                     ELSE
                         v_cur_amt := v_cur_amt + v_mv.amount;
                         v_last_cost := round(v_cur_amt / v_cur_qty, 12);
@@ -576,14 +591,14 @@ BEGIN
                             v_unit_cost := NULL;
                         END IF;
                         INSERT INTO _c3_shortages(seq, warehouse, item_code, account, rem_short, covered_amt, orig_qty)
-                        VALUES (v_mv.seq, v_scope.warehouse, v_scope.item_code, v_scope.account, v_short_qty, v_pos_amt, v_mv.qty);
+                        VALUES (v_mv.seq, v_mv.warehouse, v_mv.item_code, v_mv.account, v_short_qty, v_pos_amt, v_mv.qty);
                     END IF;
 
                     UPDATE _c3_moves
                     SET computed_unit = v_unit_cost,
                         computed_amount = v_out_amt,
                         closing_qty = v_cur_qty - coalesce((SELECT sum(rem_short) FROM _c3_shortages
-                                      WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code AND account = v_scope.account), 0),
+                                      WHERE warehouse = v_mv.warehouse AND item_code = v_mv.item_code AND account = v_mv.account), 0),
                         closing_amount = round(v_cur_amt, 0),
                         provisional = v_prov,
                         resolved = true
@@ -594,17 +609,45 @@ BEGIN
                         v_transfer_prov := v_transfer_prov || jsonb_build_object(v_mv.transfer_pair, v_prov);
                     END IF;
                 END IF;
-            END LOOP;
-        END LOOP;
 
-        EXIT WHEN v_unresolved_transfers = 0;
+                v_done := v_done + 1;
+                UPDATE _c3_moves SET done = v_done WHERE seq = v_mv.seq;
+                UPDATE _c3_scopes SET cur_qty = v_cur_qty, cur_amt = v_cur_amt, last_cost = v_last_cost
+                WHERE warehouse = v_mv.warehouse AND item_code = v_mv.item_code AND account = v_mv.account;
+                v_progress := true;
+            END LOOP;
+
+            EXIT WHEN NOT EXISTS (SELECT 1 FROM _c3_moves WHERE move_date = v_day AND NOT resolved);
+            CONTINUE WHEN v_progress;
+
+            -- Stuck. A receipt whose source was not valued (missing opening, broken pair) already has its own blocker.
+            SELECT m.warehouse, m.item_code, m.account INTO v_scope
+            FROM _c3_moves m
+            WHERE m.move_date = v_day AND NOT m.resolved AND m.direction = 'transfer_in'
+              AND NOT EXISTS (SELECT 1 FROM _c3_moves o WHERE o.transfer_pair = m.transfer_pair
+                              AND o.direction = 'transfer_out' AND NOT o.resolved)
+            ORDER BY m.seq LIMIT 1;
+            IF FOUND THEN
+                UPDATE _c3_moves SET resolved = true
+                WHERE warehouse = v_scope.warehouse AND item_code = v_scope.item_code AND account = v_scope.account AND NOT resolved;
+            ELSE
+                -- The legs wait on each other: there is no order in which their cost is known.
+                IF NOT v_cycle THEN
+                    v_cycle := true;
+                    v_blockers := v_blockers || jsonb_build_object(
+                        'code', 'transfer_cycle',
+                        'message', format('Phiếu điều chuyển ngày %s giữa các kho phụ thuộc lẫn nhau nên chưa xác định được giá vốn.',
+                            to_char(v_day, 'DD/MM/YYYY')));
+                END IF;
+                UPDATE _c3_moves u SET resolved = true
+                WHERE NOT u.resolved AND EXISTS (SELECT 1 FROM _c3_moves b
+                    WHERE b.warehouse = u.warehouse AND b.item_code = u.item_code AND b.account = u.account AND b.move_date = v_day AND NOT b.resolved);
+            END IF;
+        END LOOP;
     END LOOP;
 
-    IF v_unresolved_transfers > 0 THEN
-        v_blockers := v_blockers || jsonb_build_object(
-            'code', 'transfer_cycle',
-            'message', 'Phát hiện vòng lặp điều chuyển kho không xác định được giá vốn.');
-    END IF;
+    -- Listings and running balances follow the order the movements were valued in.
+    UPDATE _c3_moves SET seq = done WHERE done IS NOT NULL;
 
     -- Build affectedScopes, scope summary rows, movements, postings, and summary for [p_from, p_to] (QA-09)
     SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -656,10 +699,10 @@ BEGIN
                            AND cm.move_date >= p_from AND cm.move_date <= p_to), false) AS is_prov,
                (SELECT cm.closing_qty FROM _c3_moves cm
                 WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
-                  AND cm.move_date <= p_to ORDER BY cm.seq DESC LIMIT 1) AS last_qty,
+                  AND cm.move_date <= p_to ORDER BY cm.move_date DESC, cm.seq DESC LIMIT 1) AS last_qty,
                (SELECT cm.closing_amount FROM _c3_moves cm
                 WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
-                  AND cm.move_date <= p_to ORDER BY cm.seq DESC LIMIT 1) AS last_amt
+                  AND cm.move_date <= p_to ORDER BY cm.move_date DESC, cm.seq DESC LIMIT 1) AS last_amt
         FROM distinct_scopes s
         LEFT JOIN portal_v2.item i ON i.mst = p_mst AND i.code = s.item_code
         LEFT JOIN portal_v2.item_opening o ON o.mst = p_mst AND o.year = p_year AND o.warehouse = s.warehouse
@@ -711,7 +754,7 @@ BEGIN
         'closingAmount', trim_scale(m.closing_amount)::text,
         'provisional', m.provisional,
         'status', CASE WHEN m.provisional THEN 'provisional' ELSE 'official' END
-    ) ORDER BY m.seq), '[]'::jsonb),
+    ) ORDER BY m.move_date, m.seq), '[]'::jsonb),
     coalesce(sum(m.qty) FILTER (WHERE m.direction IN ('in','transfer_in')), 0),
     coalesce(sum(m.qty) FILTER (WHERE m.direction IN ('out','transfer_out')), 0),
     coalesce(sum(m.computed_amount) FILTER (WHERE m.direction IN ('out','transfer_out')), 0),
@@ -740,7 +783,7 @@ BEGIN
         'postedAmount', trim_scale(m.posted_amount)::text,
         'deltaAmount', trim_scale(m.computed_amount - m.posted_amount)::text,
         'description', format('Cập nhật giá vốn %s kho %s (%s)', m.item_code, m.warehouse, coalesce(h.kyhieu_ct, m.voucher_id))
-    ) ORDER BY m.seq), '[]'::jsonb)
+    ) ORDER BY m.move_date, m.seq), '[]'::jsonb)
     INTO v_postings
     FROM _c3_moves m
     LEFT JOIN public.tblchungtu_hdr h ON h.mst = p_mst AND h.id = m.voucher_id
@@ -776,6 +819,147 @@ BEGIN
         'postings', v_postings,
         'blockers', v_blockers
     );
+END $$;
+
+-- SPEC §5 / GV03: a change in year p_year reaches the opening number of the next year, or blocks the run (UAT-9 BUG-02).
+-- A next-year opening equal to the closing this year had before the recalculation (the last applied run, or the books as
+-- they stand) is the carried number and follows the new closing. Any other value was entered by hand and is never
+-- overwritten. A closed or locked next year rejects the change.
+CREATE OR REPLACE FUNCTION portal_v2.next_year_carry(
+    p_mst text, p_year integer, p_from date, p_to date, p_calc jsonb, p_uid text
+) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE
+    v_next integer := p_year + 1;
+    v_items text[];
+    v_whs text[];
+    v_full jsonb;
+    v_impacts jsonb := '[]'::jsonb;
+    v_blockers jsonb := '[]'::jsonb;
+    v_locked boolean;
+    v_partial boolean;
+    s record;
+    v_row jsonb;
+    v_next_row record;
+    v_prior record;
+    v_books record;
+    v_new_qty numeric;
+    v_new_amt numeric;
+    v_changed boolean;
+    v_dirty boolean;
+    v_carried boolean;
+    v_state text;
+    v_code text;
+    v_message text;
+BEGIN
+    SELECT array_agg(DISTINCT a->>'itemCode'), array_agg(DISTINCT a->>'warehouse')
+    INTO v_items, v_whs FROM jsonb_array_elements(p_calc->'affectedScopes') a;
+
+    IF v_items IS NULL OR NOT (
+        EXISTS (SELECT 1 FROM portal_v2.item_opening o JOIN portal_v2.item i ON i.mst = o.mst AND i.id = o.item_id
+                WHERE o.mst = p_mst AND o.year = v_next AND i.code = ANY(v_items))
+        OR EXISTS (SELECT 1 FROM public.tbldmvattu_hanghoa t
+                   WHERE t.mst = p_mst AND t.nam = v_next AND t.ma_vattu = ANY(v_items))) THEN
+        RETURN jsonb_build_object('impacts', v_impacts, 'blockers', v_blockers);
+    END IF;
+
+    -- The number to carry is the closing at 31/12, over every warehouse the movements reach.
+    v_full := portal_v2.compute_stock_cost(p_mst, p_year, make_date(p_year, 1, 1), make_date(p_year, 12, 31),
+        v_whs, v_items, p_uid, false);
+    v_locked := portal_v2.year_has_closed_period(p_mst, v_next)
+        OR EXISTS (SELECT 1 FROM portal_v2.opening_lock WHERE mst = p_mst AND year IN (v_next, 0));
+    -- Amounts outside the chosen range would be carried without being posted.
+    v_partial := EXISTS (SELECT 1 FROM jsonb_array_elements(v_full->'rows') r
+        WHERE ((r->>'moveDate')::date > p_to OR (r->>'moveDate')::date < p_from)
+          AND coalesce((r->>'deltaAmount')::numeric, 0) <> 0);
+
+    FOR s IN
+        SELECT a->>'warehouse' AS warehouse, a->>'itemCode' AS item_code, a->>'account' AS account
+        FROM jsonb_array_elements(v_full->'affectedScopes') a
+        ORDER BY (a->>'warehouse') COLLATE "C", (a->>'itemCode') COLLATE "C", (a->>'account') COLLATE "C"
+    LOOP
+        SELECT o.qty, o.amount, true AS card INTO v_next_row
+        FROM portal_v2.item_opening o JOIN portal_v2.item i ON i.mst = o.mst AND i.id = o.item_id
+        WHERE o.mst = p_mst AND o.year = v_next AND o.warehouse = s.warehouse AND i.code = s.item_code
+          AND o.account = s.account;
+        IF NOT FOUND THEN
+            -- Old catalogue opening of an item without a card: compared, never written (F-07).
+            SELECT sum(coalesce(t.luong_dau_ky, 0))::numeric AS qty, sum(coalesce(t.gia_tri_dau_ky, 0))::numeric AS amount,
+                   false AS card INTO v_next_row
+            FROM public.tbldmvattu_hanghoa t
+            WHERE t.mst = p_mst AND t.nam = v_next AND t.ma_kho = s.warehouse AND t.ma_vattu = s.item_code
+              AND t.sohieutk = s.account
+              AND NOT EXISTS (SELECT 1 FROM portal_v2.item c WHERE c.mst = p_mst AND c.code = s.item_code)
+            HAVING count(*) > 0;
+            CONTINUE WHEN NOT FOUND;
+        END IF;
+
+        SELECT x INTO v_row FROM jsonb_array_elements(v_full->'scopeRows') x
+        WHERE x->>'warehouse' = s.warehouse AND x->>'itemCode' = s.item_code AND x->>'account' = s.account;
+        CONTINUE WHEN v_row IS NULL;
+
+        -- The books as they stand: opening plus what is posted today.
+        SELECT (v_row->>'openingQty')::numeric + coalesce(sum(CASE
+                       WHEN r->>'direction' IN ('in', 'transfer_in') THEN (r->>'qty')::numeric
+                       WHEN r->>'direction' IN ('out', 'transfer_out') THEN -(r->>'qty')::numeric ELSE 0 END), 0) AS qty,
+               (v_row->>'openingAmount')::numeric + coalesce(sum(CASE
+                       WHEN r->>'direction' IN ('out', 'transfer_out') THEN -(r->>'postedAmount')::numeric
+                       ELSE (r->>'postedAmount')::numeric END), 0) AS amount,
+               bool_or(coalesce((r->>'provisional')::boolean, false) OR r->>'closingQty' IS NULL) AS unknown
+        INTO v_books
+        FROM jsonb_array_elements(v_full->'rows') r
+        WHERE r->>'warehouse' = s.warehouse AND r->>'itemCode' = s.item_code AND r->>'account' = s.account;
+
+        v_new_qty := (v_row->>'closingQty')::numeric;
+        v_new_amt := (v_row->>'closingAmount')::numeric;
+        IF coalesce(v_books.unknown, false) THEN
+            -- A provisional or unvalued line already blocks this run.
+            CONTINUE WHEN jsonb_array_length(p_calc->'blockers') > 0;
+        ELSIF v_next_row.qty = v_new_qty AND round(v_next_row.amount) = round(v_new_amt) THEN
+            CONTINUE;
+        END IF;
+
+        SELECT (x->>'closingQty')::numeric AS qty, (x->>'closingAmount')::numeric AS amount INTO v_prior
+        FROM portal_v2.cost_run c CROSS JOIN LATERAL jsonb_array_elements(c.scope_rows) x
+        WHERE c.mst = p_mst AND c.year = p_year AND c.state = 'applied'
+          AND x->>'warehouse' = s.warehouse AND x->>'itemCode' = s.item_code AND x->>'account' = s.account
+        ORDER BY c.applied_at DESC LIMIT 1;
+
+        v_dirty := EXISTS (SELECT 1 FROM portal_v2.cost_dirty d WHERE d.mst = p_mst AND d.year = p_year
+            AND d.warehouse = s.warehouse AND d.item_code = s.item_code AND d.account IN ('', s.account));
+        v_changed := v_new_qty <> v_books.qty OR round(v_new_amt) <> round(v_books.amount)
+            OR (v_dirty AND (v_prior.qty IS NULL OR v_new_qty <> v_prior.qty OR round(v_new_amt) <> round(v_prior.amount)));
+        CONTINUE WHEN NOT coalesce(v_changed, true);
+
+        v_carried := (v_next_row.qty = v_books.qty AND round(v_next_row.amount) = round(v_books.amount))
+            OR (v_next_row.qty = v_prior.qty AND round(v_next_row.amount) = round(v_prior.amount));
+        IF v_locked THEN
+            v_state := 'locked';
+            v_code := 'next_year_locked';
+            v_message := format('Năm %s đã khóa kỳ hoặc chốt tồn đầu nên không cập nhật được số chuyển của vật tư %s kho %s.',
+                v_next, s.item_code, s.warehouse);
+        ELSIF NOT coalesce(v_books.unknown, false) AND v_next_row.card AND coalesce(v_carried, false) THEN
+            v_state := 'update';
+            v_code := CASE WHEN v_partial THEN 'next_year_needs_full_year' END;
+            v_message := format('Chọn tính đến ngày 31/12/%s để cập nhật tồn đầu năm %s của vật tư %s kho %s.',
+                p_year, v_next, s.item_code, s.warehouse);
+        ELSE
+            v_state := 'conflict';
+            v_code := 'next_year_opening_conflict';
+            v_message := format('Tồn đầu năm %s của vật tư %s kho %s TK %s khác số chuyển từ năm %s. Sửa tồn đầu năm %s rồi xem trước lại.',
+                v_next, s.item_code, s.warehouse, s.account, p_year, v_next);
+        END IF;
+
+        v_impacts := v_impacts || jsonb_build_object(
+            'warehouse', s.warehouse, 'itemCode', s.item_code, 'account', s.account, 'year', v_next,
+            'oldQty', trim_scale(v_next_row.qty)::text, 'oldAmount', trim_scale(v_next_row.amount)::text,
+            'newQty', trim_scale(v_new_qty)::text, 'newAmount', trim_scale(v_new_amt)::text, 'state', v_state);
+        IF v_code IS NOT NULL THEN
+            v_blockers := v_blockers || jsonb_build_object('code', v_code, 'warehouse', s.warehouse,
+                'itemCode', s.item_code, 'account', s.account, 'message', v_message);
+        END IF;
+    END LOOP;
+
+    RETURN jsonb_build_object('impacts', v_impacts, 'blockers', v_blockers);
 END $$;
 
 -- GET /api/portal/stock/cost-reference?warehouse=...&itemId=...&account=...&date=...
@@ -886,6 +1070,7 @@ DECLARE
     v_size integer := greatest(1, least(100, coalesce((p->>'size')::integer, 30)));
     v_total_rows integer;
     v_paged_rows jsonb;
+    v_carry jsonb;
 BEGIN
     IF v_mst IS NULL OR v_uid IS NULL OR v_from IS NULL OR v_to IS NULL OR v_from > v_to THEN
         PERFORM portal_v2.fail('V0400', 'validation_failed', 'Chọn khoảng ngày tính giá vốn hợp lệ.');
@@ -904,6 +1089,10 @@ BEGIN
 
     v_source_ver := portal_v2.cost_source_version(v_mst, v_year, v_to);
     v_calc := portal_v2.compute_stock_cost(v_mst, v_year, v_from, v_to, v_whs, v_items, v_uid, false);
+    v_carry := portal_v2.next_year_carry(v_mst, v_year, v_from, v_to, v_calc, v_uid);
+    v_calc := jsonb_set(v_calc, '{blockers}', (v_calc->'blockers') || (v_carry->'blockers'));
+    v_calc := jsonb_set(v_calc, '{summary}', (v_calc->'summary') || jsonb_build_object(
+        'nextYearImpacts', v_carry->'impacts', 'blockerCount', jsonb_array_length(v_calc->'blockers')));
 
     INSERT INTO portal_v2.cost_run(
         mst, year, from_date, to_date, warehouse_ids, item_ids, state, version,
@@ -915,6 +1104,7 @@ BEGIN
     ) RETURNING id INTO v_run_id;
 
     FOR v_row IN SELECT value FROM jsonb_array_elements(v_calc->'rows') LOOP
+        CONTINUE WHEN v_row->>'closingQty' IS NULL;
         INSERT INTO portal_v2.cost_result(
             run_id, mst, year, warehouse, item_code, account, voucher_id, line_id, move_date, direction,
             qty, unit_cost, computed_amount, posted_amount, delta_amount, closing_qty, closing_amount, provisional, status
@@ -942,7 +1132,7 @@ BEGIN
         v_page AS page, v_size AS size, v_total_rows AS "totalRows",
         v_calc->'summary' AS summary, v_calc->'affectedScopes' AS "affectedScopes",
         v_paged_rows AS rows, v_calc->'rows' AS movements,
-        v_calc->'postings' AS postings, v_calc->'blockers' AS blockers;
+        v_calc->'postings' AS postings, v_calc->'blockers' AS blockers, v_carry->'impacts' AS "nextYearImpacts";
 END $$;
 
 -- POST /api/portal/stock/cost-runs/{id}/apply: lock, re-verify permissions/expiry/sourceVersion/blockers, apply atomically.
@@ -962,7 +1152,7 @@ DECLARE
     v_res record;
     v_changed integer := 0;
     v_first_blocker text;
-    v_history_id uuid := gen_random_uuid();
+    v_carries boolean;
 BEGIN
     IF v_mst IS NULL OR v_uid IS NULL OR v_run_id IS NULL OR v_req_id IS NULL THEN
         PERFORM portal_v2.fail('V0400', 'validation_failed', 'Thiếu thông tin áp dụng tính giá vốn.');
@@ -974,6 +1164,14 @@ BEGIN
         PERFORM portal_v2.fail('V0404', 'not_found', 'Không tìm thấy bản xem trước tính giá vốn.');
     END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|', 'cost', v_mst, v_run.year::text), 0));
+
+    v_carries := EXISTS (SELECT 1 FROM jsonb_array_elements(v_run.summary->'nextYearImpacts') x
+                         WHERE x->>'state' = 'update');
+    IF v_carries THEN
+        -- Same locks as an opening edit and a cost run of that year.
+        PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|', 'opening', v_mst, (v_run.year + 1)::text), 0));
+        PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|', 'cost', v_mst, (v_run.year + 1)::text), 0));
+    END IF;
 
     -- Re-check warehouse write permission on EVERY affected warehouse after lock (GV10)
     FOR v_scope IN SELECT value FROM jsonb_array_elements(v_run.affected_scopes) LOOP
@@ -1023,6 +1221,12 @@ BEGIN
         PERFORM portal_v2.fail_issues('V0409', v_first_blocker,
             coalesce(v_run.blockers#>>'{0,message}', 'Không thể áp dụng tính giá vốn khi còn lỗi chặn.'),
             v_run.blockers);
+    END IF;
+
+    IF v_carries AND (portal_v2.year_has_closed_period(v_mst, v_run.year + 1)
+           OR EXISTS (SELECT 1 FROM portal_v2.opening_lock WHERE mst = v_mst AND year IN (v_run.year + 1, 0))) THEN
+        PERFORM portal_v2.fail('V0409', 'next_year_locked',
+            format('Năm %s đã khóa kỳ hoặc chốt tồn đầu nên không cập nhật được số chuyển.', v_run.year + 1));
     END IF;
 
     -- Apply computed cost amounts cleanly (never touching sales price don_gia_ban/thanh_tien_ban or voucher numbers!)
@@ -1092,6 +1296,24 @@ BEGIN
         WHERE id = v_res.id;
     END LOOP;
 
+    -- Carry the new closing into the next year's opening, in this transaction (GV03)
+    FOR v_scope IN SELECT value FROM jsonb_array_elements(v_run.summary->'nextYearImpacts') LOOP
+        CONTINUE WHEN v_scope->>'state' <> 'update';
+        UPDATE portal_v2.item_opening o
+        SET qty = (v_scope->>'newQty')::numeric, amount = (v_scope->>'newAmount')::numeric,
+            version = o.version + 1, updated_by = v_uid, updated_at = now()
+        FROM portal_v2.item i
+        WHERE i.mst = o.mst AND i.id = o.item_id AND o.mst = v_mst AND o.year = v_run.year + 1
+          AND o.warehouse = v_scope->>'warehouse' AND i.code = v_scope->>'itemCode' AND o.account = v_scope->>'account';
+        IF portal_v2.item_has_movements_in_year(v_mst, v_run.year + 1, v_scope->>'warehouse', v_scope->>'itemCode') THEN
+            PERFORM portal_v2.mark_cost_dirty(v_mst, make_date(v_run.year + 1, 1, 1), v_scope->>'warehouse',
+                v_scope->>'itemCode', v_scope->>'account', 'year_carry', v_run_id::text, v_uid);
+        END IF;
+    END LOOP;
+    IF v_carries THEN
+        PERFORM portal_v2.invalidate_cost_previews(v_mst, v_run.year + 1);
+    END IF;
+
     -- Clear resolved cost_dirty markers for the applied scopes
     FOR v_scope IN SELECT value FROM jsonb_array_elements(v_run.affected_scopes) LOOP
         DELETE FROM portal_v2.cost_dirty
@@ -1110,7 +1332,7 @@ BEGIN
     WHERE id = v_run_id;
 
     OPEN p_result FOR SELECT v_run_id::text AS id, 'applied'::text AS state, (v_run.version + 1) AS version,
-        v_changed AS "changedCount", v_history_id::text AS "historyId";
+        v_changed AS "changedCount", v_run_id::text AS "historyId";
 END $$;
 
 -- GET /api/portal/stock/cost-runs/{id}
@@ -1175,7 +1397,8 @@ BEGIN
         v_run.source_version AS "sourceVersion", v_run.expires_at AS "expiresAt",
         v_page AS page, v_size AS size, v_total_rows AS "totalRows",
         v_run.summary, v_run.affected_scopes AS "affectedScopes",
-        v_paged_rows AS rows, v_movements AS movements, v_run.postings, v_run.blockers;
+        v_paged_rows AS rows, v_movements AS movements, v_run.postings, v_run.blockers,
+        coalesce(v_run.summary->'nextYearImpacts', '[]'::jsonb) AS "nextYearImpacts";
 END $$;
 
 -- Shared period close check (F-08, GV06, GV09, R3-16)
@@ -1447,6 +1670,7 @@ REVOKE EXECUTE ON FUNCTION portal_v2.user_can_access_warehouse(text,text,text,bo
     portal_v2.cost_source_version(text,integer,date),
     portal_v2.compute_stock_cost(text,integer,date,date,text[],text[],text,boolean),
     portal_v2.cost_close_check(text,date),
+    portal_v2.next_year_carry(text,integer,date,date,jsonb,text),
     portal_v2.inventory_rows_v2(text,date,date) FROM PUBLIC;
 REVOKE EXECUTE ON PROCEDURE portal_v2.cost_reference_v1(text,refcursor),
     portal_v2.cost_preview_v1(text,refcursor),

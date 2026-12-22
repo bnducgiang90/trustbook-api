@@ -166,6 +166,29 @@ class Ba1712TrialDatabaseTests {
                 .put("uid", "owner-" + suffix).put("version", 2).put("requestId", UUID.randomUUID().toString())).get("code").asText());
     }
 
+    /** UAT-9 BUG-06: a member with an e-mail address is what made the notice trigger queue trial mail. */
+    @Test void trialWorkspaceGetsNoticesInTheAppOnlyAndPaidWorkspaceStillGetsMail() throws Exception {
+        execute("insert into public.k_users(u_id,username,email,hash_password,password,org_id,org_u_id) values ('owner-"
+                + suffix + "','u" + suffix + "','" + email + "','x','x',1,'org1')");
+        startTrial("Basic");
+        one("commerce.trial_notices_v2", json.createObjectNode().put("wid", wid.toString()));
+        for (String key : new String[] {"book-approved-", "book-declined-"}) {
+            one("commerce.enrollment_notice_v1", json.createObjectNode().put("wid", wid.toString())
+                    .put("key", key + suffix).put("title", "Kết quả mở sổ"));
+        }
+        assertEquals("3", scalar("select count(*) from commerce.notice where workspace='" + wid + "'"));
+        assertEquals("0", scalar("select count(*) from commerce.mail_outbox where workspace='" + wid + "'"));
+
+        UUID paid = UUID.randomUUID();
+        execute("""
+            insert into commerce.workspace(id,name) values ('%1$s','Paid WS %2$s');
+            insert into commerce.membership(workspace,user_id,role) values ('%1$s','owner-%2$s','owner');
+            """.formatted(paid, suffix));
+        one("commerce.enrollment_notice_v1", json.createObjectNode().put("wid", paid.toString())
+                .put("key", "book-approved-paid-" + suffix).put("title", "Sổ kế toán đã sẵn sàng"));
+        assertEquals("E13|" + email, scalar("select template||'|'||recipient from commerce.mail_outbox where workspace='" + paid + "'"));
+    }
+
     @Test void sevenInAppNoticesZeroTrialMailOutboxAndEaGatesMatchR307R309R317R319() throws Exception {
         // R3-07 + R3-09 + R3-10 + R3-17 + R3-19 + R3-21
         startTrial("Basic");

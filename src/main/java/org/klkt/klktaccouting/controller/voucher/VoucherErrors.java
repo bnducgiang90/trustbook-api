@@ -26,14 +26,15 @@ public class VoucherErrors {
     }
 
     @ExceptionHandler(SQLException.class)
-    public ResponseEntity<JsonNode> database(SQLException error) throws SQLException {
+    public ResponseEntity<JsonNode> database(SQLException error) {
         int status = switch (java.util.Objects.toString(error.getSQLState(),"")) {
             case "V0400","22023" -> 400;
             case "V0403" -> 403;
             case "V0404" -> 404;
             case "V0409","TBLCK" -> 409;
-            default -> throw error;
+            default -> 500;
         };
+        if (status == 500) return org.klkt.klktaccouting.exception.GlobalExceptionHandler.unexpected(error);
         String fallback = switch (error.getSQLState()) {
             case "V0403" -> "not_allowed";
             case "V0404" -> "not_found";

@@ -38,6 +38,9 @@ public class SignupService {
         return gateway.checkout(order);
     }
 
+    private static final String MST_TRIED="Mã số thuế này đã dùng thử. Đặt hàng để tiếp tục dùng TrustBook.";
+    private static final String EMAIL_TRIED="Email này đã dùng thử. Đặt hàng để tiếp tục dùng TrustBook.";
+
     private static String mst(String value) {
         String raw = value == null ? "" : value.strip();
         if (!raw.matches("[0-9]{10}(-?[0-9]{3})?")) throw new CommerceProblem(INVALID,"Mã số thuế đơn vị cần 10 hoặc 13 chữ số.");
@@ -200,8 +203,8 @@ public class SignupService {
         if (prior.isMissingNode()) {
             var check=repository.checks(params).get(0);
             if (check.path("registered").asBoolean()) throw new CommerceProblem(CONFLICT,"Đơn vị này đã có sổ trên TrustBook. Nhờ quản trị đơn vị cấp quyền cho email của bạn.");
-            if (trial && check.path("tried").asBoolean()) throw new CommerceProblem(CONFLICT,"Mã số thuế này đã dùng thử. Đặt hàng để tiếp tục dùng TrustBook.");
-            if (trial && check.path("used").asBoolean()) throw new CommerceProblem(CONFLICT,"Email này đã dùng thử. Đặt hàng để tiếp tục dùng TrustBook.");
+            if (trial && check.path("tried").asBoolean()) throw new CommerceProblem(CONFLICT,MST_TRIED);
+            if (trial && check.path("used").asBoolean()) throw new CommerceProblem(CONFLICT,EMAIL_TRIED);
             var space=repository.spaces(params).path(0);
             if (space.hasNonNull("plan")) throw new CommerceProblem(CONFLICT,"Tài khoản đã có gói dịch vụ. Thêm đơn vị ở tab Đơn vị kế toán của trang Gói dịch vụ.");
             if (trial && !repository.pending(params).isEmpty()) throw new CommerceProblem(CONFLICT,"Bạn đang có đơn chờ thanh toán. Hủy đơn đó trước khi dùng thử.");
@@ -218,6 +221,13 @@ public class SignupService {
                 if ("V0409".equals(ex.getSQLState())) {
                     throw new CommerceProblem(CONFLICT,"request_conflict",
                             org.klkt.klktaccouting.core.database.PostgresErrors.message(ex,"Mã yêu cầu dùng thử đã được dùng cho nội dung khác."));
+                }
+                // Two buyers passed the checks together and the unique index chose one. The other gets the usual answer.
+                if ("23505".equals(ex.getSQLState())) {
+                    String broken=Objects.toString(ex.getMessage(),"");
+                    if (broken.contains("trial_primary_mst_uq")) throw new CommerceProblem(CONFLICT,MST_TRIED);
+                    if (broken.contains("trial_identity_claim_identity_type_identity_key_plan_key"))
+                        throw new CommerceProblem(CONFLICT,EMAIL_TRIED);
                 }
                 throw ex;
             }

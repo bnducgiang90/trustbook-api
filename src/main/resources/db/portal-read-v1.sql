@@ -16,7 +16,16 @@ begin
              (select count(*) from public.tblkhachhang_nhacungcap where mst=s.mst and gop_vao is null and nha_cungcap) as suppliers,
              (select count(distinct hdr_id) from public.tblgiaodich_taikhoan where mst=s.mst and ngay_ct>=s.start_date and ngay_ct<s.end_date+1) as linked_documents,
              (select sum(du_co_ncc)::text from public.tblkhachhang_nhacungcap where mst=s.mst and gop_vao is null) as supplier_credit,
-             (select sum(gia_tri_dau_ky)::text from public.tbldmvattu_hanghoa where mst=s.mst and nam::text=extract(year from s.start_date)::int::text) as stock_opening
+             (select sum(amount)::text from (
+                  select o.amount from portal_v2.item_opening o
+                  where o.mst=s.mst and o.year=extract(year from s.start_date)::int and o.confirmed
+                  union all
+                  select x.gia_tri_dau_ky from public.tbldmvattu_hanghoa x
+                  where x.mst=s.mst and x.nam=extract(year from s.start_date)::int
+                    and not exists (select from portal_v2.item_legacy_map m
+                        where m.mst=x.mst and m.legacy_warehouse=x.ma_kho and m.legacy_code=x.ma_vattu
+                          and m.legacy_group=coalesce(x.ma_nhom,'') and m.legacy_account=btrim(x.sohieutk)
+                          and m.legacy_year=x.nam)) opening) as stock_opening
              from scope s
         $view$;
         sort_sql := 'documents';
