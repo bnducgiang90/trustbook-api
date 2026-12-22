@@ -222,12 +222,16 @@ public class SignupService {
                     throw new CommerceProblem(CONFLICT,"request_conflict",
                             org.klkt.klktaccouting.core.database.PostgresErrors.message(ex,"Mã yêu cầu dùng thử đã được dùng cho nội dung khác."));
                 }
-                // Two buyers passed the checks together and the unique index chose one. The other gets the usual answer.
+                // Two buyers passed the checks together and a unique index chose one. The other gets the usual answer.
+                // These are all the indexes a second buyer can meet; signup_trial_v1 writes commerce.trial first.
                 if ("23505".equals(ex.getSQLState())) {
-                    String broken=Objects.toString(ex.getMessage(),"");
-                    if (broken.contains("trial_primary_mst_uq")) throw new CommerceProblem(CONFLICT,MST_TRIED);
-                    if (broken.contains("trial_identity_claim_identity_type_identity_key_plan_key"))
-                        throw new CommerceProblem(CONFLICT,EMAIL_TRIED);
+                    switch (org.klkt.klktaccouting.core.database.PostgresErrors.constraint(ex)) {
+                        case "trial_once_per_mst", "trial_primary_mst_uq" ->
+                                throw new CommerceProblem(CONFLICT,MST_TRIED);
+                        case "trial_identity_claim_identity_type_identity_key_plan_key" ->
+                                throw new CommerceProblem(CONFLICT,EMAIL_TRIED);
+                        default -> { }
+                    }
                 }
                 throw ex;
             }

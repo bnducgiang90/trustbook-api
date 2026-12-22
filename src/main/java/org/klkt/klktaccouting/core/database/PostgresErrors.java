@@ -16,4 +16,10 @@ public final class PostgresErrors {
         return error instanceof PSQLException pg && pg.getServerErrorMessage() != null
                 ? pg.getServerErrorMessage().getMessage() : fallback;
     }
+
+    /** Name of the constraint or unique index the statement broke, or an empty string. */
+    public static String constraint(SQLException error) {
+        return error instanceof PSQLException pg && pg.getServerErrorMessage() != null
+                && pg.getServerErrorMessage().getConstraint() != null ? pg.getServerErrorMessage().getConstraint() : "";
+    }
 }
