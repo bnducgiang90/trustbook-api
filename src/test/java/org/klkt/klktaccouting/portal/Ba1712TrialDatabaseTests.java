@@ -166,27 +166,69 @@ class Ba1712TrialDatabaseTests {
                 .put("uid", "owner-" + suffix).put("version", 2).put("requestId", UUID.randomUUID().toString())).get("code").asText());
     }
 
-    /** UAT-9 BUG-06: a member with an e-mail address is what made the notice trigger queue trial mail. */
+    /** UAT-9 BUG-06 and Human decision 22/12/2026: a member with an e-mail address is what made the notice trigger queue
+     *  mail. A trial reads its book request in the app only; after conversion only new events are mailed. */
     @Test void trialWorkspaceGetsNoticesInTheAppOnlyAndPaidWorkspaceStillGetsMail() throws Exception {
         execute("insert into public.k_users(u_id,username,email,hash_password,password,org_id,org_u_id) values ('owner-"
                 + suffix + "','u" + suffix + "','" + email + "','x','x',1,'org1')");
         startTrial("Basic");
         one("commerce.trial_notices_v2", json.createObjectNode().put("wid", wid.toString()));
-        for (String key : new String[] {"book-approved-", "book-declined-"}) {
-            one("commerce.enrollment_notice_v1", json.createObjectNode().put("wid", wid.toString())
-                    .put("key", key + suffix).put("title", "Kết quả mở sổ"));
-        }
-        assertEquals("3", scalar("select count(*) from commerce.notice where workspace='" + wid + "'"));
-        assertEquals("0", scalar("select count(*) from commerce.mail_outbox where workspace='" + wid + "'"));
+        String[] bookEvents = {"book-request-", "book-info-", "book-approved-", "book-declined-"};
+        for (String key : bookEvents) notice(wid, key + suffix, "Mở sổ " + key);
+        assertEquals("5", scalar("select count(*) from commerce.notice where workspace='" + wid + "'"));
+        assertEquals("", mailed(wid));
+        var bell = call("portal_v2.notice_list_v1", json.createObjectNode().put("uid", "owner-" + suffix)).toString();
+        for (String key : bookEvents) assertTrue(bell.contains("Mở sổ " + key), key);
+
+        // Mail to the operations team about the same request is not a customer notice.
+        var internal = json.createObjectNode().put("key", "ops-book-" + suffix).put("template", "I02")
+                .put("recipient", "ops-" + suffix + "@example.test").put("priority", 3).put("workspace", wid.toString());
+        internal.putObject("data").put("request", suffix);
+        assertTrue(one("commerce.mail_enqueue_v1", internal).get("queued").asBoolean());
+        assertEquals("I02", mailed(wid));
+
+        activatePaid();
+        String beforeConversion = "select count(*) from commerce.mail_outbox where workspace='" + wid
+                + "' and template in ('E12','E13','E19')";
+        assertEquals("0", scalar(beforeConversion), "conversion must not replay the trial notices");
+        notice(wid, "book-info-after-" + suffix, "Cần bổ sung sau khi trả phí");
+        assertEquals("1", scalar(beforeConversion));
 
         UUID paid = UUID.randomUUID();
         execute("""
             insert into commerce.workspace(id,name) values ('%1$s','Paid WS %2$s');
             insert into commerce.membership(workspace,user_id,role) values ('%1$s','owner-%2$s','owner');
             """.formatted(paid, suffix));
-        one("commerce.enrollment_notice_v1", json.createObjectNode().put("wid", paid.toString())
-                .put("key", "book-approved-paid-" + suffix).put("title", "Sổ kế toán đã sẵn sàng"));
-        assertEquals("E13|" + email, scalar("select template||'|'||recipient from commerce.mail_outbox where workspace='" + paid + "'"));
+        for (String key : bookEvents) notice(paid, key + "paid-" + suffix, "Mở sổ trả phí");
+        assertEquals("E12,E13,E13,E19", mailed(paid));
+    }
+
+    private void notice(UUID workspace, String key, String title) throws Exception {
+        one("commerce.enrollment_notice_v1", json.createObjectNode().put("wid", workspace.toString())
+                .put("key", key).put("title", title));
+    }
+
+    private String mailed(UUID workspace) throws SQLException {
+        return scalar("select coalesce(string_agg(template, ',' order by template), '') from commerce.mail_outbox "
+                + "where workspace='" + workspace + "'");
+    }
+
+    /** A paid order for the trial workspace, activated the way settlement does it. */
+    private void activatePaid() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        execute("""
+            insert into commerce.orders(id,workspace,created_by,buyer_name,buyer_tax,address,email,plan,months,
+                offer_version,terms_version,terms,monthly,discount,tax_label,tax,total,units,seats,bank_name,
+                bank_account,beneficiary,transfer_code,allocated,state,paid_at,kind)
+            values ('%1$s','%2$s','owner-%3$s','Buyer','%4$s','Addr','%5$s','Basic',12,'v1','uat-v1','T',
+                499000,598800,'0',0,5389200,1,5,'Bank','000','TB','TB%3$s',5389200,'paid',now(),'new');
+            """.formatted(orderId, wid, suffix, mst, email));
+        Instant now = Instant.now();
+        assertTrue(one("commerce.settlement_activate_v1", json.createObjectNode()
+                .put("wid", wid.toString()).put("id", orderId.toString()).put("plan", "Basic")
+                .put("units", 1).put("seats", 5).put("anchor", 20).put("change", false)
+                .put("start", now.toString()).put("end", now.plusSeconds(86400L * 365).toString())
+                .put("title", "Dịch vụ sẵn sàng")).get("activated").asBoolean());
     }
 
     @Test void sevenInAppNoticesZeroTrialMailOutboxAndEaGatesMatchR307R309R317R319() throws Exception {

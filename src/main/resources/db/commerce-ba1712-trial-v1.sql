@@ -558,12 +558,14 @@ BEGIN
     OPEN p_result FOR SELECT found AS queued;
 END $$;
 
--- R3-09 (UAT-9 BUG-06): the notice trigger also writes mail. A trial workspace reads its trial notices and the result of
--- its book request in the app only; a paid workspace still gets the mail. Nothing is replayed after a conversion.
+-- R3-09 (UAT-9 BUG-06, Human decision 22/12/2026): the notice trigger also writes mail. A trial workspace reads its trial
+-- notices and everything about its book request (received, more papers needed, result) in the app only; a paid workspace
+-- still gets the mail. Nothing is replayed after a conversion. Mail to the operations team does not come through here.
 CREATE OR REPLACE FUNCTION commerce.notice_mail_allowed(p_workspace uuid, p_event_key text) RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT p_event_key NOT LIKE 'trial-%' AND NOT (
-        (p_event_key LIKE 'book-approved-%' OR p_event_key LIKE 'book-declined-%')
+        (p_event_key LIKE 'book-request-%' OR p_event_key LIKE 'book-info-%'
+         OR p_event_key LIKE 'book-approved-%' OR p_event_key LIKE 'book-declined-%')
         AND EXISTS (SELECT 1 FROM commerce.trial t WHERE t.workspace = p_workspace AND t.converted_order_id IS NULL))
 $$;
 REVOKE EXECUTE ON FUNCTION commerce.notice_mail_allowed(uuid,text) FROM PUBLIC;
