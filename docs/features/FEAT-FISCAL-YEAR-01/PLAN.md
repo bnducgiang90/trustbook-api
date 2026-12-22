@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | **DRAFT · đã sửa theo review vòng 1 (10 phát hiện) và vòng 2 (4 phát hiện), chờ Human Gate 1**. Bốn sửa của vòng 2 chưa được review lại, vì đã đủ hai vòng. |
+| Trạng thái | **APPROVED tại Human Gate 1, 22/12/2026 (+07)**, theo cả bảy đề xuất Q1 đến Q7 ([SPEC mục 10](SPEC.md#10-quyết-định-của-human-tại-gate-1)). Đã sửa theo review vòng 1 (10 phát hiện) và vòng 2 (4 phát hiện). Chưa triển khai, chưa nghiệm thu. Bốn sửa của vòng 2 chưa được review lại, vì đã đủ hai vòng. |
 | Ngày / phụ trách | 22/12/2026 (+07) · SA/TechLead (qn-3) |
 | SPEC | [SPEC.md](SPEC.md) cùng commit với file này, đã gồm các bổ sung ở mục 1 |
 | Mã nền | BE `d9160255d89d8a25b4301de1866b178a91f2fbdf` · FE `71eb6677b4316413188640273a2f9d99bd99ba3e` |
@@ -164,7 +164,7 @@ Bổ sung tiêu chí:
 
 ## 7. Phát hành
 
-1. Đếm chỉ đọc trên Aiven theo SPEC mục 9, thêm: khóa chính của `tbldmnamtaichinh`, số đơn vị có khóa `year = 0`, số đơn vị có ngày nhập số dư ngoài danh sách năm, `k_metadata` có khai `tbldmtaikhoan`, `tbldmtaikhoan_chitiet`, `tbldmtaisan` không. **Cần Human cho phép.**
+1. Đếm chỉ đọc trên Aiven theo SPEC mục 9, thêm: khóa chính của `tbldmnamtaichinh`, số đơn vị có khóa `year = 0`, số đơn vị có ngày nhập số dư ngoài danh sách năm, `k_metadata` có khai `tbldmtaikhoan`, `tbldmtaikhoan_chitiet`, `tbldmtaisan` không. **Human đã cho phép ngày 22/12/2026 (+07), chỉ đọc.**
 2. BE một PR, FE một PR vào `feature/trustbook-commerce`. QA kiểm trên hai head đó.
 3. **Dừng chờ Human** xem kết quả QA.
 4. Sao lưu Aiven, chạy migration, kiểm quyền role ứng dụng. **Cần Human cho phép.**

@@ -3,13 +3,13 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Feature / Task | `FEAT-FISCAL-YEAR-01` · `TASK-FISCAL-YEAR-SPEC` |
-| Trạng thái đặc tả | **DRAFT · đã sửa theo review vòng 1 và vòng 2, chờ Human Gate 1**. Bốn sửa của vòng 2 chưa được review lại. |
-| Kế hoạch / triển khai / nghiệm thu | [PLAN](PLAN.md) DRAFT · chưa triển khai · chưa nghiệm thu |
+| Trạng thái đặc tả | **APPROVED tại Human Gate 1, 22/12/2026 (+07)**, theo cả bảy đề xuất ở mục 10. Đã sửa theo review vòng 1 và vòng 2. Bốn sửa của vòng 2 chưa được review lại. |
+| Kế hoạch / triển khai / nghiệm thu | [PLAN](PLAN.md) APPROVED tại Human Gate 1, 22/12/2026 (+07) · chưa triển khai · chưa nghiệm thu |
 | Cập nhật / phụ trách | 22/12/2026 (+07) · PO/BA (qn-41), sau hai vòng review thiết kế (qn-42, 10 và 4 phát hiện) |
-| Nguồn yêu cầu | Human, 22/12/2026: cần chức năng thêm năm làm việc cho các công ty vì hiện phải cấu hình trực tiếp trong database. Ảnh UAT ngày 22/12/2026: MST `5701750144` chỉ chọn được 2025, 2024, 2023. |
+| Nguồn yêu cầu | Human, 22/12/2026: cần chức năng thêm năm làm việc cho các công ty vì hiện phải cấu hình trực tiếp trong database. Ảnh UAT ngày 22/12/2026: một đơn vị đang dùng chỉ chọn được 2025, 2024, 2023. |
 | Mã nền đã khảo sát | BE `d9160255d89d8a25b4301de1866b178a91f2fbdf` · FE `71eb6677b4316413188640273a2f9d99bd99ba3e` (`origin/main`) |
 | Bằng chứng | Đọc mã tại hai mốc trên. DDL bảng năm do SA đọc trên DB test cô lập. Chưa chạy ứng dụng, chưa kiểm trên Aiven. |
-| Bước tiếp theo | Human trả lời mục 10 và duyệt Gate 1 |
+| Bước tiếp theo | Triển khai BE và FE sau đợt sửa lỗi A của `FEAT-BA-1712`. Không merge khi Human chưa xem kết quả QA. |
 
 Đường dẫn `db/` là `klktaccouting-v2/src/main/resources/db/`, `java/` là `klktaccouting-v2/src/main/java/org/klkt/klktaccouting/`, `fe/` là `klkt-accouting-web-v2/src/`. Số dòng theo mã nền.
 
@@ -75,7 +75,7 @@ Ví dụ với ngày 01/01/2027 mà đơn vị chưa có năm 2027:
 | Đơn vị dùng luồng duyệt | Thêm vào đó không mở được tháng 1/2027. Mua hàng nhập kho cũng cần kỳ này (`db/portal-ba1712-b4r3-v1.sql:1573-1574`). |
 | Hộ kinh doanh gói Mini | Không ghi được phiếu thu, phiếu chi và công nợ có ngày năm 2027. |
 
-Mọi đơn vị không có đúng năm đang cần đều bị chặn. MST `5701750144` đang bị chặn với toàn bộ năm 2026. **Danh sách đơn vị cụ thể trên Aiven chưa đếm**, xem mục 9.
+Mọi đơn vị không có đúng năm đang cần đều bị chặn. Đơn vị trong ảnh UAT đang bị chặn với toàn bộ năm 2026. **Danh sách đơn vị cụ thể trên Aiven chưa đếm**, xem mục 9.
 
 ## 3. Phạm vi
 
@@ -317,7 +317,7 @@ Lưu MST, năm, người thêm, thời điểm, các tháng đã mở. Hiện �
 
 ## 9. Kiểm tra trước phát hành và rủi ro
 
-Đếm **chỉ đọc** trên UAT trước khi viết migration. **Cần Human cho phép.** PO chạy theo quy trình SQL UAT đã thống nhất:
+Đếm **chỉ đọc** trên UAT trước khi viết migration. **Human đã cho phép ngày 22/12/2026 (+07), chỉ đọc.** Chạy theo quy trình SQL UAT đã thống nhất:
 
 1. Dòng trùng `(mst, namtc)`, dòng có `trang_thai` khác 1 hoặc rỗng, dãy năm bị thiếu ở giữa.
 2. Đơn vị chưa có năm 2026, đơn vị chưa có năm 2027.
@@ -349,9 +349,11 @@ Lưu MST, năm, người thêm, thời điểm, các tháng đã mở. Hiện �
 
 Quay lui: gỡ nút và API. Các năm đã thêm giữ nguyên vì bản cũ đọc được. Lưu ý bản cũ lấy năm lớn nhất làm mặc định.
 
-## 10. Câu hỏi cho PO
+## 10. Quyết định của Human tại Gate 1
 
-| Mã | Câu hỏi | Đề xuất | Lý do |
+Human duyệt cả bảy đề xuất ngày 22/12/2026 (+07), không đổi dòng nào.
+
+| Mã | Câu hỏi | Quyết định đã duyệt | Lý do |
 |---|---|---|---|
 | Q1 | Ai được thêm năm? | Chỉ quản trị của đơn vị đó. TrustBook chưa thêm hộ. | Cùng người đang mở và khóa kỳ. Không phải mở thêm quyền vào sổ khách. |
 | Q2 | Có cho thêm năm trước năm đầu không? | Chưa. Chỉ thêm năm kế tiếp và bù năm thiếu ở giữa. | Số dư ban đầu gắn với năm đầu. Thêm năm trước mà không dời số dư thì báo cáo năm đó trống hoặc sai. |
@@ -361,7 +363,7 @@ Quay lui: gỡ nút và API. Các năm đã thêm giữ nguyên vì bản cũ đ
 | Q6 | Đổi năm mặc định từ năm lớn nhất sang năm hiện tại? | Đồng ý đổi. | Thêm sớm 2027 trong tháng 12/2026 sẽ không kéo mọi người sang 2027. |
 | Q7 | Khóa sửa số dư tài khoản, công nợ chi tiết, tài sản ở các năm sau năm đầu? | Khóa trong đợt này. Muốn sửa thì chuyển về năm đầu. Với số dư tài khoản và chi tiết: kiểm năm ở cả năm đường ghi, cấm hẳn đường `/api/cate` ở mọi năm (bảng ở mục 5.1). Với tài sản đã có: không đổi được nguyên giá, hao mòn, số lượng đầu kỳ, cũng qua các đường đó. Vẫn sửa được tên và thêm được tài sản mới. Chốt số dư ở năm sau chỉ chốt tồn kho. | Thêm năm làm lỗi nhập đè dễ xảy ra hơn, và lỗi này làm sai mọi báo cáo. Chỉ khóa một màn thì vẫn nhập đè được bằng đường khác. |
 
-Duyệt Gate 1 theo đề xuất nghĩa là chấp nhận cả bảy dòng, trừ dòng PO ghi khác.
+Muốn đổi một trong bảy quyết định này thì phải trình Human duyệt lại.
 
 ## 11. Tiêu chí nghiệm thu
 
@@ -420,10 +422,10 @@ Dữ liệu giả, DB test cô lập. Ngày máy chủ là 22/12/2026 giờ Vi�
 
 | Mốc | Trạng thái | Ngày · người | Bằng chứng / việc tiếp |
 |---|---|---|---|
-| SPEC | DRAFT | 22/12/2026 (+07) · PO/BA (qn-41) | File này. Vòng 2 đã đối chiếu và nhận bốn bổ sung S1 đến S4 của PLAN, thêm đường ghi `/api/cate` và FY33 đến FY36. |
-| PLAN | DRAFT | 22/12/2026 (+07) · SA/TechLead (qn-3) | [PLAN.md](PLAN.md), cùng commit với SPEC này |
+| SPEC | APPROVED | 22/12/2026 (+07) · PO/BA (qn-41) | File này. Vòng 2 đã đối chiếu và nhận bốn bổ sung S1 đến S4 của PLAN, thêm đường ghi `/api/cate` và FY33 đến FY36. |
+| PLAN | APPROVED | 22/12/2026 (+07) · SA/TechLead (qn-3) | [PLAN.md](PLAN.md), cùng commit với SPEC này |
 | Review thiết kế vòng 1 | `changes_requested` | 22/12/2026 (+07) · qn-42 | Review tại `cadab3e`, 10 phát hiện (6 cao, 3 trung bình, 1 thấp). SA nhận cả 10, danh sách ở PLAN mục 1. SPEC và PLAN đã sửa ở vòng 3. |
 | Review thiết kế vòng 2 (vòng cuối) | `changes_requested` | 22/12/2026 (+07) · qn-42 | Review tại `51218ba`, 4 phát hiện (2 cao, 2 trung bình). SA nhận cả 4, SPEC và PLAN đã sửa. Bốn sửa này **chưa được review lại** vì đã đủ hai vòng. |
-| Human Gate 1 | Chưa duyệt | | Human trả lời Q1 đến Q7. |
-| Triển khai BE, FE | Chưa bắt đầu | | |
+| Human Gate 1 | **APPROVED** | 22/12/2026 (+07) · Human, ghi lại qua SA/TechLead (qn-3) | Duyệt thiết kế theo cả bảy đề xuất Q1 đến Q7, biết rằng bốn sửa của vòng 2 chưa được review lại. |
+| Triển khai BE, FE | Chưa bắt đầu | | Chờ xong đợt sửa lỗi A của `FEAT-BA-1712`. |
 | QA, UAT | Chưa bắt đầu | | |
