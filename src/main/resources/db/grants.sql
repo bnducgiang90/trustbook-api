@@ -569,3 +569,21 @@ GRANT EXECUTE ON PROCEDURE commerce.trial_status_v2(text,refcursor),
     commerce.refund_propose_v1(text,refcursor),
     commerce.refund_approve_v1(text,refcursor),
     commerce.refund_confirm_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-BA-1712-FIX-A: helpers used by the period locks and cost markers.
+REVOKE ALL ON FUNCTION portal_v2.cost_pending_before(text,integer,date,date,text[],text[],jsonb),
+    portal_v2.settle_cost_dirty(text,integer,date,text[],text[],jsonb,jsonb,text,uuid),
+    portal_v2.period_write_lock(text,date[]),
+    portal_v2.period_close_lock(text,date),
+    portal_v2.warehouse_readable(text,text,text),
+    portal_v2.opening_parent_totals(text),
+    portal_v2.opening_parent_holders(text),
+    portal_v2.assert_opening_parents(text,text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION portal_v2.cost_pending_before(text,integer,date,date,text[],text[],jsonb),
+    portal_v2.settle_cost_dirty(text,integer,date,text[],text[],jsonb,jsonb,text,uuid),
+    portal_v2.period_write_lock(text,date[]),
+    portal_v2.period_close_lock(text,date),
+    portal_v2.warehouse_readable(text,text,text),
+    portal_v2.opening_parent_totals(text),
+    portal_v2.opening_parent_holders(text),
+    portal_v2.assert_opening_parents(text,text[]) TO :"app_role";

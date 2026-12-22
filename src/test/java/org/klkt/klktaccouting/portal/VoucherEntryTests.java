@@ -103,6 +103,17 @@ class VoucherEntryTests {
         verifyNoInteractions(repository);
     }
 
+    @Test void stockReportsNeedTheSessionUser() throws Exception {
+        var repository = mock(PortalReadRepository.class);
+        var service = new PortalReadService(repository, json);
+        var scope = json.createObjectNode().put("tax_code", "001").put("financialYear", "2026");
+        for (String view : new String[]{"dashboard", "warehouses", "items", "stock", "inventory"}) {
+            var query = json.createObjectNode().put("view", view).put("page", 1).put("size", 25);
+            assertEquals("scope", service.read(scope, query).path("error").asText(), view);
+        }
+        verifyNoInteractions(repository);
+    }
+
     @Test void databaseErrorsKeepTheMessageAndGetACode() throws Exception {
         var advice = new VoucherErrors();
         for (String[] expected : new String[][]{{"V0400", "400", "validation_failed"}, {"22023", "400", "validation_failed"},
