@@ -149,6 +149,29 @@ class Ba1712FixAPeriodLockTests {
         }
     }
 
+    /**
+     * A second year lock taken after the first one can go against the ascending order, so a decision only ever
+     * takes the lock of the working year, and then refuses a voucher that has left that year.
+     */
+    @Test void decideAndReopenLockOnlyTheWorkingYear() throws Exception {
+        String approved = approvedReceipt("2026-01-12");
+        execute(db, "update portal_v2.voucher_review set day='2025-12-20' where mst='" + mst + "'");
+        db.commit();
+        var reopen = json.createObjectNode().put("mst", mst).put("uid", "boss").put("id", approved).put("year", "2026")
+                .put("version", 2).put("reason", "x").put("requestId", UUID.randomUUID().toString());
+        try (Connection closing = open()) {
+            closeLock(closing, 2025);
+            for (Call writer : new Call[]{c -> call(c, "portal_v2.review_decide_v1", decide(approved, 2, "post")),
+                    c -> call(c, "portal_v2.review_reopen_v1", reopen)}) {
+                Future<String> result = run(writer);
+                boolean waited = waits(result);
+                if (waited) closing.rollback();
+                assertEquals("fail:V0400", result.get(20, TimeUnit.SECONDS));
+                assertFalse(waited, "waited for a year other than the working year");
+            }
+        }
+    }
+
     @Test void everyClosingPathWaitsForAPostingAndThenSeesIt() throws Exception {
         for (String closer : CLOSERS) {
             String id = approvedReceipt("2026-01-12");

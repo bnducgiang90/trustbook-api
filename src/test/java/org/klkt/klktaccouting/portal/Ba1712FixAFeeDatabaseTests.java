@@ -66,53 +66,37 @@ class Ba1712FixAFeeDatabaseTests {
         assertEquals("1050000", issue.get("computedAmount").asText());
     }
 
-    @Test void chiPhiOnTheStockLineIsAddedOnceWithAndWithoutAllocations() throws Exception {
-        var plain = voucher("VND", "1000000", "50000");
-        stock(plain).put("chiPhi", "50000");
-        post(plain);
-        assertStockMatchesLedger("1050000");
-
+    @Test void chiPhiWithAllocationsIsAddedOnce() throws Exception {
         var declared = voucher("VND", "1000000", "50000");
         var line = stock(declared).put("chiPhi", "50000");
         allocate(line, "e1", "goods", "1000000");
         allocate(line, "e2", "fee", "50000");
         post(declared);
-        assertStockMatchesLedger("2100000");
+        assertStockMatchesLedger("1050000");
 
         var goodsOnly = voucher("VND", "1050000", null);
         allocate(stock(goodsOnly).put("thanhTien", "1000000").put("chiPhi", "50000"), "e1", "goods", "1050000");
         post(goodsOnly);
-        assertStockMatchesLedger("3150000");
+        assertStockMatchesLedger("2100000");
     }
 
-    @Test void lineAmountThatAlreadyIncludesTheFeeIsNotChargedTwice() throws Exception {
-        var req = voucher("VND", "1050000", null);
-        stock(req).put("donGiaBan", "100000").put("thanhTien", "1050000").put("chiPhi", "50000");
-        post(req);
-        assertStockMatchesLedger("1050000");
-    }
-
-    /** 7 x 142.857 is not 1.000.000: a rounded unit price must not make the fee count twice. */
-    @Test void includedFeeIsNotChargedTwiceWhenTheUnitPriceWasRounded() throws Exception {
-        var req = voucher("VND", "1050000", null);
-        stock(req).put("soLuong", "7").put("donGiaBan", "142857").put("chiPhi", "50000");
-        post(req);
-        assertStockMatchesLedger("1050000");
-    }
-
-    @Test void feeOutsideTheLineAmountIsAddedWhenTheUnitPriceWasRounded() throws Exception {
-        var req = voucher("VND", "1000000", "50000");
-        stock(req).put("soLuong", "7").put("donGiaBan", "142857").put("chiPhi", "50000");
-        post(req);
-        assertStockMatchesLedger("1050000");
-    }
-
-    @Test void includedFeeIsNotChargedTwiceInForeignCurrency() throws Exception {
-        var req = voucher("USD", "105.00", null);
-        ((ObjectNode) req.get("payload")).put("rate", "25000");
-        stock(req).put("soLuong", "7").put("donGiaBan", "14.29").put("chiPhi", "5");
-        post(req);
-        assertStockMatchesLedger("2625000");
+    /** Without allocations nothing says which entry carries the fee, so the line is refused. */
+    @Test void chiPhiWithoutAllocationsIsRefusedAndPointsAtTheFeeAllocation() throws Exception {
+        var separate = voucher("VND", "1000000", "50000");
+        stock(separate).put("chiPhi", "50000");
+        var included = voucher("USD", "105.00", null);
+        ((ObjectNode) included.get("payload")).put("rate", "25000");
+        stock(included).put("soLuong", "7").put("donGiaBan", "14.29").put("chiPhi", "5");
+        for (var req : new ObjectNode[]{separate, included}) {
+            Savepoint sp = db.setSavepoint();
+            var refused = assertThrows(SQLException.class, () -> one("portal_v2.review_submit_v1", req));
+            db.rollback(sp);
+            assertTrue(refused.getMessage().contains("Phí phân bổ"), refused.getMessage());
+        }
+        var zero = voucher("VND", "1000000", null);
+        stock(zero).put("chiPhi", "0");
+        post(zero);
+        assertStockMatchesLedger("1000000");
     }
 
     @Test void feeBookedToAnExpenseAccountStaysOutOfTheStockValue() throws Exception {
@@ -138,7 +122,7 @@ class Ba1712FixAFeeDatabaseTests {
 
     @Test void feeWithoutQuantityIsStillRefused() throws Exception {
         var req = voucher("VND", "50000", null);
-        stock(req).put("soLuong", "0").put("thanhTien", "0").put("chiPhi", "50000");
+        allocate(stock(req).put("soLuong", "0").put("thanhTien", "0"), "e1", "fee", "50000");
         assertThrows(SQLException.class, () -> post(req));
     }
 

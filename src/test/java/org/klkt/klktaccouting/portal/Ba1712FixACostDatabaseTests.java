@@ -129,6 +129,63 @@ class Ba1712FixACostDatabaseTests {
         assertEquals("cost_recalc_required", fails("commerce.book_period_v1", closeParams(1)).get("code").asText());
     }
 
+    /** The item only moves in February: an opening edit marks 1 January, and January must still be closable. */
+    @Test void openingEditBeforeTheFirstMovementDoesNotStrandTheMarker() throws Exception {
+        issue("X2", "2026-02-10", 2);
+        opening("100", "10000");
+        assertEquals("2026-01-01", dirtyFrom());
+
+        apply(preview("2026-01-01", "2026-01-31"));
+        assertEquals("2026-02-10", dirtyFrom());
+        close(1);
+        assertEquals("cost_recalc_required", fails("commerce.book_period_v1", closeParams(2)).get("code").asText());
+    }
+
+    @Test void runFilteredToAnotherWarehouseOrItemKeepsTheMarker() throws Exception {
+        issue("X2", "2026-02-10", 2);
+        opening("100", "10000");
+        for (String[] filter : new String[][]{{"warehouseIds", "K2"}, {"itemIds", "OTHER"}}) {
+            var p = json.createObjectNode().put("mst", mst).put("uid", "boss").put("from", "2026-01-01").put("to", "2026-01-31");
+            p.putArray(filter[0]).add(filter[1]);
+            apply(one("portal_v2.cost_preview_v1", p));
+            assertEquals("2026-01-01", dirtyFrom(), filter[0]);
+        }
+    }
+
+    @Test void yearCarryBeforeTheFirstMovementDoesNotStrandTheMarker() throws Exception {
+        execute("""
+            insert into purchase.period(mst,month,is_open) values ('%1$s','2027-01-01',true),('%1$s','2027-02-01',true);
+            insert into public.tbldmnamtaichinh(mst,namtc,trang_thai) values ('%1$s',2027,1);
+            """.formatted(mst));
+        opening("10", "1000");
+        issue("X1", "2026-01-10", 3);
+        var next = json.createObjectNode().put("mst", mst).put("uid", "boss").put("warehouse", "K1")
+                .put("itemId", itemId).put("year", 2027);
+        // The stored next-year opening equals what 2026 carries before this run: 7 left, issue not yet valued.
+        next.putArray("balances").addObject().put("account", "156").put("qty", "7").put("amount", "1000").put("confirmed", true);
+        one("portal_v2.item_opening_save_v1", next);
+        issue("Y1", "2027-02-10", 2);
+        execute("delete from portal_v2.cost_dirty where mst='" + mst + "'");
+
+        apply(preview("2026-01-01", "2026-12-31"));
+        assertEquals("2027-01-01", dirtyFrom());
+        apply(preview("2027-01-01", "2027-01-31"));
+        assertEquals("2027-02-10", dirtyFrom());
+        assertTrue(one("commerce.book_period_v1", closeParams(1).put("month", "2027-01-01")).get("changed").asBoolean());
+    }
+
+    /** An uncomputed (provisional) movement is still a movement; only a scope with none at all is moved on. */
+    @Test void onlyAScopeWithoutAnyMovementIsMovedOn() throws Exception {
+        opening("2", "200");
+        issue("X1", "2026-01-10", 3);
+        dirty("2026-01-01");
+        execute("select portal_v2.mark_cost_dirty('" + mst + "','2026-01-01','K1','GONE','156','voucher_post','H','boss')");
+
+        execute("select portal_v2.settle_cost_dirty('" + mst + "',2026,date '2026-01-31',null,null,'[]','[]','boss','"
+                + UUID.randomUUID() + "')");
+        assertEquals("VT1|2026-01-01", scalar("select string_agg(item_code||'|'||dirty_from, ',') from portal_v2.cost_dirty where mst='" + mst + "'"));
+    }
+
     private void opening(String qty, String amount) throws Exception {
         var p = json.createObjectNode().put("mst", mst).put("uid", "boss").put("warehouse", "K1")
                 .put("itemId", itemId).put("year", 2026);

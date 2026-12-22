@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.sql.*;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -23,6 +24,8 @@ class Ba1712FixAWarehouseDatabaseTests {
     private final ObjectMapper json = new ObjectMapper();
     private final String mst = "95" + ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L);
     private Connection db;
+
+    private String itemId;
 
     @BeforeEach void start() throws Exception {
         String url = System.getenv("TB_TEST_JDBC_URL");
@@ -52,6 +55,7 @@ class Ba1712FixAWarehouseDatabaseTests {
                 .put("groupId", "G1").put("uom", "cai").put("requestId", UUID.randomUUID().toString());
         item.putArray("accounts").add("156");
         String id = call("portal_v2.item_create_v1", item).get(0).get("id").asText();
+        itemId = id;
         for (String warehouse : List.of("K1", "K2")) {
             var opening = json.createObjectNode().put("mst", mst).put("uid", "boss").put("warehouse", warehouse)
                     .put("itemId", id).put("year", 2026);
@@ -115,6 +119,75 @@ class Ba1712FixAWarehouseDatabaseTests {
             """.formatted(mst));
         assertEquals(Set.of("NOWH|", "OLD1|K1", "OLD2|K2", "VT1|K1", "VT1|K2"), itemChoices("boss"));
         assertEquals(Set.of("NOWH|", "OLD1|K1", "VT1|K1"), itemChoices("limited"));
+    }
+
+    @Test void openingBalancesNeedTheWriteRightOnTheWarehouse() throws Exception {
+        execute("""
+            insert into portal_v2.unit_permission(mst,user_id,permission,granted_by) values ('%1$s','limited','item.opening.write','boss');
+            insert into public.tbldmkhohang(mst,sohieutk,ma_kho,ten_kho) values ('%1$s','156','K3','Kho 3');
+            insert into portal_v2.warehouse_access(mst,user_id,warehouse,can_read,can_write) values ('%1$s','limited','K3',true,false);
+            """.formatted(mst));
+        String before = openings();
+        for (String warehouse : List.of("K2", "K3")) {
+            assertRefused("portal_v2.item_opening_save_v1", itemOpening("limited", warehouse));
+            assertRefused("portal_v2.opening_save_v1", stockOpening("limited", "K1", warehouse));
+        }
+        assertEquals(before, openings());
+
+        call("portal_v2.item_opening_save_v1", itemOpening("limited", "K1"));
+        call("portal_v2.opening_save_v1", stockOpening("limited", "K1"));
+        // No warehouse rule, no extra requirement: not even a unit_access row is asked for.
+        call("portal_v2.opening_save_v1", stockOpening("unrestricted", "K1", "K2", "K3"));
+    }
+
+    /** GRANT and REVOKE must not depend on grants.sql having run right after the migration file. */
+    @Test void theMigrationAloneLeavesNoPublicExecuteOnItsNewFunctions() throws Exception {
+        List<String> added = List.of("cost_pending_before(text,integer,date,date,text[],text[],jsonb)",
+                "settle_cost_dirty(text,integer,date,text[],text[],jsonb,jsonb,text,uuid)", "period_write_lock(text,date[])",
+                "period_close_lock(text,date)", "warehouse_readable(text,text,text)", "opening_parent_totals(text)",
+                "opening_parent_holders(text)", "assert_opening_parents(text,text[])");
+        for (String function : added) execute("drop function portal_v2." + function);
+        try (var in = getClass().getResourceAsStream("/db/portal-ba1712-fixa-v1.sql")) {
+            execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        for (String function : added) {
+            try (Statement s = db.createStatement(); ResultSet r = s.executeQuery(
+                    "select has_function_privilege('public','portal_v2." + function + "','execute')")) {
+                assertTrue(r.next());
+                assertFalse(r.getBoolean(1), function);
+            }
+        }
+    }
+
+    private ObjectNode itemOpening(String uid, String warehouse) throws Exception {
+        var p = json.createObjectNode().put("mst", mst).put("uid", uid).put("warehouse", warehouse)
+                .put("itemId", itemId).put("year", 2026);
+        p.putArray("balances").addObject().put("account", "156").put("qty", "9").put("amount", "900").put("confirmed", true);
+        return p;
+    }
+
+    private ObjectNode stockOpening(String uid, String... warehouses) {
+        var p = json.createObjectNode().put("mst", mst).put("uid", uid).put("year", 2026).put("tab", "stock");
+        var rows = p.putArray("rows");
+        for (String warehouse : warehouses)
+            rows.addObject().put("warehouse", warehouse).put("code", "VT1").put("account", "156").put("x", "8").put("y", "800");
+        return p;
+    }
+
+    private String openings() throws SQLException {
+        try (Statement s = db.createStatement(); ResultSet r = s.executeQuery(
+                "select string_agg(warehouse||':'||qty||':'||amount||':'||version, ',' order by warehouse) "
+                        + "from portal_v2.item_opening where mst='" + mst + "'")) {
+            assertTrue(r.next());
+            return r.getString(1);
+        }
+    }
+
+    private void assertRefused(String proc, ObjectNode params) throws SQLException {
+        Savepoint sp = db.setSavepoint();
+        var refused = assertThrows(SQLException.class, () -> call(proc, params), proc);
+        db.rollback(sp);
+        assertEquals("V0403", refused.getSQLState(), refused.getMessage());
     }
 
     private Set<String> itemChoices(String uid) throws Exception {
