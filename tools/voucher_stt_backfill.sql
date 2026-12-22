@@ -21,17 +21,17 @@ WHERE h.stt_gs IS NULL AND h.ngay_ct IS NOT NULL;
 
 DO $$
 DECLARE
-    item record;
-    number integer;
+    v_item record;
+    v_number integer;
 BEGIN
-    FOR item IN SELECT * FROM stt_backfill WHERE NOT locked ORDER BY mst, year, ngay_ct, ngay_thaydoi, id LOOP
-        number := portal_v2.next_book_stt(item.mst, item.year);
-        UPDATE public.tblchungtu_hdr SET stt_gs = number WHERE mst = item.mst AND id = item.id AND stt_gs IS NULL;
+    FOR v_item IN SELECT * FROM stt_backfill WHERE NOT locked ORDER BY mst, year, ngay_ct, ngay_thaydoi, id LOOP
+        v_number := portal_v2.next_book_stt(v_item.mst, v_item.year);
+        UPDATE public.tblchungtu_hdr SET stt_gs = v_number WHERE mst = v_item.mst AND id = v_item.id AND stt_gs IS NULL;
         IF NOT FOUND THEN CONTINUE; END IF;
-        UPDATE public.tblgiaodich_taikhoan SET stt_gs = number WHERE mst = item.mst AND hdr_id = item.id AND stt_gs IS NULL;
-        UPDATE portal_v2.voucher_review SET stt_gs = number WHERE mst = item.mst AND header_id = item.id AND stt_gs IS NULL;
-        UPDATE purchase.receipt SET stt_gs = number WHERE mst = item.mst AND header_id = item.id AND stt_gs IS NULL;
-        UPDATE stt_backfill SET stt_gs = number WHERE mst = item.mst AND id = item.id;
+        UPDATE public.tblgiaodich_taikhoan SET stt_gs = v_number WHERE mst = v_item.mst AND hdr_id = v_item.id AND stt_gs IS NULL;
+        UPDATE portal_v2.voucher_review SET stt_gs = v_number WHERE mst = v_item.mst AND header_id = v_item.id AND stt_gs IS NULL;
+        UPDATE purchase.receipt SET stt_gs = v_number WHERE mst = v_item.mst AND header_id = v_item.id AND stt_gs IS NULL;
+        UPDATE stt_backfill SET stt_gs = v_number WHERE mst = v_item.mst AND id = v_item.id;
     END LOOP;
 END $$;
 
