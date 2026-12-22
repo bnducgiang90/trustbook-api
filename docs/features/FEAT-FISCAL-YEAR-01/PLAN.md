@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | **DRAFT · đã sửa theo review vòng 1 (qn-42, 10 phát hiện), chờ review vòng 2 và Human Gate 1** |
+| Trạng thái | **DRAFT · đã sửa theo review vòng 1 (10 phát hiện) và vòng 2 (4 phát hiện), chờ Human Gate 1**. Bốn sửa của vòng 2 chưa được review lại, vì đã đủ hai vòng. |
 | Ngày / phụ trách | 22/12/2026 (+07) · SA/TechLead (qn-3) |
 | SPEC | [SPEC.md](SPEC.md) cùng commit với file này, đã gồm các bổ sung ở mục 1 |
 | Mã nền | BE `d9160255d89d8a25b4301de1866b178a91f2fbdf` · FE `71eb6677b4316413188640273a2f9d99bd99ba3e` |
@@ -36,6 +36,15 @@
 | F-08 | So loại hình bằng `IS DISTINCT FROM 'household'`. Sửa câu báo ở `BookService.java:104`. |
 | F-09 | Thêm `TaiKhoanChiTietForm.vue`. Chỉ gọi nhật ký khi vào được sổ. Bỏ kiểm `X-Portal-Year` cho riêng `/api/portal/access/years`, vẫn kiểm `X-Portal-Unit`. |
 | F-10 | Bỏ dòng "Thêm năm" trong ô chọn năm trên thanh trên. Đã có lời nhắc và liên kết tới màn Đơn vị kế toán. |
+
+### Sửa theo review vòng 2
+
+| Mã | Quyết định |
+|---|---|
+| R2-01 | Khi tách khóa `0`, chỉ lấy năm từ 1900 trở lên ở cả ba nguồn. Nếu không, dòng vật tư cũ không ghi năm làm lệnh thêm năm lỗi 500, hoặc khóa `0` bị ghi lại. |
+| R2-02 | `unit_default_year` trả `null` khi đơn vị chưa có năm. Chỉ `AuthService` lấy năm hiện tại giờ Việt Nam. Nếu không, FE gửi năm chưa có và mọi API trả 400. |
+| R2-03 | BE mới luôn gửi khóa `year`, có thể là `null`, khi đó kiểm theo năm mặc định. `catalog_write_v1` chỉ bỏ kiểm khi hoàn toàn không có khóa `year`, tức là BE cũ. |
+| R2-04 | `OpeningService` đọc `firstYear` bằng `path`, thiếu thì coi như chưa chặn. Bỏ các phép đối chiếu ở cả `state()` và `change()` khi khác năm đầu. Chạy lại migration phải trong lúc ngừng nhập liệu. |
 
 **Ghi nhận, không sửa trong đợt này**
 
@@ -80,7 +89,7 @@ Bảng năm đã có khóa chính `(namtc, mst)` trên DB test, nên **không th
 | `db/portal-actions-v1.sql` `units_v1` | Thêm `default_year`, `next_year`, `remind_year`. Cột cũ giữ nguyên. |
 | `db/portal-auth-v1.sql` `auth_latest_v1` | Dùng `unit_default_year`. |
 | `db/portal-ba1712-c2-v1.sql` | `opening_state_v1` thêm `firstYear`. `opening_save_v1` chặn ba tab dùng chung. `OpeningService` bỏ rollup và các phép đối chiếu theo F-01 khi khác năm đầu. |
-| `db/portal-catalog-v1.sql` `catalog_write_v1` | Chặn đổi số dư tài khoản, chi tiết và ba số của tài sản đã có ở năm khác năm đầu. Chỉ kiểm khi có tham số `year`, để BE cũ vẫn chạy khi quay lui. |
+| `db/portal-catalog-v1.sql` `catalog_write_v1` | Chặn đổi số dư tài khoản, chi tiết và ba số của tài sản đã có ở năm khác năm đầu. Bỏ kiểm chỉ khi không có khóa `year` (`p ? 'year'` là sai), để BE cũ vẫn chạy khi quay lui. |
 | `db/portal-metadata-v1.sql` `metadata_write_v1` | Từ chối `tbldmtaikhoan`, `tbldmtaikhoan_chitiet`, `tbldmtaisan` bằng `TB403`, như ba bảng đối tác. |
 
 Không sửa dữ liệu có sẵn khi chạy migration. Khóa `0` chỉ được tách khi có người thêm năm.
@@ -95,7 +104,7 @@ Không sửa dữ liệu có sẵn khi chạy migration. Khóa `0` chỉ đượ
 4. Khác `unit_next_year` thì `V0409 year_not_next`.
 5. Thêm dòng năm, tên "Năm N", trạng thái 1.
 6. Chỉ khi đã có `purchase.unit` và loại hình khác `household`: thêm kỳ theo SPEC 4.3, với `coalesce(mode, '')`, bỏ tháng trước tháng mở sổ và tháng có `period_lock`, `ON CONFLICT DO NOTHING`. **Không gọi `review_period_v1`**, vì lệnh đó tự đưa đơn vị vào luồng duyệt.
-7. Tách khóa số dư `0` theo S3. Tập năm nhận khóa là hợp của danh sách năm, `item_opening.year` và `tbldmvattu_hanghoa.nam`, trừ năm vừa thêm. Tập rỗng thì giữ nguyên khóa `0`. Thứ tự: `DELETE ... year = 0 RETURNING` trước, có dòng thì mới `INSERT` theo năm tăng dần, giữ người khóa và thời điểm khóa. Thứ tự này trùng `opening_change_v1` nên không khóa chéo và không khóa lại nhầm.
+7. Tách khóa số dư `0` theo S3. Tập năm nhận khóa là hợp của danh sách năm, `item_opening.year` và `tbldmvattu_hanghoa.nam`, chỉ lấy năm từ 1900, trừ năm vừa thêm. Tập rỗng thì giữ nguyên khóa `0`. Thứ tự: `DELETE ... year = 0 RETURNING` trước, có dòng thì mới `INSERT` theo năm tăng dần, giữ người khóa và thời điểm khóa. Thứ tự này trùng `opening_change_v1` nên không khóa chéo và không khóa lại nhầm.
 8. Ghi `year_log`.
 
 Trả về `{year, created, years, openedMonths, hasStock}`, `openedMonths` rỗng khi `created` là `false`. `year` phải là số nguyên JSON, không ép kiểu từ chuỗi. MST và người dùng lấy từ phạm vi đã kiểm, bỏ qua MST trong nội dung gửi lên. `SubscriptionAccess` đã chặn sẵn gói hết hạn, chỉ đọc và lưu trữ vì đây là lệnh ghi.
@@ -149,6 +158,8 @@ Bổ sung tiêu chí:
 | FY38 | Ở 2026 sửa hao mòn của tài sản có từ 2023, qua màn danh mục, Excel và API | Bị từ chối 409. Sửa tên và thêm tài sản mới vẫn được. |
 | FY39 | Đơn vị chưa có năm nào nhưng có khóa số dư đời cũ, thêm năm đầu tiên | Khóa cũ còn nguyên. |
 | FY40 | Gửi `table_code` viết hoa hoặc có dấu cách, hoặc bỏ trống ở `update-balance` | Vẫn bị kiểm như thường. |
+| FY41 | Đơn vị có khóa số dư đời cũ và vật tư cũ không ghi năm, thêm 2026 | Thêm được, không lỗi 500, khóa `0` không xuất hiện lại. |
+| FY42 | Đơn vị chưa có năm nào, vào Tổng quan rồi thêm năm | Không API nào trả 400 vì năm. Thêm được năm đầu tiên. |
 | FY36 | Đã chốt số dư, thêm tài sản mới mua năm 2026 ở danh mục | Ghi nhận kết quả, không chặn phát hành đợt này nếu giống trước. |
 
 ## 7. Phát hành
@@ -159,7 +170,7 @@ Bổ sung tiêu chí:
 4. Sao lưu Aiven, chạy migration, kiểm quyền role ứng dụng. **Cần Human cho phép.**
 5. Merge FE rồi cập nhật `PORTAL_REV`, merge BE vào `main`, theo dõi Render. **Dừng trước mỗi lần merge vào `main`.**
 
-Quay lui: triển khai lại bản BE và FE cũ. Bản cũ chạy được trên DB mới, vì cột mới chỉ thêm và `catalog_write_v1` bỏ qua phép kiểm khi không có `year`. Năm đã thêm và khóa đã tách giữ nguyên.
+Quay lui: triển khai lại bản BE và FE cũ. Bản cũ chạy được trên DB mới, vì cột mới chỉ thêm và `catalog_write_v1` bỏ qua phép kiểm khi không có khóa `year`. Năm đã thêm và khóa đã tách giữ nguyên.
 
 ## 8. Phân việc
 

@@ -3,13 +3,13 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Feature / Task | `FEAT-FISCAL-YEAR-01` · `TASK-FISCAL-YEAR-SPEC` |
-| Trạng thái đặc tả | **DRAFT · đã sửa theo review vòng 1, chờ review vòng 2, rồi Human Gate 1** |
+| Trạng thái đặc tả | **DRAFT · đã sửa theo review vòng 1 và vòng 2, chờ Human Gate 1**. Bốn sửa của vòng 2 chưa được review lại. |
 | Kế hoạch / triển khai / nghiệm thu | [PLAN](PLAN.md) DRAFT · chưa triển khai · chưa nghiệm thu |
-| Cập nhật / phụ trách | 22/12/2026 (+07) · PO/BA (qn-41), vòng 3 sau review thiết kế (qn-42, 10 phát hiện) |
+| Cập nhật / phụ trách | 22/12/2026 (+07) · PO/BA (qn-41), sau hai vòng review thiết kế (qn-42, 10 và 4 phát hiện) |
 | Nguồn yêu cầu | Human, 22/12/2026: cần chức năng thêm năm làm việc cho các công ty vì hiện phải cấu hình trực tiếp trong database. Ảnh UAT ngày 22/12/2026: MST `5701750144` chỉ chọn được 2025, 2024, 2023. |
 | Mã nền đã khảo sát | BE `d9160255d89d8a25b4301de1866b178a91f2fbdf` · FE `71eb6677b4316413188640273a2f9d99bd99ba3e` (`origin/main`) |
 | Bằng chứng | Đọc mã tại hai mốc trên. DDL bảng năm do SA đọc trên DB test cô lập. Chưa chạy ứng dụng, chưa kiểm trên Aiven. |
-| Bước tiếp theo | Review thiết kế vòng 2 cho SPEC và PLAN, sau đó Human trả lời mục 10 và duyệt Gate 1 |
+| Bước tiếp theo | Human trả lời mục 10 và duyệt Gate 1 |
 
 Đường dẫn `db/` là `klktaccouting-v2/src/main/resources/db/`, `java/` là `klktaccouting-v2/src/main/java/org/klkt/klktaccouting/`, `fe/` là `klkt-accouting-web-v2/src/`. Số dòng theo mã nền.
 
@@ -140,7 +140,7 @@ Các tháng còn lại quản trị mở ở mục **Kỳ ghi sổ** như hiện
 
 Hiện nay cả máy chủ và giao diện lấy năm lớn nhất: `db/portal-auth-v1.sql:17`, `fe/permission.js:29`, `fe/views/portal/EnterBook.vue:43`, `fe/views/portal/Units.vue:124` và `:145`, `fe/views/login/index.vue:234-235`. Nếu tháng 12/2026 đơn vị thêm sẵn 2027 thì lần đăng nhập sau ai cũng vào 2027.
 
-Quy tắc mới, dùng chung cho mọi nơi trên: lấy năm hiện tại theo giờ Việt Nam nếu đơn vị có năm đó. Không có thì lấy năm gần nhất trước đó. Vẫn không có thì lấy năm nhỏ nhất. Đơn vị chưa có năm nào thì lấy năm hiện tại theo giờ Việt Nam. Năm ngừng dùng vẫn được tính, số năm nhỏ hơn 1900 bị bỏ qua, như mục 4.2.
+Quy tắc mới, dùng chung cho mọi nơi trên: lấy năm hiện tại theo giờ Việt Nam nếu đơn vị có năm đó. Không có thì lấy năm gần nhất trước đó. Vẫn không có thì lấy năm nhỏ nhất. Đơn vị chưa có năm nào thì năm mặc định là **rỗng** (`null`), giao diện không gửi năm lên máy chủ. Nếu trả năm hiện tại, giao diện gửi một năm chưa có và mọi API báo lỗi 400 (`java/security/PortalUnitInterceptor.java:52-58`). Riêng lúc đăng nhập, phiên của đơn vị này vẫn ghi năm hiện tại theo giờ Việt Nam như đang làm (`AuthService.java:66`). Năm ngừng dùng vẫn được tính, số năm nhỏ hơn 1900 bị bỏ qua, như mục 4.2.
 
 Với đơn vị chỉ có các năm đến năm hiện tại, kết quả giống hệt hôm nay. Máy chủ tính và trả kèm danh sách đơn vị để các màn không tự tính khác nhau. Màn Số dư đầu kỳ cũng dùng quy tắc này khi phiên không có năm, thay cho ngày của máy chủ như hiện nay (`java/service/portal/OpeningService.java:29`). Người dùng tự đổi năm thì năm đã chọn giữ trong phiên như hiện nay.
 
@@ -169,7 +169,7 @@ Quy tắc mới:
 - Tab Tồn kho vẫn nhập theo từng năm.
 - Ở năm khác năm đầu, **chốt số dư chỉ chốt tồn kho của năm đó**:
   - Không cộng lại số dư tài khoản cha từ tài khoản con. Hiện nay lệnh chốt luôn làm việc này (`java/service/portal/OpeningService.java:207`, `db/portal-opening-v1.sql:103-126`). Ví dụ năm 2026 thêm TK 1111 số dư 0 dưới TK 111 đang dư 100.000.000, rồi chốt tồn đầu 2026, thì TK 111 của năm đầu bị ghi về 0.
-  - Không đối chiếu tổng Nợ Có, công nợ chi tiết, nguyên giá, hao mòn và tồn kho với số dư ban đầu, vì các số thuộc hai năm khác nhau (`OpeningService.java:58-74`). Nếu giữ, đơn vị gần như không bao giờ chốt được tồn đầu năm sau.
+  - Không đối chiếu tổng Nợ Có, công nợ chi tiết, nguyên giá, hao mòn và tồn kho với số dư ban đầu, vì các số thuộc hai năm khác nhau (`OpeningService.java:58-74`). Bỏ ở cả lúc xem màn lẫn lúc chốt, vì nút Chốt bị khóa khi danh sách lỗi đối chiếu còn dòng (`fe/views/portal/OpeningBalances.vue:17`). Nếu giữ, đơn vị gần như không bao giờ chốt được tồn đầu năm sau.
   - Ở năm đầu, việc cộng lại và các phép đối chiếu giữ như hiện nay.
 
 Có **năm đường kiểm năm và một đường cấm hẳn**:
@@ -225,7 +225,7 @@ Trước đợt 22/12/2026, chốt số dư không theo năm. Các khóa đó na
 
 Quy tắc khi thêm năm:
 
-- Tách khóa `0` thành khóa riêng cho từng năm đang có dữ liệu: năm trong danh sách năm (kể cả năm ngừng dùng), năm có tồn đầu ở `item_opening`, và năm có vật tư cũ ở `tbldmvattu_hanghoa.nam`. Nếu chỉ tách theo danh sách năm thì tồn đầu của năm nằm ngoài danh sách bị mở nhầm.
+- Tách khóa `0` thành khóa riêng cho từng năm đang có dữ liệu: năm trong danh sách năm (kể cả năm ngừng dùng), năm có tồn đầu ở `item_opening`, và năm có vật tư cũ ở `tbldmvattu_hanghoa.nam`. Ở cả ba nguồn **chỉ lấy năm từ 1900**, bỏ qua dòng không ghi năm. Nếu không lọc, vật tư cũ không ghi năm làm lệnh thêm năm lỗi, còn dòng năm 0 làm khóa `0` bị ghi lại. Nếu chỉ tách theo danh sách năm thì tồn đầu của năm nằm ngoài danh sách bị mở nhầm.
 - Năm vừa thêm để mở. Giữ người khóa và thời điểm khóa. Năm đã có khóa riêng thì giữ khóa đó.
 - Không có năm nào để tách thì **giữ nguyên khóa `0`**. Khi đó năm đầu tiên vừa thêm vẫn đang chốt, quản trị bấm Mở lại để nhập.
 - Người khác mở lại số dư cùng lúc thì không bị khóa lại ngoài ý muốn.
@@ -298,11 +298,11 @@ Theo quy ước đã chốt: không dùng hộp thoại cho form nhập, câu ng
 - `GET /api/portal/access/years` trả nhật ký thêm năm của đơn vị đang chọn, tối đa 50 dòng, xem mục 8.4. Sổ đã lưu trữ thì bị từ chối như các API khác.
 - Riêng đường `/api/portal/access/years` không kiểm `X-Portal-Year`, để đơn vị chưa có năm hoặc trình duyệt đang giữ năm cũ vẫn thêm được năm. Vẫn kiểm `X-Portal-Unit`.
 - `GET /api/portal/access/units` thêm ba trường, các trường cũ giữ nguyên:
-  - `default_year`: năm mặc định theo mục 4.4.
+  - `default_year`: năm mặc định theo mục 4.4, `null` khi đơn vị chưa có năm nào.
   - `next_year`: năm thêm được, `null` khi không còn năm để thêm.
   - `remind_year`: năm cần nhắc. Là năm hiện tại nếu đơn vị thiếu năm đó. Từ 01/12 là năm sau nếu thiếu. Là `null` khi `next_year` là `null`, khi năm cần nhắc nhỏ hơn năm nhỏ nhất, khi sổ không ở trạng thái `active`, và khi không thiếu năm. Tính theo giờ Việt Nam. Trường này quyết định có nhắc hay không, còn số năm trong câu nhắc lấy từ `next_year`.
 - `/auth/years` thêm `data.default_year` cho trang đăng nhập cũ.
-- Mã lỗi: `not_manager` 403, `validation_failed` 400, `year_not_next` 409, `year_inactive` 409. Lỗi gói dịch vụ giữ mã hiện có. Năm đường kiểm năm ở mục 5.1 dùng chung `opening_first_year_only` 409. Phiên không có năm thì kiểm theo năm mặc định. Đường cấm hẳn trả 403. Các mã 400, 403, 409 này phải ra đúng mã HTTP, không thành lỗi 500.
+- Mã lỗi: `not_manager` 403, `validation_failed` 400, `year_not_next` 409, `year_inactive` 409. Lỗi gói dịch vụ giữ mã hiện có. Năm đường kiểm năm ở mục 5.1 dùng chung `opening_first_year_only` 409. Phiên không có năm thì **vẫn kiểm**, theo năm mặc định. Đơn vị chưa có năm nào thì từ chối theo mục 5.1. Khi nhập Excel danh mục, máy chủ mới luôn truyền khóa `year` xuống procedure, kể cả khi giá trị là `null`. Procedure chỉ bỏ qua phép kiểm khi hoàn toàn không có khóa này, tức là bản máy chủ cũ đang chạy sau khi quay lui. Đường cấm hẳn trả 403. Các mã 400, 403, 409 này phải ra đúng mã HTTP, không thành lỗi 500.
 - Theo `AGENTS.md`: Controller, Service, Repository, procedure; `JsonNode` vào và ra; không SQL trong Java.
 
 ### 8.3 Đồng thời và gọi lặp
@@ -339,7 +339,9 @@ Lưu MST, năm, người thêm, thời điểm, các tháng đã mở. Hiện �
 | Nhập tồn đầu khác tồn cuối làm chặn giá vốn năm trước | Trung bình | Hướng dẫn đúng thứ tự, giữ quy tắc Human đã duyệt ngày 22/12/2026 |
 | Đổi năm mặc định ảnh hưởng mọi người dùng | Trung bình | FY12 đến FY14 |
 | Vô tình đưa đơn vị vào luồng duyệt | Trung bình | FY08 |
-| Khóa số dư đời cũ chặn khai tồn đầu năm mới, hoặc bị mở nhầm cho cả năm cũ | Trung bình | Mục 5.3, FY35, FY39 |
+| Khóa số dư đời cũ chặn khai tồn đầu năm mới, hoặc bị mở nhầm cho cả năm cũ | Trung bình | Mục 5.3, FY35, FY39, FY41 |
+| Đơn vị chưa có năm nào không vào được màn nào vì giao diện gửi năm chưa có | Cao | Năm mặc định là `null`, mục 4.4, FY42 |
+| Trong lúc chạy lại migration, các phép chặn số dư tạm mất khoảng 1 đến 2 phút | Trung bình | Chỉ chạy khi đã ngừng nhập liệu, xem PLAN mục 1 (R2-04) |
 | Đã chốt số dư thì có thể không thêm được tài sản mới có nguyên giá ở danh mục (`db/product-v4.sql:134`, `db/portal-ba1712-c2-v1.sql:206`). Mới đọc mã, chưa chạy thử | Trung bình, có từ trước | FY36 ghi nhận kết quả. Nếu đúng thì mở việc riêng. |
 | Thêm TK con dưới TK đang có số dư ban đầu, rồi lưu số dư tài khoản **ở năm đầu**: TK cha được cộng lại từ TK con nên số dư cũ của TK cha về 0 (`java/service/portal/OpeningService.java:198`, `db/portal-opening-v1.sql:103-126`) | Trung bình, có từ trước | Ghi nhận, SA mở việc riêng. Đợt này chỉ chặn ở năm sau. |
 | `POST /api/dm/update` bỏ qua kiểm quyền quản trị với bảng tài khoản (`CateService.java:216`). Procedure phía sau không có trong Git nên chưa rõ ghi được cột nào | Trung bình, có từ trước | Đợt này chỉ thêm kiểm năm. Phần kiểm quyền mở việc riêng. |
@@ -411,6 +413,8 @@ Dữ liệu giả, DB test cô lập. Ngày máy chủ là 22/12/2026 giờ Vi�
 | FY38 | Đơn vị chưa chốt năm nào. Ở 2026 sửa hao mòn, nguyên giá, số lượng đầu kỳ của tài sản có từ 2023, qua hai form tài sản, nhập Excel và gửi thẳng API | Hai form chỉ cho xem ba ô này. Excel và API bị từ chối 409, ba số không đổi. Sửa tên và thêm tài sản mới vẫn được. |
 | FY39 | Đơn vị chưa có năm nào, không có dữ liệu tồn đầu, có khóa số dư đời cũ. Lưu số dư đầu kỳ, rồi thêm năm đầu tiên | Lưu số dư bị từ chối với câu "Thêm năm làm việc trước khi nhập số dư." Thêm năm được, khóa cũ còn nguyên. |
 | FY40 | Ở 2026 đổi số dư TK 111 qua `/api/dm` với `table_code` viết hoa hoặc có dấu cách, bỏ trống `table_code` ở `update-balance`, hoặc gửi `id` thay cho số hiệu | Vẫn bị kiểm và từ chối 409, số dư không đổi. |
+| FY41 | Đơn vị có khóa số dư đời cũ và vật tư cũ không ghi năm. Ca khác: có thêm dòng `namtc` bằng 0. Thêm 2026 | Cả hai ca thêm được, không lỗi 500, khóa `0` không xuất hiện lại. Các năm cũ vẫn khóa, năm 2026 mở. |
+| FY42 | Đơn vị chưa có năm nào, đăng nhập, vào Tổng quan rồi thêm năm | `default_year` là `null`. Không API nào trả 400 vì năm. Thêm được năm đầu tiên. |
 
 ## 12. Theo dõi
 
@@ -419,7 +423,7 @@ Dữ liệu giả, DB test cô lập. Ngày máy chủ là 22/12/2026 giờ Vi�
 | SPEC | DRAFT | 22/12/2026 (+07) · PO/BA (qn-41) | File này. Vòng 2 đã đối chiếu và nhận bốn bổ sung S1 đến S4 của PLAN, thêm đường ghi `/api/cate` và FY33 đến FY36. |
 | PLAN | DRAFT | 22/12/2026 (+07) · SA/TechLead (qn-3) | [PLAN.md](PLAN.md), cùng commit với SPEC này |
 | Review thiết kế vòng 1 | `changes_requested` | 22/12/2026 (+07) · qn-42 | Review tại `cadab3e`, 10 phát hiện (6 cao, 3 trung bình, 1 thấp). SA nhận cả 10, danh sách ở PLAN mục 1. SPEC và PLAN đã sửa ở vòng 3. |
-| Review thiết kế vòng 2 | Chưa bắt đầu | | Review lại SPEC và PLAN tại commit vòng 3, trước Gate 1 |
-| Human Gate 1 | Chưa duyệt | | Sau review. Human trả lời Q1 đến Q7. |
+| Review thiết kế vòng 2 (vòng cuối) | `changes_requested` | 22/12/2026 (+07) · qn-42 | Review tại `51218ba`, 4 phát hiện (2 cao, 2 trung bình). SA nhận cả 4, SPEC và PLAN đã sửa. Bốn sửa này **chưa được review lại** vì đã đủ hai vòng. |
+| Human Gate 1 | Chưa duyệt | | Human trả lời Q1 đến Q7. |
 | Triển khai BE, FE | Chưa bắt đầu | | |
 | QA, UAT | Chưa bắt đầu | | |
