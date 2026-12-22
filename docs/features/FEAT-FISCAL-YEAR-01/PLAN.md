@@ -40,6 +40,7 @@
 **Ghi nhận, không sửa trong đợt này**
 
 - `opening_guard` trên `tbldmtaisan` có vẻ chặn cả việc thêm tài sản mới có nguyên giá khi đơn vị đã chốt số dư ở bất kỳ năm nào (`db/product-v4.sql:134`, `db/portal-ba1712-c2-v1.sql:206`). Mới đọc mã, chưa chạy thử. QA kiểm trong đợt này, nếu đúng thì mở việc riêng.
+- Lỗi có từ trước, ở chính năm đầu: thêm tài khoản con dưới tài khoản đang có số dư rồi lưu số dư thì tài khoản cha bị ghi về 0 (`OpeningService.java:198`). Mở việc riêng.
 - Đã chốt năm bất kỳ thì số dư dùng chung cũng khóa. Muốn sửa số dư năm đầu phải mở lại cả các năm đã chốt.
 - `/api/dm/update` bỏ qua kiểm quyền quản trị với bảng tài khoản (`CateService.java:216`). Procedure phía sau không có trong Git nên chưa rõ ghi được cột nào. Mở việc riêng cùng dòng dưới.
 - Đăng nhập nhận `financialYear` do máy khách gửi mà không kiểm danh sách (`AuthService.java:64-67`). Người dùng vẫn chỉ ở trong đơn vị mình có quyền, nên không lộ dữ liệu chéo MST. Mở việc riêng.
@@ -65,7 +66,7 @@ Các hàm nhận `today` làm tham số để test được mốc 31/12 và 01/0
 Quy tắc chung cho bốn hàm năm:
 
 - Tính mọi dòng, không lọc `trang_thai`, giống danh sách năm hiện nay. Năm ngừng dùng ở giữa dãy không làm kẹt việc thêm năm sau.
-- Bỏ qua `namtc` ngoài khoảng 1900 đến năm hiện tại cộng 1 khi tìm năm kế tiếp. Dùng `LEAD`, không dùng `generate_series`.
+- Cả bốn hàm bỏ qua `namtc` nhỏ hơn 1900. Riêng khi tìm năm kế tiếp còn bỏ qua năm lớn hơn năm hiện tại cộng 1. Dùng `LEAD`, không dùng `generate_series`.
 - `unit_remind_year` trả `null` khi không còn năm để thêm, khi năm cần nhắc nhỏ hơn năm nhỏ nhất, hoặc khi sổ không ở trạng thái `active`. Nếu dãy năm thiếu ở giữa, lời nhắc nêu năm trên nút.
 - Đơn vị chưa có năm nào thì chưa cho lưu số dư đầu kỳ, báo "Thêm năm làm việc trước khi nhập số dư."
 
@@ -124,7 +125,7 @@ Mã lỗi chung `opening_first_year_only`, HTTP 409: "Số dư tài khoản ch�
 | Tổng quan, Đơn vị kế toán, Sổ thu chi | Lời nhắc theo `remind_year`. |
 | `OpeningBalances.vue` | Ba tab chỉ xem khi khác năm đầu, sửa câu "Năm bắt đầu ghi sổ". |
 | `AccountForm.vue`, `dm-taikhoan/index.vue`, `TaiKhoanChiTietForm.vue` | Hai ô số dư chỉ xem khi khác năm đầu. |
-| `AssetForm.vue` | Ba ô nguyên giá, hao mòn, số lượng đầu kỳ của tài sản đã có chỉ xem khi khác năm đầu. |
+| `AssetForm.vue`, `dm-khohang/NhomHangList.vue` | Ba ô nguyên giá, hao mòn, số lượng đầu kỳ của tài sản đã có chỉ xem khi khác năm đầu. |
 | `CashBook.vue` | Lấy `remind_year` từ `/portal/access/units`. |
 
 Không hộp thoại. Không hiện nút khi máy chủ chưa trả `next_year`, nên FE lên trước BE vẫn an toàn.
@@ -152,7 +153,7 @@ Bổ sung tiêu chí:
 
 ## 7. Phát hành
 
-1. Đếm chỉ đọc trên Aiven theo SPEC mục 9, thêm: khóa chính của `tbldmnamtaichinh`, số đơn vị có khóa `year = 0`, số đơn vị có ngày nhập số dư ngoài danh sách năm, `k_metadata` có khai hai bảng tài khoản không. **Cần Human cho phép.**
+1. Đếm chỉ đọc trên Aiven theo SPEC mục 9, thêm: khóa chính của `tbldmnamtaichinh`, số đơn vị có khóa `year = 0`, số đơn vị có ngày nhập số dư ngoài danh sách năm, `k_metadata` có khai `tbldmtaikhoan`, `tbldmtaikhoan_chitiet`, `tbldmtaisan` không. **Cần Human cho phép.**
 2. BE một PR, FE một PR vào `feature/trustbook-commerce`. QA kiểm trên hai head đó.
 3. **Dừng chờ Human** xem kết quả QA.
 4. Sao lưu Aiven, chạy migration, kiểm quyền role ứng dụng. **Cần Human cho phép.**
