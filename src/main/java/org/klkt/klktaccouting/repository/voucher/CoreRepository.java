@@ -22,9 +22,21 @@ public class CoreRepository {
         return database.executeProcedureToJson("public.sp_core_get_list_data_by_user",Map.of("p_params",params.toString()));
     }
 
+    public JsonNode partnerOptions(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.partner_options_v1", Map.of("p_params", params.toString()));
+    }
+
     public JsonNode upsert(JsonNode params) throws SQLException {
         var result = database.executeProcedureWithOutputParams("public.sp_core_insert_tax_docs_by_user_output",
                 Map.of("p_params",params.toString()));
         return mapper.valueToTree(result.get("p_output"));
+    }
+
+    public JsonNode prepareDirect(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.core_direct_prepare_v1", Map.of("p_params", params.toString()));
+    }
+
+    public JsonNode finalizeDirect(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.core_direct_finalize_v1", Map.of("p_params", params.toString()));
     }
 }

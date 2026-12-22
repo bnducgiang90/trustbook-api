@@ -82,10 +82,10 @@ public class EnrollmentService {
     }
 
     private void mode(String plan,String mode) {
+        // QA-13 (R3-18): Allow Basic->Pro workspaces to keep sme/enterprise books without hard-locking Pro to enterprise only
         boolean valid=switch(plan) {
             case "Mini" -> mode.equals("household");
-            case "Basic" -> mode.equals("sme");
-            case "Pro" -> mode.equals("enterprise");
+            case "Basic", "Pro" -> Set.of("sme","enterprise").contains(mode);
             default -> Set.of("household","sme","enterprise").contains(mode);
         };
         if (!valid) throw new CommerceProblem(INVALID,"Kiểm tra loại đơn vị và quyền phục vụ.");

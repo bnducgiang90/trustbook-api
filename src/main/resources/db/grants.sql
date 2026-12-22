@@ -20,10 +20,27 @@ REVOKE UPDATE, DELETE ON portal_v2.period_log, portal_v2.opening_log, portal_v2.
 REVOKE DELETE ON commerce.trial FROM :"app_role";
 REVOKE UPDATE, DELETE ON portal_v2.voucher_number_registry FROM :"app_role";
 REVOKE DELETE ON portal_v2.voucher_counter FROM :"app_role";
+-- Voucher entry: the kind catalog is fixed by migration, a unit setting is changed but never removed.
+REVOKE INSERT, UPDATE, DELETE ON portal_v2.voucher_kind FROM :"app_role";
+REVOKE DELETE ON portal_v2.voucher_setting FROM :"app_role";
 GRANT EXECUTE ON FUNCTION portal_v2.voucher_kind_code(text), portal_v2.next_voucher_number(text,integer,text,text,text), portal_v2.next_book_stt(text,integer) TO :"app_role";
 GRANT EXECUTE ON FUNCTION portal_v2.account_detail_source(text, text),
     portal_v2.upsert_partner_bank_account(text, text, text, text, boolean) TO :"app_role";
 GRANT EXECUTE ON PROCEDURE portal_v2.partner_profile_sync_v1(text, refcursor) TO :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.account_detail_valid(text,text,text), portal_v2.check_account_details(text,jsonb),
+    portal_v2.check_account_details(text,jsonb,boolean),
+    portal_v2.assert_number_scope(text,text,text,text,integer), portal_v2.fail(text,text,text,text,integer,text,text),
+    portal_v2.rows_of(jsonb,text), portal_v2.unit_setting(text), portal_v2.tax_type_code(text),
+    portal_v2.invoice_blank(jsonb), portal_v2.invoice_lines(text,text), portal_v2.invoice_status(text,text),
+    portal_v2.payload_invoice_status(jsonb,boolean), portal_v2.inventory_rows(text,date,date),
+    portal_v2.stock_warnings(text,date,jsonb), portal_v2.stock_detail_warnings(text,jsonb),
+    portal_v2.non_deductible_tax(jsonb), portal_v2.has_non_deductible(jsonb), portal_v2.check_deduction(jsonb,integer),
+    portal_v2.draft_kind(jsonb), portal_v2.draft_amount(jsonb), portal_v2.voucher_rows(text,text,date,date) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.voucher_list_v1(text,refcursor), portal_v2.voucher_counts_v1(text,refcursor),
+    portal_v2.voucher_kinds_v1(text,refcursor), portal_v2.taxable_goods_v1(text,refcursor),
+    portal_v2.voucher_setting_get_v1(text,refcursor), portal_v2.voucher_setting_save_v1(text,refcursor),
+    portal_v2.employee_search_v1(text,refcursor), portal_v2.employee_save_v1(text,refcursor),
+    portal_v2.review_invoice_v1(text,refcursor) TO :"app_role";
 
 -- Legacy accounting schema: read everything, write only what the portal and posting procedures need.
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"app_role";
@@ -32,11 +49,15 @@ GRANT INSERT, UPDATE ON public.k_orgs, public.k_users, public.tbldmnamtaichinh, 
   public.tblgiaodich_taikhoan, public.tblgiaodich_vattu TO :"app_role";
 -- Vouchers in a foreign currency also write the foreign currency book.
 GRANT INSERT ON public.tblgiaodich_ngoaite TO :"app_role";
+-- Employee catalog for account 141, and the issue details of a sales invoice filled in after posting. No money column.
+GRANT INSERT, UPDATE ON public.tbldmcanbo_141 TO :"app_role";
+GRANT UPDATE (mau_hoadon, kyhieu_hoadon, so_hoadon, ngay_hoadon, trang_thai_phat_hanh, nguon_cap_nhat, ma_tra_cuu,
+  nguoi_cap_nhat, thoi_gian_cap_nhat) ON public.tblchungtu_dtl_hoadon_banra TO :"app_role";
 GRANT INSERT ON public.tblchungtu_dtl_xuatvattu, public.tblchungtu_dtl_hoadon_banra, public.tblchungtu_dtl_tangtaisan,
   public.tblchungtu_dtl_giamtaisan, public.tblchungtu_dtl_khaohao TO :"app_role";
 GRANT USAGE ON SEQUENCE public.k_orgs_id_seq1, public.k_users_id_seq1 TO :"app_role";
 -- Catalog screens write through sp_cate_upsert and sp_cate_update_status, which run with the caller's rights.
-GRANT INSERT, UPDATE ON public.tbldmkhachhang, public.tbldmnhacungcap, public.tbldmtaisan, public.tbldmchiphi_tratruoc,
+GRANT INSERT, UPDATE ON public.tbldmtaisan, public.tbldmchiphi_tratruoc,
   public.tbldmvattu_hanghoa, public.tbldmkhohang, public.tbldmnhomhang, public.tbldmtaikhoan, public.tbldmtaikhoan_chitiet TO :"app_role";
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO :"app_role";
 
@@ -449,3 +470,98 @@ GRANT EXECUTE ON PROCEDURE commerce.cashdesk_claims_v1(text,refcursor),
     commerce.cashdesk_export_v1(text,refcursor) TO :"app_role";
 
 GRANT EXECUTE ON PROCEDURE portal_v2.partner_search_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-PARTNER-MERGE-01: one partner catalogue. The two old ones are read only for good, so a write path that was
+-- missed fails loudly instead of changing data nobody reads (SPEC 4.5). Earlier runs granted the write right.
+REVOKE INSERT, UPDATE, DELETE ON public.tbldmkhachhang, public.tbldmnhacungcap FROM :"app_role";
+GRANT INSERT, UPDATE ON public.tblkhachhang_nhacungcap TO :"app_role";
+-- Old codes are only ever added, and merge history is never removed.
+REVOKE UPDATE, DELETE ON portal_v2.partner_alias FROM :"app_role";
+REVOKE DELETE ON portal_v2.partner_merge FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.partner_name_key(text), portal_v2.partner_lock(text), portal_v2.partner_lock_shared(text),
+    portal_v2.partner_code(bigint), portal_v2.partner_last_number(text), portal_v2.partner_code_taken(text,text),
+    portal_v2.partner_resolve(text,text,text), portal_v2.partner_resolve_set(text,text[],text[]),
+    portal_v2.partner_source(text,boolean), 
+    portal_v2.partner_add_role(text,text,text,text,text), portal_v2.partner_post_code(text,text,text,text,text),
+    portal_v2.partner_add(numeric,numeric), portal_v2.partner_merge_apply(text,text,text[],jsonb,text,uuid,jsonb,jsonb),
+    portal_v2.purchase_headers(text), portal_v2.partner_debt_rows(text,date,date),
+    portal_v2.object_names(text,text[],text[],text[]),
+    portal_v2.partner_matches(text,text,int,text,text,text), portal_v2.partner_import_code(text,text,text),
+    portal_v2.partner_copy(text,text,text),
+    portal_v2.partner_combine(public.tblkhachhang_nhacungcap,public.tblkhachhang_nhacungcap),
+    portal_v2.partner_role_lines(text,text), portal_v2.partner_card(public.tblkhachhang_nhacungcap),
+    portal_v2.partner_manager(text,text), portal_v2.partner_selection(text,jsonb) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.partner_options_v1(text,refcursor), portal_v2.partner_save_v1(text,refcursor),
+    portal_v2.partner_status_v1(text,refcursor), portal_v2.partner_roles_v1(text,refcursor),
+    portal_v2.partner_merge_list_v1(text,refcursor), portal_v2.partner_merge_preview_v1(text,refcursor),
+    portal_v2.partner_merge_v1(text,refcursor), portal_v2.partner_merge_undo_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-B4R3-BE: append-only reopen snapshots, allocations, voucher check, C133 direct-post.
+REVOKE UPDATE, DELETE ON portal_v2.voucher_reopen_snapshot FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.fail_issues(text,text,text,jsonb),
+    portal_v2.has_allocations(jsonb),
+    portal_v2.mark_cost_dirty(text,date,text,text,text,text,text,text),
+    portal_v2.allocate_largest_remainder(numeric,integer,jsonb),
+    portal_v2.voucher_check(text,text,date,jsonb,text,jsonb) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.allocate_largest_remainder_v1(text,refcursor),
+    portal_v2.voucher_check_v1(text,refcursor),
+    portal_v2.review_reopen_v1(text,refcursor),
+    portal_v2.core_direct_prepare_v1(text,refcursor),
+    portal_v2.core_direct_finalize_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C2-BE: multi-warehouse item catalog & unified opening balances.
+REVOKE UPDATE, DELETE ON portal_v2.item_legacy_map FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.item_immutable_after_movement(),
+    portal_v2.invalidate_cost_previews(text,integer),
+    portal_v2.item_has_movements_in_year(text,integer,text,text),
+    portal_v2.year_has_closed_period(text,integer) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.item_migrate_legacy_v1(text,refcursor),
+    portal_v2.item_search_v1(text,refcursor),
+    portal_v2.item_groups_v1(text,refcursor),
+    portal_v2.item_create_v1(text,refcursor),
+    portal_v2.item_opening_save_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C3-BE: stock costing & period close check.
+REVOKE UPDATE, DELETE ON portal_v2.cost_posting FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.user_can_access_warehouse(text,text,text,boolean),
+    portal_v2.cost_source_version(text,integer,date),
+    portal_v2.compute_stock_cost(text,integer,date,date,text[],text[],text,boolean),
+    portal_v2.cost_close_check(text,date),
+    portal_v2.inventory_rows_v2(text,date,date) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.cost_reference_v1(text,refcursor),
+    portal_v2.cost_preview_v1(text,refcursor),
+    portal_v2.cost_apply_v1(text,refcursor),
+    portal_v2.cost_read_v1(text,refcursor),
+    portal_v2.cost_close_check_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-C4-BE: voucher renumbering; app_role CANNOT write renumber_active_tx directly (F-03).
+REVOKE INSERT, UPDATE, DELETE ON portal_v2.renumber_active_tx FROM :"app_role";
+GRANT EXECUTE ON FUNCTION portal_v2.renumber_source_version(text,integer),
+    portal_v2.renumber_norm_code(text),
+    portal_v2.renumber_suffix(text,text) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.renumber_list_v1(text,refcursor),
+    portal_v2.renumber_preview_v1(text,refcursor),
+    portal_v2.renumber_submit_v1(text,refcursor),
+    portal_v2.renumber_decide_v1(text,refcursor),
+    portal_v2.renumber_apply_v1(text,refcursor),
+    portal_v2.renumber_read_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-TRIAL-02-BE: trial lifecycle, F-01 Ops extension, F-02/P09 activation & refund.
+REVOKE UPDATE, DELETE ON commerce.payment_event_log FROM :"app_role";
+REVOKE DELETE ON commerce.trial_identity_claim, commerce.trial_extension_request, commerce.activation_queue FROM :"app_role";
+GRANT EXECUTE ON FUNCTION commerce.plan_limits(text),
+    commerce.trial_milestone_count(uuid),
+    commerce.trial_status(uuid),
+    commerce.assert_trial_writable(uuid) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE commerce.trial_status_v2(text,refcursor),
+    commerce.trial_notices_v2(text,refcursor),
+    commerce.trial_extend_v2(text,refcursor),
+    commerce.trial_extension_list_v1(text,refcursor),
+    commerce.trial_extension_decide_v1(text,refcursor),
+    commerce.trial_plan_v2(text,refcursor),
+    commerce.trial_progress_v2(text,refcursor),
+    commerce.trial_sample_v2(text,refcursor),
+    commerce.trial_sample_read_v1(text,refcursor),
+    commerce.refund_propose_v1(text,refcursor),
+    commerce.refund_approve_v1(text,refcursor),
+    commerce.refund_confirm_v1(text,refcursor) TO :"app_role";

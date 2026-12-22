@@ -38,7 +38,7 @@ class VoucherNumberingDatabaseTests {
             (5,'PT25-11','2025-01-01',7,'PT'),(6,'PT25-11','2025-01-01',8,'PT')
             ) as t(n,num,day,stt,kind)
             """, mst, mst);
-        assertEquals("TS+", jdbc.queryForObject("select portal_v2.voucher_kind_code('tangtaisan')", String.class));
+        assertEquals("TT", jdbc.queryForObject("select portal_v2.voucher_kind_code('tangtaisan')", String.class));
         assertEquals("PC25-13", number(mst,2025,"PC","a"));
         assertEquals("TS+25-4", number(mst,2025,"TS+","b"));
         assertEquals("PT25-12", number(mst,2025,"PT","c"));
@@ -135,7 +135,7 @@ class VoucherNumberingDatabaseTests {
                 .put("uid",action.equals("sign") ? "signer" : "admin").put("action",action)
                 .put("version",version).put("validReason",true);
         var result=review(c,"review_decide_v1",input);
-        assertEquals(5,result.size());
+        assertEquals(6,result.size());
         assertEquals(version+1,result.path("version").asInt());
         if (!action.equals("return")) assertEquals(result,review(c,"review_decide_v1",input));
         return result;
@@ -149,8 +149,8 @@ class VoucherNumberingDatabaseTests {
                 insert into purchase.member values ('admin','%1$s',true),('author','%1$s',false),('signer','%1$s',true);
                 insert into public.tbldmtaikhoan(mst,sohieutk,ten_tk,co_chitiet,su_dung,trang_thai,du_no_dau_ky,du_co_dau_ky)
                 select '%1$s',code,code,0,1,1,0,0 from (values ('156'),('331'),('1121')) t(code);
-                insert into public.tbldmkhachhang(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,trang_thai)
-                values ('%1$s','%1$s','%1$s','B2',false,true,1);
+                insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,khach_hang,nha_cungcap,trang_thai,updated_by)
+                values ('%1$s','%1$s','%1$s','B2',false,true,1,'test');
                 insert into public.tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,luong_dau_ky,gia_tri_dau_ky,trang_thai)
                 values ('%1$s','156','K','G','A','B2','kg',0,0,1)
                 """.formatted(mst));
@@ -184,7 +184,8 @@ class VoucherNumberingDatabaseTests {
                 UUID id=UUID.randomUUID(), receipt=UUID.randomUUID();
                 var input=mapper.createObjectNode().put("mst",mst).put("uid","author").put("year",2026)
                         .put("id",id.toString()).put("day","2026-01-15").put("kind","phieunhapvattucongcu").put("title","B2");
-                input.putObject("payload").putArray("entries").addObject().put("debit","156").put("credit","331").put("amount",100);
+                input.putObject("payload").put("currency","VND").putObject("header").put("tenDonVi","B2");
+                ((com.fasterxml.jackson.databind.node.ObjectNode) input.get("payload")).putArray("entries").addObject().put("debit","156").put("credit","331").put("amount",100);
                 var pending=review(c,"review_submit_v1",input);
                 assertTrue(pending.required("voucher_number").isNull());
                 assertTrue(decide(c,id,1,"return").required("stt_gs").isNull());

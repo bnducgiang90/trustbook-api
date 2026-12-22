@@ -46,6 +46,10 @@ class VoucherDataTests {
         when(vouchers.submit(any())).thenReturn(json.createArrayNode().add(true));
     }
 
+    private JsonNode saved(String id) {
+        return json.createArrayNode().add(json.createObjectNode().put("outcome","ok").put("id",id));
+    }
+
     @Test void catalogValidatesBeforeUpsert() throws Exception {
         for (String field : new String[]{"tai_khoan","ngan_hang","email","bank_accounts"}) {
             assertEquals("400",catalog.write(user,partner.deepCopy().put(field,"x".repeat(101)),upsert).path("errorCode").asText());
@@ -64,7 +68,7 @@ class VoucherDataTests {
     @Test void profileUsesSessionAndNormalizesAliases() throws Exception {
         partner.put("email"," sales@example.org ").put("table_code","tbldmnhacungcap");
         partner.putArray("bank_accounts").addObject().put("account_number","001").put("bank_name","B");
-        when(repo.upsert(any())).thenReturn(json.getNodeFactory().textNode("{\"id\":\"02\"}"),json.createObjectNode().put("id","02"));
+        when(repo.partnerSave(any())).thenReturn(saved("02"));
         for (int i=0;i<2;i++) assertEquals("000",catalog.write(user,partner,upsert).path("errorCode").asText());
         verify(repo,times(2)).syncPartnerProfile(argThat(p -> p.path("mst").asText().equals("001")
                 && p.path("id").asText().equals("02") && p.path("email").asText().equals("sales@example.org")
@@ -73,6 +77,7 @@ class VoucherDataTests {
 
     @Test void missingIdRollsBackLegacyWrite() throws Exception {
         partner.put("email","test@example.org");
+        when(repo.partnerSave(any())).thenReturn(saved(""));
         assertEquals("400",catalog.write(user,partner,upsert).path("errorCode").asText());
         var status = mock(TransactionStatus.class);
         try (var aspect = mockStatic(TransactionAspectSupport.class)) {
@@ -86,7 +91,7 @@ class VoucherDataTests {
     @Test void validationAndDatabaseErrorsHaveBothMessages() throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(new CateController(catalog,json)).build();
         for (String state : new String[]{"","V0400","22023"}) {
-            if (!state.isEmpty()) doThrow(new SQLException("invalid",state)).when(repo).upsert(any());
+            if (!state.isEmpty()) doThrow(new SQLException("invalid",state)).when(repo).partnerSave(any());
             mvc.perform(post("/api/dm/upsert").requestAttr("user",Map.of("tax_code","001"))
                     .contentType("application/json").content(partner.put("email",state.isEmpty()?"bad":"a@b.co").toString()))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("400"))
@@ -99,7 +104,8 @@ class VoucherDataTests {
     }
 
     @Test void headerLimitsAndCash() throws Exception {
-        header.put("hinhThucTT","CK"); reject();
+        // Cash vouchers may be paid by transfer (SPEC B); account 111 is still required.
+        header.put("hinhThucTT","CK"); service.submit(user,input);
         header.put("hinhThucTT","Tiền mặt").put("email","a@b"); reject();
         header.put("email","a@b.co").put("soTaiKhoan","0".repeat(51)); reject();
         header.put("soTaiKhoan","0".repeat(50)).put("nganHang","A".repeat(151)); reject();
@@ -140,7 +146,7 @@ class VoucherDataTests {
 
     @Test void migrationOrderGrantsAndGuards() throws Exception {
         assertTrue(Files.readString(Path.of("deploy/render/apply-migrations.py"))
-                .contains("'product-v5', 'portal-voucher-data-v1', 'portal-voucher-numbering-v1'"));
+                .contains("'product-v5', 'portal-voucher-data-v1', 'portal-partner-v1', 'portal-voucher-entry-v1', 'portal-voucher-numbering-v1'"));
         String grants = sql("grants");
         String block = grants.substring(grants.indexOf("BEGIN;"),grants.indexOf("COMMIT;"));
         for (String name : new String[]{"account_detail_source","upsert_partner_bank_account","partner_profile_sync_v1"}) {

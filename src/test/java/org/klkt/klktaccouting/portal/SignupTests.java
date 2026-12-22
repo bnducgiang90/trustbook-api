@@ -53,6 +53,7 @@ class SignupTests {
     @Test void trialRejectsReusedEmail() throws Exception {
         var trial=signup.create(signup.prepare(scope,input));
         assertEquals(14,trial.required("days").asInt());
+        input.put("requestId",UUID.randomUUID().toString());
         input.withObject("/unit").put("mst","9900000022");
         var next=signup.prepare(scope,input);
         assertTrue(assertThrows(CommerceProblem.class,()->signup.create(next)).getMessage().contains("Email"));
@@ -61,7 +62,9 @@ class SignupTests {
     @Test void trialRejectsReusedTaxCode() throws Exception {
         var prepared=signup.prepare(scope,input);
         signup.create(prepared);
-        assertTrue(assertThrows(CommerceProblem.class,()->signup.create(prepared)).getMessage().contains("thuế"));
+        input.put("requestId",UUID.randomUUID().toString());
+        var second=signup.prepare(scope,input);
+        assertTrue(assertThrows(CommerceProblem.class,()->signup.create(second)).getMessage().contains("thuế"));
     }
 
     @Test void invitationCountsOnceAndCanBeAcceptedTwice() throws Exception {
@@ -80,6 +83,11 @@ class SignupTests {
         assertEquals(invitations.accept(accept),invitations.accept(accept));
         assertEquals("viewer",jdbc.queryForObject("select role from commerce.membership where workspace=?::uuid and user_id=?",
                 String.class,scope.get("wid").asText(),recipient));
+        // DT01: Basic trial has 5 seats (owner + reader + 3 more invites = 5; 6th seat blocked with TB409)
+        for (int i = 3; i <= 5; i++) {
+            invite.put("email", "seat" + i + "@example.test");
+            invitations.invite(scope, invite);
+        }
         invite.put("email","another@example.test");
         assertEquals("TB409",assertThrows(SQLException.class,()->invitations.invite(scope,invite)).getSQLState());
     }

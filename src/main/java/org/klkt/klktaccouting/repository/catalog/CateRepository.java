@@ -31,6 +31,26 @@ public class CateRepository {
         return database.executeProcedureToJson("portal_v2.partner_search_v1", Map.of("p_params", params.toString()));
     }
 
+    public JsonNode partnerSave(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.partner_save_v1", Map.of("p_params", params.toString()));
+    }
+
+    public JsonNode partnerStatus(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.partner_status_v1", Map.of("p_params", params.toString()));
+    }
+
+    public JsonNode partnerRoles(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.partner_roles_v1", Map.of("p_params", params.toString()));
+    }
+
+    public JsonNode employeeSearch(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.employee_search_v1", Map.of("p_params", params.toString()));
+    }
+
+    public JsonNode employeeSave(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.employee_save_v1", Map.of("p_params", params.toString()));
+    }
+
     public JsonNode search(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("public.sp_cate_search",Map.of("p_params",params.toString()));
     }

@@ -51,8 +51,8 @@ LANGUAGE sql IMMUTABLE AS $$
         WHEN 'phieunhapvattucongcu' THEN 'PN'
         WHEN 'phieuxuatvattucongcu' THEN 'PX'
         WHEN 'chungtunganhang' THEN 'NH'
-        WHEN 'tangtaisan' THEN 'TS+'
-        WHEN 'giamtaisan' THEN 'TS-'
+        WHEN 'tangtaisan' THEN 'TT'
+        WHEN 'giamtaisan' THEN 'GT'
         WHEN 'khauhaotaisan' THEN 'KH'
         WHEN 'chungtughiso' THEN 'GS'
         WHEN 'chungtuluuchuyennoibo' THEN 'LC'
@@ -72,7 +72,7 @@ DECLARE
     v_next integer;
 BEGIN
     IF nullif(btrim(p_mst),'') IS NULL OR p_year IS NULL OR p_year NOT BETWEEN 1900 AND 2200
-       OR p_code IS NULL OR p_code NOT IN ('PT','PC','BH','PN','PX','NH','TS+','TS-','KH','GS','LC','UNC')
+       OR p_code IS NULL OR p_code NOT IN ('PT','PC','BH','PN','PX','NH','TT','GT','TS+','TS-','KH','GS','LC','UNC')
        OR p_source_type IS NULL OR p_source_type NOT IN ('voucher_review','purchase_receipt','purchase_payment')
        OR nullif(btrim(p_source_id),'') IS NULL THEN
         RAISE EXCEPTION 'Thông tin cấp số chứng từ không hợp lệ.' USING ERRCODE='22023';
@@ -113,6 +113,22 @@ BEGIN
     RETURN v_num;
 END $$;
 
+-- A numbered voucher keeps its kind and year (SPEC C4). TS+ and TS- are the former codes of TT and GT.
+CREATE OR REPLACE FUNCTION portal_v2.assert_number_scope(
+    p_mst text, p_source_type text, p_source_id text, p_code text, p_year integer
+) RETURNS void LANGUAGE plpgsql STABLE AS $$
+DECLARE r portal_v2.voucher_number_registry;
+BEGIN
+    SELECT * INTO r FROM portal_v2.voucher_number_registry
+    WHERE mst=p_mst AND source_type=p_source_type AND source_id=p_source_id;
+    IF NOT FOUND THEN RETURN; END IF;
+    IF r.year <> p_year OR (p_code IS NOT NULL
+            AND replace(replace(r.kind_code,'TS+','TT'),'TS-','GT') <> replace(replace(p_code,'TS+','TT'),'TS-','GT')) THEN
+        PERFORM portal_v2.fail('V0409','number_locked', format(
+            'Phiếu đã có số %s nên không đổi loại hoặc chuyển sang năm khác. Bỏ phiếu này và lập phiếu mới.', r.voucher_number));
+    END IF;
+END $$;
+
 CREATE OR REPLACE FUNCTION portal_v2.next_book_stt(p_mst text, p_year integer)
 RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE v_next integer;
@@ -149,6 +165,8 @@ DECLARE
     v_has_year_items boolean; v_field text; v_raw text; v_link integer;
     is_v3_stock_out boolean;
     cogs_price numeric; cogs_amount numeric; sales_price numeric; sales_amount numeric;
+    setting portal_v2.voucher_setting;
+    deduct boolean; extra numeric; pending boolean; submitted_pending boolean; warnings jsonb; buyer text;
 BEGIN
  IF v.state<>'approved' THEN RAISE EXCEPTION 'Chứng từ cần được duyệt'; END IF;
  -- Amounts in a foreign currency are entered in that currency (2 decimals) and booked in VND at the voucher's rate.
@@ -160,10 +178,9 @@ BEGIN
  END IF;
  code:=portal_v2.voucher_kind_code(v.kind);
  IF code IS NULL OR jsonb_array_length(v.payload->'entries')<1 THEN RAISE EXCEPTION 'Thiếu loại hoặc dòng hạch toán'; END IF;
-    IF v.kind IN ('phieuthutienmat','phieuchitienmat') THEN
-        IF upper(v_payment)<>'TM' AND lower(v_payment)<>'tiền mặt' THEN
-            RAISE EXCEPTION 'Phiếu thu/chi tiền mặt bắt buộc hình thức thanh toán là Tiền mặt (TM).' USING ERRCODE='V0400';
-        END IF;
+ -- No merge or undo while codes are turned into partner codes.
+ PERFORM portal_v2.partner_lock_shared(v.mst);
+    IF v.kind IN ('phieuthutienmat','phieuchitienmat') AND v_payment IS NULL THEN
         v_payment := 'TM';
     END IF;
     IF length(v_email)>254 OR v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' THEN
@@ -172,14 +189,34 @@ BEGIN
     IF length(btrim(v.payload#>>'{header,soTaiKhoan}'))>50 OR length(btrim(v.payload#>>'{header,nganHang}'))>150 THEN
         RAISE EXCEPTION 'Số tài khoản tối đa 50 ký tự, tên ngân hàng tối đa 150 ký tự.' USING ERRCODE='V0400';
     END IF;
-    PERFORM portal_v2.upsert_partner_bank_account(v.mst,v.payload#>>'{header,maSoThue}',
-        v.payload#>>'{header,soTaiKhoan}',v.payload#>>'{header,nganHang}',false);
+    IF coalesce(v.payload#>>'{header,luuTaiKhoan}','') <> 'false' THEN
+        PERFORM portal_v2.upsert_partner_bank_account(v.mst,v.payload#>>'{header,maSoThue}',
+            v.payload#>>'{header,soTaiKhoan}',v.payload#>>'{header,nganHang}',false);
+    END IF;
+ PERFORM portal_v2.check_account_details(v.mst, v.payload->'entries');
+ PERFORM portal_v2.check_deduction(v.payload, places);
+ deduct := portal_v2.has_non_deductible(v.payload);
+ setting := portal_v2.unit_setting(v.mst);
+ SELECT coalesce(bool_or(h.value->>'pendingInvoice' = 'true'), false) INTO submitted_pending
+   FROM jsonb_array_elements(v.history) h WHERE h.value->>'action' IN ('submit','resubmit');
  seq:=nextval('purchase.header_seq');
  header:='TBV'||seq;
  v_num := coalesce(nullif(btrim(v.voucher_number),''),portal_v2.next_voucher_number(v.mst,v_year,code,'voucher_review',v.id::text));
  v_stt := portal_v2.next_book_stt(v.mst,v_year);
+ IF v_num LIKE 'TS+%' THEN code := 'TS+'; ELSIF v_num LIKE 'TS-%' THEN code := 'TS-'; END IF;
+ -- Stock is read after the yearly STT lock and before any stock row, so two postings cannot see the same balance.
+ warnings := portal_v2.stock_warnings(v.mst, v.day, v.payload);
+ IF jsonb_array_length(warnings) > 0 AND setting.overstock = 'block' THEN
+    RAISE EXCEPTION USING ERRCODE='V0409',
+        MESSAGE=(SELECT string_agg(w.value->>'message', ' ') FROM jsonb_array_elements(warnings) w),
+        DETAIL=jsonb_build_object('code','stock_short','errors',(SELECT jsonb_agg(jsonb_build_object(
+            'tab','stockOut','line',w.value->'line','field','soLuong')) FROM jsonb_array_elements(warnings) w))::text;
+ END IF;
+ PERFORM set_config('portal_v2.stock_warnings', warnings::text, true);
  INSERT INTO public.tblchungtu_hdr(id,mst,kyhieu_ct,stt_gs,loai_chungtu,ngay_ct,noi_dung,ma_dv,ten_nguoi_giao_dich,mst_donvi,ten_donvi,dia_chi,dien_thoai,so_tknh,ngan_hang,hinhthuctt,email,nsd,ngay_thaydoi,ngoai_te,ma_nguoi_giao_dich)
- VALUES(header,v.mst,v_num,v_stt,code,v.day,v.title,coalesce(nullif(v.payload#>>'{header,khachHang}',''),nullif(v.payload#>>'{header,nhaCungCap}','')),
+ VALUES(header,v.mst,v_num,v_stt,code,v.day,v.title,coalesce(
+   portal_v2.partner_resolve(v.mst,'customer',nullif(v.payload#>>'{header,khachHang}','')),nullif(v.payload#>>'{header,khachHang}',''),
+   portal_v2.partner_resolve(v.mst,'supplier',nullif(v.payload#>>'{header,nhaCungCap}','')),nullif(v.payload#>>'{header,nhaCungCap}','')),
  v.payload#>>'{header,tenNguoiGiaoDich}',v.payload#>>'{header,maSoThue}',coalesce(nullif(v.payload#>>'{header,tenDonVi}',''),v.payload->>'partner'),
  v.payload#>>'{header,diaChi}',v.payload#>>'{header,dienThoai}',btrim(v.payload#>>'{header,soTaiKhoan}'),btrim(v.payload#>>'{header,nganHang}'),v_payment,v_email,actor,now(),
  is_foreign,nullif(v.payload#>>'{header,maNguoiGiaoDich}',''));
@@ -190,26 +227,19 @@ BEGIN
       NOT EXISTS(SELECT FROM public.tbldmtaikhoan WHERE mst=v.mst AND sohieutk=l->>'debit' AND trang_thai=1) OR
       NOT EXISTS(SELECT FROM public.tbldmtaikhoan WHERE mst=v.mst AND sohieutk=l->>'credit' AND trang_thai=1)
    THEN RAISE EXCEPTION 'Kiểm tra tài khoản, số tiền hạch toán dòng %',n USING ERRCODE='22023'; END IF;
-    FOR v_side IN SELECT * FROM (VALUES
-        (l->>'debit',l->>'chiTietNo','Nợ'), (l->>'credit',l->>'chiTietCo','Có')
-    ) AS sides(acct,detail,label) LOOP
-        v_src := portal_v2.account_detail_source(v.mst,v_side.acct);
-        IF v_src IS NULL THEN CONTINUE; END IF;
-        v_detail := nullif(btrim(v_side.detail),'');
-        IF v_detail IS NULL OR NOT (CASE v_src
-            WHEN 'customer' THEN EXISTS (SELECT FROM public.tbldmkhachhang c
-                WHERE c.mst=v.mst AND coalesce(c.trang_thai,1)=1 AND v_detail IN (c.id::text,c.mst_kh_ncc))
-            WHEN 'supplier' THEN EXISTS (SELECT FROM public.tbldmnhacungcap s
-                WHERE s.mst=v.mst AND coalesce(s.trang_thai,1)=1 AND v_detail IN (s.id::text,s.mst_kh_ncc))
-            ELSE EXISTS (SELECT FROM public.tbldmtaikhoan_chitiet a
-                WHERE a.mst=v.mst AND a.sohieutk=v_side.acct AND a.ma_chitiet=v_detail AND coalesce(a.trang_thai,1)=1)
-        END) THEN
-            RAISE EXCEPTION 'Dòng % · Chi tiết % TK % không hợp lệ.',n,v_side.label,v_side.acct USING ERRCODE='V0400';
-        END IF;
-    END LOOP;
+   extra := 0;
+   IF deduct THEN
+     extra := coalesce(nullif(btrim(l->>'thueKhongKhauTru'),''),'0')::numeric
+       + coalesce((SELECT sum(nullif(btrim(s->>'thueKhongKhauTru'),'')::numeric)
+                   FROM jsonb_array_elements(portal_v2.rows_of(v.payload,'stockIn')) s
+                   WHERE btrim(s->>'dongHachToan') = n::text), 0);
+     value := value + extra;
+   END IF;
    INSERT INTO public.tblchungtu_dtl_hachtoan(id,mst,hdr_id,ngay_ct,dong_ct,tk_no,tk_co,so_tien,doituong_no,doituong_co,kyhieu_so_hoadon,
        thoihan_thanhtoan,thoihan_chietkhau,ma_ngoaite,ty_gia,nguyen_te)
-   VALUES(header||'-'||n,v.mst,header,v.day,n,l->>'debit',l->>'credit',round(value*rate),nullif(l->>'chiTietNo',''),nullif(l->>'chiTietCo',''),
+   VALUES(header||'-'||n,v.mst,header,v.day,n,l->>'debit',l->>'credit',round(value*rate),
+       portal_v2.partner_post_code(v.mst,l->>'debit',nullif(l->>'chiTietNo',''),actor,header),
+       portal_v2.partner_post_code(v.mst,l->>'credit',nullif(l->>'chiTietCo',''),actor,header),
        nullif(l->>'kyHieuSoHoaDon',''),portal_v2.voucher_day(l->>'thoiHanThanhToan'),portal_v2.voucher_day(l->>'thoiHanChietKhau'),
        CASE WHEN is_foreign THEN cur END,CASE WHEN is_foreign THEN rate END,CASE WHEN is_foreign THEN value END);
  END LOOP;
@@ -276,7 +306,14 @@ BEGIN
             price := nullif(btrim(l->>'donGiaBan'),'')::numeric;
             amount := nullif(btrim(l->>'thanhTien'),'')::numeric;
             IF is_in THEN
-                amount := round(coalesce(amount,round(qty*price,places))*rate);
+                amount := coalesce(amount,round(qty*price,places));
+                extra := CASE WHEN deduct THEN coalesce(nullif(btrim(l->>'thueKhongKhauTru'),''),'0')::numeric ELSE 0 END;
+                IF extra > 0 THEN
+                    -- Tax that cannot be deducted is part of the cost of the goods (SPEC G4).
+                    amount := amount + extra;
+                    price := round(amount/qty, 8);
+                END IF;
+                amount := round(amount*rate);
                 price := price*rate;
                 INSERT INTO public.tblchungtu_dtl_nhapvattu(id,mst,hdr_id,ngay_ct,tk_no,tk_co,tk_no_ma_kho,tk_no_ma_nhom,
                     ma_vattu,ten_vattu,dvt,soluong,soluong_theochungtu,don_gia,thanh_tien,dong_hachtoan)
@@ -323,24 +360,45 @@ BEGIN
         END LOOP;
     END LOOP;
  FOREACH tab IN ARRAY ARRAY['invoiceIn','invoiceOut'] LOOP
-   n:=0;
-   FOR l IN SELECT jsonb_array_elements(v.payload->tab) LOOP
-     n:=n+1; is_in:=tab='invoiceIn'; invno:=l->>'soHoaDon'; taxid:=l->>'maSoThue';
+   n:=0; is_in:=tab='invoiceIn';
+   item:=CASE WHEN is_in THEN 'tblchungtu_dtl_hoadon' ELSE 'tblchungtu_dtl_hoadon_banra' END;
+   FOR l IN SELECT jsonb_array_elements(portal_v2.rows_of(v.payload,tab)) LOOP
+     n:=n+1; invno:=l->>'soHoaDon'; taxid:=l->>'maSoThue';
      series:=coalesce(nullif(l->>'kyHieu',''),source_invoice->>'series','');
      d:=portal_v2.voucher_day(l->>'ngayHoaDon');
-     IF d IS NULL OR nullif(invno,'') IS NULL OR nullif(taxid,'') IS NULL THEN
-       RAISE EXCEPTION 'Kiểm tra ngày, số hóa đơn và MST dòng %',n USING ERRCODE='22023'; END IF;
-     item:=CASE WHEN is_in THEN 'tblchungtu_dtl_hoadon' ELSE 'tblchungtu_dtl_hoadon_banra' END;
-     PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|',v.mst,item,taxid,upper(series),invno,extract(year from d)),0));
-     EXECUTE format('select count(*) from public.%I where mst=$1 and mst_nguoi_muaban=$2 and upper(coalesce(kyhieu_hoadon,%L))=upper($3)
-       and so_hoadon=$4 and extract(year from ngay_hoadon)=extract(year from $5::date) and hdr_id<>$6',item,'')
-       INTO counter USING v.mst,taxid,series,invno,d,header;
-     IF counter>0 THEN RAISE EXCEPTION 'Hóa đơn đã có trong sổ' USING ERRCODE='23505'; END IF;
-     EXECUTE format('insert into public.%I(id,mst,hdr_id,ngay_ct,tk_no,tk_co,mau_hoadon,kyhieu_hoadon,so_hoadon,ngay_hoadon,nguoi_muaban,mst_nguoi_muaban,tien_hang,thuesuat,thue,tongtien)
-       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)',item)
-       USING header||CASE WHEN is_in THEN 'M' ELSE 'B' END||n,v.mst,header,v.day,l->>'tkThueDauVao',l->>'tkThueDauRa',coalesce(l->>'mauHoaDon',source_invoice->>'form'),series,invno,d,
-       l->>'nguoiMuaBan',taxid,round(nullif(l->>'tienHang','')::numeric*rate),nullif(l->>'thueSuat','')::numeric,
-       round(nullif(l->>'tienThue','')::numeric*rate),round(nullif(l->>'tongTien','')::numeric*rate);
+     pending := NOT is_in AND portal_v2.invoice_blank(l) AND (setting.pending_invoice OR submitted_pending);
+     IF pending THEN
+       invno:=''; d:=NULL;
+     ELSIF d IS NULL OR nullif(invno,'') IS NULL OR nullif(taxid,'') IS NULL THEN
+       RAISE EXCEPTION 'Kiểm tra ngày, số hóa đơn và MST dòng %',n USING ERRCODE='22023';
+     ELSE
+       -- A sales invoice is unique by series, number and year; its buyer may have no tax code (SPEC G13).
+       buyer := CASE WHEN is_in THEN taxid END;
+       PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|',v.mst,item,buyer,upper(series),invno,extract(year from d)),0));
+       EXECUTE format('select count(*) from public.%I where mst=$1 and ($2::text is null or mst_nguoi_muaban=$2)
+         and upper(coalesce(kyhieu_hoadon,%L))=upper($3)
+         and so_hoadon=$4 and extract(year from ngay_hoadon)=extract(year from $5::date) and hdr_id<>$6',item,'')
+         INTO counter USING v.mst,buyer,series,invno,d,header;
+       IF counter>0 THEN
+         PERFORM portal_v2.fail('V0409','invoice_duplicate',format('Hóa đơn đã có trong sổ: ký hiệu %s số %s.',series,invno),tab,n,'soHoaDon');
+       END IF;
+     END IF;
+     line_id := header||CASE WHEN is_in THEN 'M' ELSE 'B' END||n;
+     EXECUTE format('insert into public.%I(id,mst,hdr_id,ngay_ct,tk_no,tk_co,mau_hoadon,kyhieu_hoadon,so_hoadon,ngay_hoadon,nguoi_muaban,mst_nguoi_muaban,tien_hang,thuesuat,thue,tongtien,ma_loai_thuesuat)
+       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)',item)
+       USING line_id,v.mst,header,v.day,
+       CASE WHEN is_in AND l->>'khongKhauTru'='true' THEN NULL ELSE l->>'tkThueDauVao' END,
+       l->>'tkThueDauRa',coalesce(l->>'mauHoaDon',source_invoice->>'form'),series,invno,d,
+       l->>'nguoiMuaBan',nullif(taxid,''),round(nullif(l->>'tienHang','')::numeric*rate),nullif(l->>'thueSuat','')::numeric,
+       round(nullif(l->>'tienThue','')::numeric*rate),round(nullif(l->>'tongTien','')::numeric*rate),
+       portal_v2.tax_type_code(l->>'hangHoaChiuThue');
+     IF is_in THEN
+       UPDATE public.tblchungtu_dtl_hoadon SET khong_khau_tru = coalesce(l->>'khongKhauTru'='true', false)
+       WHERE id=line_id AND mst=v.mst AND hdr_id=header;
+     ELSE
+       UPDATE public.tblchungtu_dtl_hoadon_banra SET trang_thai_phat_hanh = CASE WHEN pending THEN 'pending' ELSE 'issued' END
+       WHERE id=line_id AND mst=v.mst AND hdr_id=header;
+     END IF;
    END LOOP;
  END LOOP;
  IF v.kind IN ('tangtaisan','giamtaisan','khauhaotaisan') THEN
@@ -384,7 +442,9 @@ BEGIN
          CASE WHEN is_in THEN 'tblchungtu_dtl_tangtaisan' ELSE 'tblchungtu_dtl_giamtaisan' END)
          USING header||'T'||n,v.mst,header,v.day,linked->>'debit',linked->>'credit',CASE WHEN is_in THEN card.ma_kho END,
            CASE WHEN NOT is_in THEN card.ma_kho END,CASE WHEN is_in THEN card.ma_nhom END,CASE WHEN NOT is_in THEN card.ma_nhom END,
-           card.ma_taisan,card.ten_taisan,card.dvt,qty,amount,counter;
+           card.ma_taisan,card.ten_taisan,card.dvt,qty,
+           amount + CASE WHEN deduct AND is_in THEN coalesce(nullif(btrim(linked->>'thueKhongKhauTru'),''),'0')::numeric ELSE 0 END,
+           counter;
      END IF;
    END LOOP;
  END IF;
@@ -395,7 +455,7 @@ CREATE OR REPLACE FUNCTION purchase.post_receipt(doc purchase.receipt, actor tex
 LANGUAGE plpgsql AS $$
 DECLARE
     h text := 'PN' || nextval('purchase.header_seq');
-    partner public.tbldmkhachhang;
+    partner public.tblkhachhang_nhacungcap;
     item public.tbldmvattu_hanghoa;
     line jsonb;
     d date := (doc.body->>'date')::date;
@@ -407,8 +467,11 @@ DECLARE
     n integer := 0;
     row_id text;
 BEGIN
-    SELECT * INTO STRICT partner FROM public.tbldmkhachhang
-      WHERE mst=doc.mst AND id=doc.body->>'supplier' AND nha_cungcap AND trang_thai=1;
+    -- The screen's supplier codes came from the customer catalogue (SPEC H3); the partner gets the supplier role.
+    PERFORM portal_v2.partner_lock_shared(doc.mst);
+    SELECT * INTO STRICT partner FROM public.tblkhachhang_nhacungcap
+      WHERE mst=doc.mst AND id=portal_v2.partner_resolve(doc.mst,'customer',doc.body->>'supplier') AND trang_thai=1;
+    PERFORM portal_v2.partner_add_role(doc.mst,partner.id,'supplier',actor,h);
     IF EXISTS (SELECT FROM public.tblchungtu_dtl_hoadon i WHERE i.mst=doc.mst
         AND i.mst_nguoi_muaban=partner.mst_kh_ncc AND upper(btrim(i.kyhieu_hoadon))=upper(btrim(doc.body->>'series'))
         AND upper(btrim(i.so_hoadon))=upper(btrim(doc.body->>'invoice'))
@@ -462,6 +525,8 @@ DECLARE
     open_period boolean;
     next_status text;
     h text; v_num text; v_stt integer;
+    on_create boolean := (portal_v2.unit_setting(unit_id)).numbering = 'on_create';
+    v_year integer := extract(year FROM coalesce(portal_v2.voucher_day(payload->>'date'), period_start));
 BEGIN
     SELECT reviewer INTO can_review FROM purchase.member WHERE uid=actor AND mst=unit_id FOR SHARE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Bạn chưa được giao đơn vị này.' USING ERRCODE='42501'; END IF;
@@ -476,7 +541,13 @@ BEGIN
           VALUES(doc_id,unit_id,period_start,'DRAFT',actor,payload,
            jsonb_build_array(jsonb_build_object('action','SAVE','actor',actor_name,'at',now())))
           ON CONFLICT(id) DO NOTHING;
-        IF FOUND THEN RETURN 1; END IF;
+        IF FOUND THEN
+            IF on_create THEN
+                UPDATE purchase.receipt SET voucher_number=portal_v2.next_voucher_number(
+                    unit_id,v_year,'PN','purchase_receipt',doc_id::text) WHERE id=doc_id;
+            END IF;
+            RETURN 1;
+        END IF;
     END IF;
     SELECT * INTO doc FROM purchase.receipt WHERE id=doc_id AND mst=unit_id AND month=period_start FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Không tìm thấy chứng từ trong kỳ này.' USING ERRCODE='P0002'; END IF;
@@ -494,10 +565,16 @@ BEGIN
     IF action='SAVE' AND expected=0 AND doc.body=payload AND doc.version=1 THEN RETURN 1; END IF;
     IF doc.version<>expected THEN RAISE EXCEPTION 'Chứng từ đã thay đổi. Hãy tải lại.'; END IF;
     IF NOT open_period THEN RAISE EXCEPTION 'Kỳ kế toán đã khóa.'; END IF;
-    IF action='SAVE' AND doc.status='DRAFT' THEN next_status:='DRAFT';
+    IF action='SAVE' AND doc.status='DRAFT' THEN
+        next_status:='DRAFT';
+        PERFORM portal_v2.assert_number_scope(unit_id,'purchase_receipt',doc_id::text,'PN',v_year);
+        IF on_create AND doc.voucher_number IS NULL THEN
+            v_num := portal_v2.next_voucher_number(unit_id,v_year,'PN','purchase_receipt',doc_id::text);
+        END IF;
     ELSIF action='SUBMIT' AND doc.status='DRAFT' THEN
-        IF NOT EXISTS (SELECT 1 FROM public.tbldmkhachhang WHERE mst=unit_id AND id=doc.body->>'supplier'
-                       AND nha_cungcap AND trang_thai=1) THEN RAISE EXCEPTION 'Nhà cung cấp đã ngừng sử dụng.'; END IF;
+        IF NOT EXISTS (SELECT 1 FROM public.tblkhachhang_nhacungcap WHERE mst=unit_id
+                       AND id=portal_v2.partner_resolve(unit_id,'customer',doc.body->>'supplier') AND trang_thai=1)
+        THEN RAISE EXCEPTION 'Nhà cung cấp đã ngừng sử dụng.'; END IF;
         IF EXISTS (
             SELECT FROM jsonb_array_elements(doc.body->'lines') l WHERE NOT EXISTS (
               SELECT FROM public.tbldmvattu_hanghoa i WHERE i.mst=unit_id AND i.ma_vattu=l->>'sku'
@@ -534,14 +611,17 @@ BEGIN
     END IF;
     WITH docs AS (
         SELECT r.id, coalesce(r.voucher_number,h.kyhieu_ct,'PN-'||r.number) AS code,
-               r.number,r.status,r.version,r.owner_uid=actor AS mine,r.body,r.history,r.header_id,
+               r.number,r.status,r.version,r.owner_uid=actor AS mine,
+               CASE WHEN r.body->>'supplier' IS NULL THEN r.body ELSE jsonb_set(r.body,'{supplier}',to_jsonb(coalesce(
+                   portal_v2.partner_resolve(unit_id,'customer',r.body->>'supplier'),r.body->>'supplier'))) END AS body,
+               r.history,r.header_id,
                coalesce(r.voucher_number,h.kyhieu_ct,CASE WHEN r.status='POSTED' THEN 'PN-'||r.number END) AS voucher_number,
                coalesce(r.stt_gs,h.stt_gs) AS stt_gs
         FROM purchase.receipt r LEFT JOIN public.tblchungtu_hdr h ON h.mst=r.mst AND h.id=r.header_id
         WHERE r.mst=unit_id AND r.month=period_start
     ), partners AS (
-        SELECT id, ten_congty AS name FROM public.tbldmkhachhang
-          WHERE mst=unit_id AND nha_cungcap AND trang_thai=1 ORDER BY ten_congty
+        SELECT id, ten_congty AS name FROM public.tblkhachhang_nhacungcap
+          WHERE mst=unit_id AND gop_vao IS NULL AND nha_cungcap AND trang_thai=1 ORDER BY ten_congty
     ), items AS (
         SELECT ma_vattu AS sku, ten_vattu AS name, ma_kho AS warehouse, ma_nhom AS "group",
                sohieutk AS account, dvt AS unit FROM public.tbldmvattu_hanghoa
@@ -549,7 +629,8 @@ BEGIN
           ORDER BY ma_vattu,ma_kho
     ), entries AS (
         SELECT d.id, d.code, t.dong_ct AS line, t.tk_no AS debit, t.tk_co AS credit,
-               t.doituong_co AS supplier, t.so_tien AS amount FROM docs d
+               coalesce(portal_v2.partner_resolve(unit_id,'customer',t.doituong_co),t.doituong_co) AS supplier,
+               t.so_tien AS amount FROM docs d
           JOIN public.tblchungtu_dtl_hachtoan t ON t.hdr_id=d.header_id AND t.mst=unit_id
           ORDER BY d.number DESC,t.dong_ct
     ), stock AS (
@@ -590,7 +671,11 @@ BEGIN
         WHERE mst=unit_id AND hdr_id=doc.header_id AND tk_co='331';
     balance:=balance-coalesce((SELECT sum(amount) FROM purchase.payment WHERE receipt=doc.id),0);
     IF value_vnd>balance THEN RAISE EXCEPTION 'Số thanh toán vượt khoản phải trả.'; END IF;
-    header:='PC'||nextval('purchase.header_seq'); supplier:=doc.body->>'supplier';
+    PERFORM portal_v2.partner_lock_shared(unit_id);
+    header:='PC'||nextval('purchase.header_seq');
+    supplier:=portal_v2.partner_resolve(unit_id,'customer',doc.body->>'supplier');
+    PERFORM portal_v2.partner_add_role(unit_id,supplier,'supplier',actor_id,header);
+    supplier:=coalesce(supplier,doc.body->>'supplier');
     v_num := portal_v2.next_voucher_number(unit_id,v_year,'UNC','purchase_payment',payment_id::text);
     v_stt := portal_v2.next_book_stt(unit_id,v_year);
     INSERT INTO public.tblchungtu_hdr(id,mst,kyhieu_ct,stt_gs,loai_chungtu,ngay_ct,noi_dung,ma_dv,hinhthuctt,nsd,ngay_thaydoi)
@@ -607,7 +692,7 @@ BEGIN
     IF NEW.id IS DISTINCT FROM OLD.id OR NEW.mst IS DISTINCT FROM OLD.mst
        OR (nullif(btrim(OLD.kyhieu_ct),'') IS NOT NULL AND NEW.kyhieu_ct IS DISTINCT FROM OLD.kyhieu_ct)
        OR (OLD.stt_gs IS NOT NULL AND NEW.stt_gs IS DISTINCT FROM OLD.stt_gs) THEN
-        RAISE EXCEPTION 'Không được đánh lại hoặc thay đổi số chứng từ, STT ghi sổ hoặc mã đầu phiếu đã ghi sổ.' USING ERRCODE='TBLCK';
+        PERFORM portal_v2.fail('TBLCK','number_locked','Không được đánh lại hoặc thay đổi số chứng từ, STT ghi sổ hoặc mã đầu phiếu đã ghi sổ.');
     END IF;
     RETURN NEW;
 END $$;
@@ -617,7 +702,7 @@ BEGIN
     IF (nullif(btrim(OLD.voucher_number),'') IS NOT NULL AND NEW.voucher_number IS DISTINCT FROM OLD.voucher_number)
        OR (OLD.stt_gs IS NOT NULL AND NEW.stt_gs IS DISTINCT FROM OLD.stt_gs)
        OR (nullif(btrim(OLD.header_id),'') IS NOT NULL AND NEW.header_id IS DISTINCT FROM OLD.header_id) THEN
-        RAISE EXCEPTION 'Không được thay đổi số chứng từ, STT ghi sổ hoặc mã đầu phiếu đã cấp.' USING ERRCODE='TBLCK';
+        PERFORM portal_v2.fail('TBLCK','number_locked','Không được thay đổi số chứng từ, STT ghi sổ hoặc mã đầu phiếu đã cấp.');
     END IF;
     RETURN NEW;
 END $$;
@@ -634,5 +719,6 @@ DROP TRIGGER IF EXISTS receipt_number_guard ON purchase.receipt;
 CREATE TRIGGER receipt_number_guard BEFORE UPDATE ON purchase.receipt
     FOR EACH ROW EXECUTE FUNCTION portal_v2.guard_document_number();
 
-REVOKE EXECUTE ON FUNCTION portal_v2.voucher_kind_code(text), portal_v2.next_voucher_number(text,integer,text,text,text), portal_v2.next_book_stt(text,integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION portal_v2.voucher_kind_code(text), portal_v2.next_voucher_number(text,integer,text,text,text), portal_v2.next_book_stt(text,integer),
+    portal_v2.assert_number_scope(text,text,text,text,integer) FROM PUBLIC;
 COMMIT;

@@ -206,3 +206,10 @@
 | C200 | SCHEDULED | Spring | MailSender.urgent L82 | scheduler |
 | C201 | SCHEDULED | Spring | MailSender.rest L87 | scheduler |
 | C202 | POST | /api/commerce/cash/{mst}/dues | HouseholdCash.due L80 | views/commerce/CashBook.vue, views/portal/Reports.vue |
+| C203 | GET | /api/portal/settings/vouchers | VoucherSettingController.get L26 | chưa có, FE của FEAT-VOUCHER-ENTRY-01 sẽ gọi |
+| C204 | PUT | /api/portal/settings/vouchers | VoucherSettingController.save L31 | chưa có, FE của FEAT-VOUCHER-ENTRY-01 sẽ gọi |
+| C205 | POST | /api/portal/voucher-reviews/{id}/invoice | VoucherReview.invoice L56 | chưa có, FE của FEAT-VOUCHER-ENTRY-01 sẽ gọi |
+| C206 | GET | /api/portal/partner-merges | PartnerMergeController.list L26 | chưa có, FE của FEAT-PARTNER-MERGE-01 sẽ gọi |
+| C207 | POST | /api/portal/partner-merges | PartnerMergeController.merge L42 | chưa có, FE của FEAT-PARTNER-MERGE-01 sẽ gọi |
+| C208 | POST | /api/portal/partner-merges/preview | PartnerMergeController.preview L36 | chưa có, FE của FEAT-PARTNER-MERGE-01 sẽ gọi |
+| C209 | POST | /api/portal/partner-merges/{id}/undo | PartnerMergeController.undo L48 | chưa có, FE của FEAT-PARTNER-MERGE-01 sẽ gọi |

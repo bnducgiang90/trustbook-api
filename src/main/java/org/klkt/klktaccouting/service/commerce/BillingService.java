@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.klkt.klktaccouting.repository.commerce.BillingRepository;
 import org.klkt.klktaccouting.repository.commerce.PaymentRepository;
+import org.klkt.klktaccouting.repository.commerce.TrialRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,13 +17,15 @@ import java.util.*;
 public class BillingService {
     private final BillingRepository repository;
     private final PaymentRepository payments;
+    private final TrialRepository trials;
     private final ObjectMapper mapper;
     private final int exportDays;
 
-    public BillingService(BillingRepository repository,PaymentRepository payments,ObjectMapper mapper,
+    public BillingService(BillingRepository repository,PaymentRepository payments,TrialRepository trials,ObjectMapper mapper,
                           @Value("${TRUSTBOOK_EXPORT_DAYS:30}") int exportDays) {
         this.repository=repository;
         this.payments=payments;
+        this.trials=trials;
         this.mapper=mapper;
         this.exportDays=exportDays;
     }
@@ -59,8 +62,22 @@ public class BillingService {
             for (String key:List.of("workspace","plan","ends")) result.set(key,row.get(key));
             result.put("canBill",Set.of("owner","billing").contains(row.path("role").asText("")));
             result.put("exportDays",exportDays);
+            boolean isTrial = row.path("trial").asBoolean(false);
+            result.put("trial", isTrial);
+            JsonNode info = row.path("trial_info");
+            if (isTrial && info.isObject()) {
+                result.set("trialInfo", memberSummary(info));
+            }
         }
         return result;
+    }
+
+    private ObjectNode memberSummary(JsonNode info) {
+        ObjectNode summary = mapper.createObjectNode();
+        for (String key : List.of("state", "daysRemaining", "milestones", "canWrite", "canExport", "watermark", "simulationOnly")) {
+            if (info.has(key)) summary.set(key, info.get(key));
+        }
+        return summary;
     }
 
     public JsonNode create(JsonNode input) throws SQLException {
@@ -95,11 +112,17 @@ public class BillingService {
         if (member.isMissingNode()) throw new SQLException("Missing membership","TB404");
         var result=mapper.createObjectNode();
         result.set("units",repository.units(params));
+        // F-04 (R3-07/R3-08): Expose trial boolean & scope-appropriate trialInfo BEFORE early member return!
+        JsonNode trialStatus = trials.status(params).path(0).path("info");
+        boolean isTrial = trialStatus.path("trial").asBoolean(false);
+        result.put("trial", isTrial);
         if ("member".equals(member.path("role").asText())) {
+            if (isTrial && trialStatus.isObject()) result.set("trialInfo", memberSummary(trialStatus));
             result.putArray("payments");
             result.putArray("orders");
             return result;
         }
+        if (isTrial && trialStatus.isObject()) result.set("trialInfo", trialStatus);
         repository.expire(params);
         result.set("orders",repository.orders(params));
         result.set("payments",repository.payments(params));

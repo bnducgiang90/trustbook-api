@@ -42,9 +42,11 @@ public final class OpeningColumns {
             }
             case "stock" -> {
                 out.put("title", "Tồn kho đầu kỳ");
-                out.set("columns", columns(column("code", "Mã vật tư", true), column("warehouse", "Mã kho", true), column("quantity", "Số lượng đầu kỳ", false),
-                    column("amount", "Giá trị đầu kỳ", false)));
-                out.putObject("example").put("code","VT001").put("warehouse","K01").put("quantity",10).put("amount",2500000);
+                out.set("columns", columns(column("code", "Mã vật tư", true), column("warehouse", "Mã kho", true),
+                    column("account", "Tài khoản tồn kho", false), column("quantity", "Số lượng đầu kỳ", false),
+                    column("amount", "Giá trị đầu kỳ", false), column("confirmed", "Đã xác nhận", false)));
+                out.putObject("example").put("code","VT001").put("warehouse","K01").put("account","156")
+                    .put("quantity",10).put("amount",2500000).put("confirmed",true);
             }
             case "assets" -> {
                 out.put("title", "Tài sản cố định đầu kỳ");

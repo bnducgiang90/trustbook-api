@@ -47,9 +47,14 @@ begin
                 'public.tblchungtu_dtl_giamtaisan',
                 'public.tblchungtu_dtl_khaohao',
                 'public.tbldmnhacungcap',
+                'public.tblkhachhang_nhacungcap',
+                'portal_v2.partner_alias',
+                'portal_v2.partner_merge',
                 'portal_v2.voucher_review',
                 'portal_v2.invoice_inbox',
-                'purchase.receipt') then
+                'purchase.receipt',
+                'public.tbldmcanbo_141',
+                'portal_v2.partner_bank_account') then
             open p_result for execute format(
                 'select t.ctid::text as position,row_to_json(t)::text as line from %I.%I t where mst=$1 and t.ctid>$3 order by t.ctid limit $2',
                 split_part(relation,'.',1),split_part(relation,'.',2))

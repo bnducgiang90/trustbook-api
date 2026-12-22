@@ -8,10 +8,12 @@ begin
     open p_result for
     select sohieutk, ten_tk, sohieutk_cha, trang_thai,
                        du_no_dau_ky::text, du_co_dau_ky::text,
-                       portal_v2.account_detail_source(a.mst,a.sohieutk) is not null as requires_detail,
-                       portal_v2.account_detail_source(a.mst,a.sohieutk) as detail_source
+                       d.source is not null as requires_detail,
+                       case d.source when 'employee' then 'account_detail' else d.source end as detail_source,
+                       case when d.source='employee' then 'employee' end as detail_kind
                 from public.tbldmtaikhoan a
-                where mst = p->>'mst'
+                cross join lateral (select portal_v2.account_detail_source(a.mst,a.sohieutk) as source) d
+                where a.mst = p->>'mst'
                 order by sohieutk;
 end $$;
 
@@ -19,6 +21,16 @@ create or replace procedure portal_v2.lookup_details_v1(in p_params text, inout 
 language plpgsql as $$
 declare p jsonb := p_params::jsonb;
 begin
+    -- Advances are tracked per employee, kept in their own catalog with the same response fields.
+    if p->>'code' like '141%' then
+        open p_result for
+        select ma_vattu as ma_chitiet, ten_vattu as ten_chitiet, du_no_dauky::text as du_no_dau_ky,
+            null::text as du_co_dau_ky
+        from public.tbldmcanbo_141
+        where mst = p->>'mst' and coalesce(trang_thai,1) = 1
+        order by ma_vattu;
+        return;
+    end if;
     open p_result for
     select ma_chitiet, ten_chitiet, du_no_dau_ky::text, du_co_dau_ky::text
                 from public.tbldmtaikhoan_chitiet

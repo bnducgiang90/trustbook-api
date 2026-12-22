@@ -2,6 +2,13 @@
 
 Áp dụng khi thiết kế, viết code và review toàn bộ backend, kể cả API cũ, import/export, xác thực, báo cáo, interceptor và job. Các package phẳng `purchase`, `portal`, `commerce` và các truy vấn Java hiện hữu là phần cần chuyển đổi. Không lấy chúng làm mẫu cho code mới.
 
+## Chỉ mục tài liệu
+
+- [be-routes.md](docs/be-routes.md): route → handler → màn FE gọi, mã `Cxxx`. Số dòng theo mốc `63ff61a`. Tìm theo route, không đọc cả file.
+- [be-call-paths.md](docs/be-call-paths.md): route/job → Service → Repository → procedure, quyền staff, transaction. Nối với be-routes bằng mã `Cxxx`.
+- [v2-hien-trang.md](docs/v2-hien-trang.md): đối chiếu màn FE cũ, API, bảng và procedure trong `public` (khảo sát 01/12/2026).
+- [PLAN-PHASE-B.md](docs/PLAN-PHASE-B.md): phạm vi, phụ thuộc và tiêu chí kết thúc các đợt B1–B5. SPEC/PLAN từng đợt ở `docs/features/<FEATURE_ID>/`.
+
 ## Theo dõi spec và kế hoạch
 
 - Mỗi spec/plan phải có trạng thái ở đầu tài liệu, ngày cập nhật, người phụ trách, việc đã xong, bằng chứng và bước tiếp theo. Ghi riêng trạng thái đặc tả, kế hoạch, triển khai và nghiệm thu.

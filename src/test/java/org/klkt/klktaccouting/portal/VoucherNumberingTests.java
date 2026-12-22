@@ -45,7 +45,7 @@ class VoucherNumberingTests {
         String sql = Files.readString(db.resolve("portal-voucher-numbering-v1.sql"));
         for (String pair : new String[]{"phieuthutienmat PT", "phieuchitienmat PC", "banhangthutiensau BH",
                 "phieunhapvattucongcu PN", "purchase.receipt PN", "phieuxuatvattucongcu PX", "chungtunganhang NH",
-                "tangtaisan TS+", "giamtaisan TS-", "khauhaotaisan KH", "chungtughiso GS",
+                "tangtaisan TT", "giamtaisan GT", "khauhaotaisan KH", "chungtughiso GS",
                 "chungtuluuchuyennoibo LC", "purchase.pay UNC"}) {
             String[] parts = pair.split(" ");
             assertTrue(sql.contains("WHEN '" + parts[0] + "' THEN '" + parts[1] + "'"), pair);

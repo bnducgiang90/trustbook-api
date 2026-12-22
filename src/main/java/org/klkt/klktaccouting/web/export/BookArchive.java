@@ -31,6 +31,12 @@ public class BookArchive {
         }
     }
 
+    public void manifest(JsonNode manifest) throws IOException {
+        zip.putNextEntry(new ZipEntry("manifest.json"));
+        zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
+        zip.write(10);
+    }
+
     public void close() throws IOException {
         if (zip != null) zip.close();
     }

@@ -22,7 +22,7 @@ class VoucherDataDatabaseTests {
             .put("year","2026").put("day","2026-01-02").put("title","B3").put("kind","phieuthutienmat");
     private final ObjectNode doc = request.putObject("payload");
     private final ObjectNode head = doc.putObject("header").put("maSoThue","0123")
-            .put("email","test@example.org").put("soTaiKhoan","001").put("nganHang","Bank");
+            .put("email","test@example.org").put("soTaiKhoan","001").put("nganHang","Bank").put("tenDonVi","Buyer");
     private final ObjectNode line = doc.putArray("entries").addObject()
             .put("debit","111").put("credit","331").put("amount",100);
 
@@ -98,10 +98,9 @@ class VoucherDataDatabaseTests {
 
     @Test void profilesPrioritizeOneBankPairAndPreserveTenantScope() throws Exception {
         execute("""
-            insert into public.tbldmkhachhang(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai)
-                values ('9900000301','C1','0123','Buyer','001','',1);
-            insert into public.tbldmnhacungcap(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai)
-                values ('9900000301','S1','0123','Vendor','002','Supplier',1);
+            insert into public.tblkhachhang_nhacungcap(mst,id,mst_kh_ncc,ten_congty,tai_khoan,ngan_hang,trang_thai,khach_hang,nha_cungcap,updated_by)
+                values ('9900000301','C1','0123','Buyer','001','',1,true,false,'test'),
+                       ('9900000301','S1','0123','Vendor','002','Supplier',1,false,true,'test');
             """);
         var profile = json.createObjectNode().put("mst","9900000301").put("mst_kh_ncc","0123")
                 .put("table_code","tbldmkhachhang").put("id","C1").put("has_email",true)
@@ -141,9 +140,9 @@ class VoucherDataDatabaseTests {
     }
 
     @Test void postingRechecksDetailAndPropagatesMessage() throws Exception {
-        head.put("hinhThucTT","CK");
-        assertTrue(invalid("review_submit_v1",request).contains("TM"));
-        head.remove("hinhThucTT");
+        head.remove("tenDonVi");
+        assertTrue(invalid("review_submit_v1",request).contains("Người giao dịch"));
+        head.put("tenDonVi","Buyer");
         ObjectNode decision = approve();
         execute("""
             update public.tbldmtaikhoan set chitiet_doituong=1 where mst='9900000301' and sohieutk='331';
@@ -155,12 +154,14 @@ class VoucherDataDatabaseTests {
         assertEquals("customer",accounts.at("/2/detail_source").asText());
         assertEquals("supplier",accounts.at("/3/detail_source").asText());
         assertTrue(accounts.at("/0/detail_source").isNull());
+        // A new voucher: resending the one already submitted returns the earlier answer (SPEC H1).
+        request.put("id",UUID.randomUUID().toString());
         String message = invalid("review_submit_v1",request);
-        assertTrue(message.endsWith("Dòng 1 · Chi tiết Có TK 331 không hợp lệ."));
+        assertTrue(message.endsWith("Dòng 1 · Chi tiết Có TK 331 chưa chọn nhà cung cấp."),message);
         assertEquals(message,invalid("review_decide_v1",decision));
         line.put("chiTietCo","foreign");
         execute("insert into public.tbldmnhacungcap(mst,id,mst_kh_ncc,ten_congty,trang_thai) values ('9900000302','foreign','0123','Other',1)");
-        assertEquals(message,invalid("review_submit_v1",request));
+        assertTrue(invalid("review_submit_v1",request).endsWith("Dòng 1 · Chi tiết Có TK 331 không hợp lệ."));
     }
 
     private ObjectNode stock() throws SQLException {
@@ -193,6 +194,7 @@ class VoucherDataDatabaseTests {
         assertEquals("G2",scalar("select tk_co_ma_nhom from public.tblchungtu_dtl_xuatvattu where hdr_id='"+id+"'"));
         assertEquals("2",scalar("select count(*) from public.tblgiaodich_vattu where coalesce(tk_no_ma_nhom,tk_co_ma_nhom)='G2' and hdr_id='"+id+"'"));
         execute("insert into public.tbldmkhohang(mst,sohieutk,ma_kho,ten_kho,trang_thai) values ('9900000301','156','WH','Locked',0)");
+        request.put("id",UUID.randomUUID().toString());
         assertTrue(invalid("review_submit_v1",request).contains("kho"));
     }
 

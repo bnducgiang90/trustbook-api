@@ -92,7 +92,9 @@ public class BookEnrollment {
     public JsonNode trial(@RequestAttribute("user") Map<String,Object> user,@RequestBody JsonNode input) throws SQLException {
         var scope=mapper.createObjectNode().put("uid",OpsAccess.uid(user)).put("trial",true);
         var result=signup.create(signup.prepare(scope,input));
-        opening.settle(mapper.createObjectNode().put("trial",true).set("id",result.required("request")));
+        if (result.hasNonNull("request")) {
+            opening.settle(mapper.createObjectNode().put("trial",true).set("id",result.required("request")));
+        }
         return signup.status(result);
     }
 }

@@ -50,7 +50,7 @@ public class SubscriptionAccess implements HandlerInterceptor {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         boolean read=Set.of("GET","HEAD","OPTIONS").contains(method) || (method.equals("POST") &&
-            (Set.of("/api/dm/search","/api/dm/get-list","/api/dm/taikhoan-chitiet/get-balance","/api/core/get-list-data").contains(path) || path.startsWith("/api/cate/search/")));
+            (Set.of("/api/dm/search","/api/dm/get-list","/api/dm/taikhoan-chitiet/get-balance","/api/core/get-list-data","/api/portal/partner-merges/preview").contains(path) || path.startsWith("/api/cate/search/")));
         if(mst!=null){
             try{check(mst.toString(),!read);}
             catch(ResponseStatusException denied){

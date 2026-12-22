@@ -13,11 +13,19 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.NoTransactionException;
 
 import java.sql.SQLException;
+import java.util.Locale;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(rollbackFor = Exception.class)
 public class CateService {
+    /** Employees tracked under account 141 have their own procedures; the generic catalog procedures do not know them. */
+    private static final String EMPLOYEES = "tbldmcanbo_141";
+    /** One partner catalogue behind three table codes; the two old ones only stand for a role. */
+    private static final Set<String> PARTNER_TABLES =
+            Set.of("tbldmkhachhang", "tbldmnhacungcap", "tblkhachhang_nhacungcap");
+
     private final CateRepository repository;
     private final CatalogGuard guard;
     private final ObjectMapper mapper;
@@ -53,7 +61,11 @@ public class CateService {
             case "list" -> repository.list(params);
             case "search" -> {
                 String table = params.path("table_code").asText();
-                if (!"tbldmnhacungcap".equals(table) && !"tbldmkhachhang".equals(table)) {
+                if (EMPLOYEES.equals(table)) {
+                    params.remove("mst");
+                    yield repository.employeeSearch(params);
+                }
+                if (!PARTNER_TABLES.contains(table.toLowerCase(Locale.ROOT))) {
                     yield repository.search(params);
                 }
                 params.remove("mst");
@@ -82,16 +94,46 @@ public class CateService {
         return mapper.createObjectNode().put("errorCode","400").put("errorMessage",message).put("message",message);
     }
 
-    private String extractId(JsonNode output, JsonNode input) {
-        if (output != null && output.isTextual()) {
-            try {
-                output = mapper.readTree(output.asText());
-            } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
-                output = null;
-            }
+    private static String partnerRefusal(String outcome, JsonNode row) {
+        return switch (outcome) {
+            case "exists" -> "Đã có đối tác cùng mã số thuế. Kiểm tra lại, hoặc xác nhận vẫn tạo mới.";
+            case "merged" -> "Đối tác " + row.path("id").asText() + " đã được gộp vào " + row.path("kept").asText() + ".";
+            case "version_conflict" -> "Đối tác vừa được người khác sửa. Tải lại rồi sửa tiếp.";
+            case "taken" -> "Mã đối tác đã được dùng. Chọn mã khác.";
+            case "missing" -> "Không tìm thấy đối tác.";
+            default -> row.path("message").asText("Dữ liệu đối tác không hợp lệ.");
+        };
+    }
+
+    /** Turns the one row of a partner procedure into the answer of /dm/*, with the error codes of SPEC 5.3. */
+    private JsonNode partnerAnswer(JsonNode rows) throws SQLException {
+        JsonNode row = rows.required(0);
+        String outcome = row.required("outcome").asText();
+        if ("ok".equals(outcome)) {
+            return mapper.createObjectNode().put("errorCode", "000").put("errorMessage", "").putNull("data");
         }
-        String id = output == null ? "" : output.path("id").asText("").trim();
-        return id.isBlank() ? input.path("id").asText("").trim() : id;
+        String status = switch (outcome) {
+            case "exists", "merged", "version_conflict" -> "409";
+            case "missing" -> "404";
+            default -> "400";
+        };
+        String code = switch (outcome) {
+            case "exists" -> "partner_exists";
+            case "merged" -> "partner_merged";
+            case "version_conflict" -> "version_conflict";
+            case "missing" -> "not_found";
+            default -> "validation_failed";
+        };
+        String message = partnerRefusal(outcome, row);
+        var answer = mapper.createObjectNode().put("errorCode", status).put("errorMessage", message)
+                .put("message", message).put("code", code);
+        var errors = answer.putArray("errors");
+        if ("merged".equals(outcome)) {
+            errors.addObject().put("field", "id").put("partner_code", row.path("id").asText())
+                    .put("kept_code", row.path("kept").asText());
+        }
+        if ("exists".equals(outcome)) answer.set("partners", row.required("partners"));
+        return answer;
     }
 
     private JsonNode upsertPartner(JsonNode user, ObjectNode params) throws SQLException {
@@ -111,7 +153,7 @@ public class CateService {
         var sync = mapper.createObjectNode().put("has_email",hasEmail).put("email",email)
                 .put("sync_banks",syncBanks).put("tai_khoan",account).put("ngan_hang",bank)
                 .put("mst_kh_ncc",params.path("mst_kh_ncc").asText("").trim());
-        sync.set("table_code",params.get("table_code"));
+        sync.put("table_code",params.path("table_code").asText().toLowerCase(Locale.ROOT));
         sync.set("mst",user.get("tax_code"));
         if (syncBanks) {
             if (!banks.isArray() || banks.size() > 50) return badRequest("Danh sách tối đa 50 tài khoản ngân hàng.");
@@ -123,11 +165,19 @@ public class CateService {
                         || entry.path("name").isContainerNode() || entry.path("bank_name").isContainerNode()) {
                     return badRequest("Kiểm tra số tài khoản (1–50 ký tự) và tên ngân hàng (tối đa 150 ký tự).");
                 }
-                normalized.addObject().put("code",code).put("name",name).put("is_default",entry.path("is_default").asBoolean());
+                if (entry.hasNonNull("active") && !entry.get("active").isBoolean()) {
+                    return badRequest("Trạng thái tài khoản ngân hàng không hợp lệ.");
+                }
+                // Older screens do not send the flag: what they list stays in use.
+                normalized.addObject().put("code",code).put("name",name).put("is_default",entry.path("is_default").asBoolean())
+                        .put("active",entry.path("active").asBoolean(true));
             }
         }
         params.remove("mst");
-        String id = extractId(repository.upsert(params),params);
+        var saved = repository.partnerSave(params);
+        var answer = partnerAnswer(saved);
+        if (!"000".equals(answer.path("errorCode").asText())) return answer;
+        String id = saved.required(0).path("id").asText("").trim();
         if (hasEmail && id.isBlank()) {
             try {
                 TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
@@ -136,10 +186,24 @@ public class CateService {
             }
             return badRequest("Không xác định được mã đối tác để lưu email.");
         }
-        if (!id.isBlank() || syncBanks || (!sync.path("mst_kh_ncc").asText().isBlank() && !account.isBlank())) {
-            repository.syncPartnerProfile(sync.put("id",id));
+        repository.syncPartnerProfile(sync.put("id", id));
+        return answer;
+    }
+
+    private JsonNode saveEmployee(ObjectNode params) throws SQLException {
+        for (String field : new String[]{"ma", "ten", "bo_phan", "chuc_vu", "trang_thai"}) {
+            if (params.path(field).isContainerNode()) return badRequest("Kiểm tra thông tin nhân viên.");
         }
-        return mapper.createObjectNode().put("errorCode","000").put("errorMessage","").putNull("data");
+        if (params.hasNonNull("is_new") && !params.get("is_new").isBoolean()) {
+            return badRequest("Kiểm tra thông tin nhân viên.");
+        }
+        params.remove("mst");
+        return switch (repository.employeeSave(params).required(0).required("outcome").asText()) {
+            case "duplicate" -> mapper.createObjectNode().put("errorCode","409")
+                    .put("errorMessage","Mã nhân viên đã có. Chọn mã khác.").put("message","Mã nhân viên đã có. Chọn mã khác.");
+            case "missing" -> badRequest("Không tìm thấy nhân viên để sửa.");
+            default -> mapper.createObjectNode().put("errorCode","000").put("errorMessage","").putNull("data");
+        };
     }
 
     public JsonNode write(JsonNode user,JsonNode input,JsonNode operation) throws SQLException {
@@ -160,8 +224,17 @@ public class CateService {
             if (guard.assetCodeTaken(scope).asBoolean()) return mapper.createObjectNode().put("errorCode","409")
                     .put("errorMessage","Mã tài sản đã có trong sổ của đơn vị. Chọn mã khác.");
         }
-        if ("upsert".equals(action) && ("tbldmkhachhang".equals(table) || "tbldmnhacungcap".equals(table))) {
-            return upsertPartner(user,params);
+        if (EMPLOYEES.equals(table)) {
+            return "upsert".equals(action) ? saveEmployee(params) : badRequest("Danh mục nhân viên chỉ hỗ trợ thêm và sửa.");
+        }
+        if (PARTNER_TABLES.contains(table.toLowerCase(Locale.ROOT))) {
+            params.remove("mst");
+            return switch (action) {
+                case "upsert" -> upsertPartner(user, params);
+                case "status" -> partnerAnswer(repository.partnerStatus(params));
+                case "update" -> partnerAnswer(repository.partnerRoles(params));
+                default -> badRequest("Danh mục đối tác chỉ hỗ trợ thêm, sửa và ngừng dùng.");
+            };
         }
         switch (action) {
             case "upsert" -> repository.upsert(params);
