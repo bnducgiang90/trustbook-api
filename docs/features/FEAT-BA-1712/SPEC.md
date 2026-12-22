@@ -9,6 +9,7 @@
 | Kế thừa | `FEAT-VOUCHER-ENTRY-01` Rev 2 APPROVED tại `4e4d467`; `FEAT-PARTNER-MERGE-01` Rev 1.1 APPROVED tại `32484c5`. Hai commit là tổ tiên BE nền. Không sửa các SPEC đó. |
 | Quyết định PO | `FEAT-BA-1712` · `TASK-BA-1712-GATE1-R3` · 20/12/2026 (+07): “Duyệt Gate 1 bản R3”. SPEC nguồn `94d24067ebc071f7b8975ef9f68b89db37d9f30b`; snapshot SPEC/PLAN được duyệt `35c940987b2b56d4a1b446e817d6b0a0312b1952`. |
 | Bằng chứng / bước tiếp | Review R2 của Neon (qn-35) trên snapshot `6d39f40d62689a99ed5676b07e1de2f0d9776565`; review R3 của Gemini Neon (High) Antigravity (qn-35) trên snapshot được duyệt có verdict `approved`, đóng F-01–F-10. Chờ chỉ định triển khai. `impl_commit`: N/A. Chưa triển khai, chưa chạy 79 AC, chưa UAT hoặc Gate 2. |
+| Điều chỉnh sau duyệt | **DT14 · DEFERRED · Human duyệt 22/12/2026 (+07)** (`TASK-BA-1712-DT14-DEFER`): hoãn mô phỏng hóa đơn điện tử, tờ khai và ngân hàng khi dùng thử sang đợt làm kết nối thật. Yêu cầu gốc giữ nguyên, điều kiện mở lại ở §7. DT14 chưa đạt và không được tính là PASS. Các dòng trạng thái phía trên là mốc Gate 1; tiến độ hiện hành xem [bảng tiến độ](../../v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao). |
 
 ## 1. Nguồn, thẩm quyền và quyết định
 
@@ -111,6 +112,8 @@ T là lúc kích hoạt trial phía máy chủ; E = T + 14 ngày, nếu gia hạ
 - In, sổ/báo cáo, Excel, CSV, PDF và xuất trực tiếp theo định dạng sản phẩm hỗ trợ phải được gắn **Bản dùng thử** cả trong `[T,E)` và `[E,A)`. Kiểm quyền khi tạo và tải (C130/C148/C179, xuất FE và danh sách chứng từ), chặn link cũ từ đúng A hoặc khi thu hồi quyền, không dùng lại cache sai trạng thái. Tệp mới sau kích hoạt không có dấu; không sửa tệp cũ. **P08:** dấu từng trang in/PDF, từng sheet Excel; CSV giữ nội dung tương thích, đóng ZIP có tên/dấu và tệp thông tin riêng, báo trước định dạng tải.
 - E-invoice, nộp tờ khai, ngân hàng chỉ trả **Đã gửi (mô phỏng)** trong trial; không phát sinh số hợp pháp, nộp thật, gửi nhà cung cấp hoặc đưa vào queue thật, kể cả gọi thẳng/job. Sau mua phải cấu hình và xác nhận gửi mới; không phát lại mô phỏng. Không đánh đồng kết nối nghiệp vụ với thanh toán mua gói.
 
+  **DEFERRED · Human duyệt 22/12/2026 (+07), áp dụng cho DT14.** Lý do: hiện chưa có đường gửi thật hóa đơn điện tử, tờ khai hoặc giao dịch ngân hàng cho bất kỳ gói nào (QA `qn-39` đối chiếu 200 route ngày 22/12/2026), nên chưa có luồng thật để thay bằng mô phỏng. Điều kiện mở lại: **bắt buộc hoàn thành và nghiệm thu DT14 trước khi mở bất kỳ kết nối thật nào cho workspace dùng thử**, kể cả mở riêng một trong ba loại. Đợt làm kết nối thật phải ghi DT14 là điều kiện chặn phát hành. Yêu cầu ở dòng trên vẫn còn hiệu lực, không bị xóa hoặc thay nội dung.
+
 F-08: kiểm E/A theo đồng hồ DB cho C115 gửi và C039 nhận lời mời, C128 `/units` và C112–C114 `/book-requests`; chặn ghi từ E kể cả lời mời cũ và gọi thẳng. C105 nhận Partner; `clients` là chiều riêng, bỏ mẫu, áp 10 khách/10 người. Đổi Basic ↔ Pro ↔ Partner kiểm mức dùng và mode/sổ hiện tại; không tự đổi mode theo tên gói. Thiếu ánh xạ được duyệt hoặc vượt hạn thì giữ dữ liệu/lượt theo P06. Link `/api/portal/shares/{id}` kể cả link cũ chịu cùng kiểm quyền và mốc, có dấu khi còn được đọc. C130 là ZIP NDJSON: đánh dấu gói và manifest, giữ định dạng NDJSON và xuất đủ dữ liệu C2–C4 theo quyền. Từ đúng A hoặc khi mất quyền, chặn mở link/tải kể cả đã tạo trước đó.
 
 ### Đã thu nhưng chưa kích hoạt · P09 (DT21–22)
@@ -202,7 +205,7 @@ Giữ 57 AC gốc, cập nhật các ca bị ảnh hưởng và bổ sung AC R3 
 | DT11 | Đúng E chặn mọi ghi, vẫn xuất có dấu; mua ngày +10 mở đúng sổ, kỳ tính từ lúc kích hoạt; desktop/mobile. | S17-Z Z05/Z08/Z14 |
 | DT12 | Lab 7/11/13/E/+25/+31, gia hạn/reset; E+25 báo còn 5 ngày, A−1 giây đọc được, đúng A không đọc/xuất; 0 xóa thật; đủ 7 nhắc khi điều kiện đủ. | S17-Z Z05/Z07/Z13 |
 | DT13 | In/PDF/Excel/CSV/tải trực tiếp có dấu trong cả trial và đọc; sau mua tệp mới không dấu; thu hồi quyền/A chặn tải cũ. | S17-Z Z08; P08 |
-| DT14 | 3 tích hợp trả mô phỏng; 0 gửi ra ngoài/queue thật; sau mua 0 tự phát lại. | S17-Z Z09 |
+| DT14 | 3 tích hợp trả mô phỏng; 0 gửi ra ngoài/queue thật; sau mua 0 tự phát lại. **[DEFERRED 22/12/2026: chưa đạt, không tính PASS; phải xong trước khi mở kết nối thật cho workspace dùng thử, xem §7]** | S17-Z Z09 |
 | DT15 | Mini thu/chi → lãi lỗ tháng truy đúng khoản; người thứ 3 bị chặn. | S17-Z Z15; S17-M Mini |
 | DT16 | Pro mẫu 3 đơn vị riêng, thêm đơn vị thứ hai và đổi quyền không lẫn sổ; chặn đơn vị 6 và người 21. | S17-Z Z16/Z19; S17-M Pro |
 | DT17 | Partner thấy ≥3 khách mẫu, giao đúng khách, chặn khách 11 và người 11; hết hạn không ghi và không chuyển sổ sang trial khác. | S17-Z Z16/Z19; S17-M Partner |
