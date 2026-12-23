@@ -195,14 +195,15 @@ class Ba1712Uat9DatabaseTests {
     }
 
     @Test void unconvertedOldCardsStillWorkAndWrongOnesAreRefused() throws Exception {
+        createItem("VT1", "156");
+        String off = createItem("OFF1", "156");
+        execute("update portal_v2.item set active=false where id='" + off + "'");
+        // The old rows come after the cards: a new card may no longer take the code of an old one.
         execute("""
             insert into public.tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,nam,trang_thai) values
                 ('%1$s','156','K1','CU','OLD1','Cu 1','cai',2026,1),
                 ('%1$s','156','K1','CU','OFF1','Cu 2','cai',2026,1);
             """.formatted(mst));
-        createItem("VT1", "156");
-        String off = createItem("OFF1", "156");
-        execute("update portal_v2.item set active=false where id='" + off + "'");
 
         one("portal_v2.review_submit_v1", stockVoucher(true, "2026-01-05", "K1", "CU", "OLD1", 1, 1000));
         String groupId = scalar("select id::text from portal_v2.item_group where mst='" + mst + "' and code='G1'");
