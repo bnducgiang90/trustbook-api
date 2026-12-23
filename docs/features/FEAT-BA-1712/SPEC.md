@@ -9,6 +9,7 @@
 | Kế thừa | `FEAT-VOUCHER-ENTRY-01` Rev 2 APPROVED tại `4e4d467`; `FEAT-PARTNER-MERGE-01` Rev 1.1 APPROVED tại `32484c5`. Hai commit là tổ tiên BE nền. Không sửa các SPEC đó. |
 | Quyết định PO | `FEAT-BA-1712` · `TASK-BA-1712-GATE1-R3` · 20/12/2026 (+07): “Duyệt Gate 1 bản R3”. SPEC nguồn `94d24067ebc071f7b8975ef9f68b89db37d9f30b`; snapshot SPEC/PLAN được duyệt `35c940987b2b56d4a1b446e817d6b0a0312b1952`. |
 | Bằng chứng / bước tiếp | Review R2 của Neon (qn-35) trên snapshot `6d39f40d62689a99ed5676b07e1de2f0d9776565`; review R3 của Gemini Neon (High) Antigravity (qn-35) trên snapshot được duyệt có verdict `approved`, đóng F-01–F-10. Chờ chỉ định triển khai. `impl_commit`: N/A. Chưa triển khai, chưa chạy 79 AC, chưa UAT hoặc Gate 2. |
+| Điều chỉnh CT03 | **Human duyệt 23/12/2026 (+07)**: hóa đơn mua vào lệch hạch toán, xem mục "CT03" ở §2. Chưa triển khai tại commit này. |
 | Điều chỉnh sau duyệt | **DT14 · DEFERRED · Human duyệt 22/12/2026 (+07)** (`TASK-BA-1712-DT14-DEFER`): hoãn mô phỏng hóa đơn điện tử, tờ khai và ngân hàng khi dùng thử sang đợt làm kết nối thật. Yêu cầu gốc giữ nguyên, điều kiện mở lại ở §7. DT14 chưa đạt và không được tính là PASS. Các dòng trạng thái phía trên là mốc Gate 1; tiến độ hiện hành xem [bảng tiến độ](../../v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao). |
 
 ## 1. Nguồn, thẩm quyền và quyết định
@@ -58,6 +59,60 @@ F-08: C133 `core/upsert-tax-doc` khi tắt duyệt vẫn chuẩn hóa payload, k
 - Hóa đơn: tiền sau giảm trừ + thuế = thanh toán; tách hàng, thuế khấu trừ, thuế phân bổ, công nợ. Khi bật chờ phát hành chỉ được thiếu cặp ngày/số theo G8; không tự bật hay thay mã HTKK tạm. Kho nhập gồm thuế không khấu trừ/phí hợp lệ đúng một lần. Kho xuất tách giá bán và vốn; chưa có vốn chính thức chỉ đối chiếu phần đã biết và đánh dấu chờ tính; giữ cảnh báo E2 (ví dụ phí cộng giá trị thiếu dòng kho 152/1561), nhưng sai đích đã khai thì chặn. Giữ F3 kiểm tồn âm theo cấu hình.
 - Công nợ đúng chiều/TK/đối tượng (131/331 không bù, 141 theo nhân viên, 1388/3388 theo chi tiết); tài sản tách nguyên giá, giảm và khấu hao, không cộng trường mô tả. Tổng Nợ = Có theo từng đồng tiền và quy đổi, không thay đối chiếu chi tiết.
 - **P03:** người có quyền mở lại được cấp riêng, không tự mở phiếu mình lập. Chỉ mở phiếu đã duyệt chưa ghi sổ, kể cả đã ký, trong kỳ mở; chặn Mua hàng có ghi sổ hoặc thanh toán liên quan chưa xử lý. Xem trước phiên bản/số/người duyệt/cảnh báo ký lại, lý do 1–500 ký tự sau trim. Khóa phiếu, kiểm quyền/phạm vi/phiên bản; ghi bất biến bản trước, lý do, người, thời gian, chữ ký và duyệt cũ; giữ ID/số, tăng phiên bản, xóa hiệu lực duyệt/ký bản làm việc (F-09: `approved_by = NULL`, `signed_by = NULL` và dữ liệu hiệu lực tương ứng), về trả lại (Mua hàng về nháp, vẫn kiểm `assert_number_scope`). Nộp và duyệt lại không phục hồi chữ ký cũ. Cấu hình cần ký độc lập thì phải ký mới đúng phiên bản trước ghi sổ; lịch sử ghi chênh lệch từng lần. Giữ đường trả lại từ chờ duyệt. Phiếu đã ghi sổ chỉ điều chỉnh, không mở khóa kỳ ngầm.
+
+### CT03 · Hóa đơn mua vào so với hạch toán (bổ sung sau Gate 1)
+
+**Duyệt:** Human, 23/12/2026 (+07): bảng 18 dòng và ba điểm (Lưu nháp chỉ cảnh báo; Chứng từ ghi sổ chỉ cảnh báo phần tiền hàng; hóa đơn bán ra làm sau). `TASK-BA-1712-CT03-BE`. Mục này định nghĩa "hai vế đã đủ nhưng sai" của P01 cho hóa đơn mua vào khi không có phân bổ.
+
+"Chặn" là không Gửi duyệt, Duyệt, Ký, Ghi sổ và ghi trực tiếp được. "Cảnh báo" là vẫn đi tiếp và hiện câu nhắc. Ví dụ dùng hóa đơn tiền hàng 1.000.000, thuế 100.000, trừ khi ghi khác.
+
+| # | Tình huống | Ví dụ hạch toán | Kết quả |
+|---|---|---|---|
+| 1 | Thiếu dòng thuế | Chỉ có Nợ 156: 1.000.000 | Chặn |
+| 2 | Tiền thuế khác hóa đơn, dù 1 đồng | Nợ 1331: 99.999 | Chặn |
+| 3 | Tiền hàng ghi thiếu, dù 1 đồng | Nợ 156: 999.999, Nợ 1331: 100.000 | Chặn |
+| 4 | Chỉ có một dòng tiền hàng mà ghi thừa | Nợ 156: 10.000.000, Nợ 1331: 100.000 | Chặn |
+| 5 | Nhiều dòng chi phí, tổng lớn hơn hóa đơn | Nợ 156: 1.000.000, thêm phí bốc xếp 50.000 không có hóa đơn | Cảnh báo |
+| 6 | Mua hàng, trả trước một phần | Nợ 156: 1.000.000, Nợ 1331: 100.000 (Có 331), rồi Nợ 331 / Có 111: 300.000 | Qua |
+| 7 | Phiếu chi trả nợ cũ, không nhập hóa đơn | Nợ 331 / Có 111: 300.000 | Không kiểm |
+| 8 | Phiếu chi chỉ trả nợ nhưng vẫn nhập hóa đơn | Nợ 331 / Có 112: 1.100.000 | Cảnh báo |
+| 9 | Một phiếu nhiều hóa đơn | Hai hóa đơn 1.000.000 và 2.000.000, Nợ 156 tổng 3.000.000, thuế 300.000 | So theo tổng, khớp thì qua |
+| 10 | Thuế không khấu trừ | Hóa đơn đánh dấu Không khấu trừ, không có Nợ 133 | Qua |
+| 11 | Nhập khẩu | Thêm Nợ 156 / Có 3333 và Nợ 1331 / Có 33312 | Qua |
+| 12 | Chứng từ ghi sổ: sai thuế | Nợ 1331: 10.000 | Chặn |
+| 13 | Chứng từ ghi sổ: tiền hàng khác hóa đơn | Hàng về trước, hóa đơn về sau: chỉ có Nợ 1331: 100.000 | Cảnh báo |
+| 14 | Hóa đơn điều chỉnh giảm (số âm) | Hóa đơn âm 200.000, thuế âm 20.000, không ghi giảm thuế | Cảnh báo |
+| 15 | Tăng tài sản ghi thiếu | Hóa đơn 50.000.000, Nợ 211: 40.000.000 | Chặn |
+| 16 | Đang nhập dở, Lưu nháp | Mới nhập 5 trong 20 dòng hàng | Cảnh báo, luôn lưu được |
+| 17 | Phiếu đã ghi sổ từ trước | | Không đụng tới |
+| 18 | Hóa đơn bán ra lệch doanh thu | Hóa đơn bán 1.100.000, hạch toán 100 | **Chưa làm** trong bản này, chờ kế toán; làm việc riêng sau |
+
+**Cách tính.** Chỉ xét khi Hóa đơn mua vào có ít nhất một dòng có tiền. Tính theo tiền của phiếu, làm tròn tổng theo loại tiền (VND 0 số lẻ, ngoại tệ 2), không dung sai. Áp cho mọi phiếu, có hay không có phân bổ.
+
+| Tên | Cách tính |
+|---|---|
+| Thuế hóa đơn | Tổng Tiền thuế của dòng không đánh dấu Không khấu trừ |
+| Tiền hàng hóa đơn | Tổng Tiền hàng trừ giảm trừ |
+| Thuế hạch toán | Nợ 133 trừ Có 133; bỏ cặp với 3331 (khấu trừ cuối kỳ). Nợ 133 / Có 3331 là thuế nhập khẩu, tính riêng |
+| Tiền hàng hạch toán | Tổng dòng có Nợ khác 11x, 133, 331, 333, 334, 341 và Có khác 15x, 21x, 24x, 333 |
+
+Thuế hạch toán bằng thuế hóa đơn (có hoặc không cộng thuế nhập khẩu) thì qua, khác thì chặn (dòng 8 và 14 chỉ cảnh báo). Tiền hàng hạch toán bằng 0 thì cảnh báo; nhỏ hơn hóa đơn thì chặn; lớn hơn thì chặn khi chỉ có một dòng tiền hàng, cảnh báo khi có nhiều dòng. Chứng từ ghi sổ chỉ cảnh báo phần tiền hàng. Có dòng hóa đơn âm thì không kiểm tiền hàng. Phiếu Mua hàng do máy chủ sinh đủ từ một nguồn; loại chỉ có hóa đơn bán ra, Lưu chuyển nội bộ và Khấu hao không thuộc quy tắc này.
+
+**Trống Tiền hàng (quyết định SA, 23/12/2026).** Dòng hóa đơn mua vào có Tiền thuế hoặc Tổng tiền khác 0 mà để trống Tiền hàng thì chặn từ Gửi duyệt, câu "Nhập tiền hàng trên hóa đơn", vì sổ hóa đơn đang ghi tiền hàng rỗng (QA qn-45, kết quả kiểm lỗi lưu nháp hóa đơn). Nhập rõ số 0 vẫn hợp lệ.
+
+**Bước áp dụng.** Lưu nháp: máy chủ không chạy quy tắc này, màn nhập hiện câu nhắc. Gửi duyệt, ghi trực tiếp, Duyệt, Ký, Ghi sổ: chặn. Trả lại: không kiểm, phiếu lệch luôn trả về được. Phiếu đã ghi sổ không kiểm lại. Phiếu đã duyệt chưa ghi sổ bị lệch phải mở lại theo P03. Phiếu có phân bổ vẫn chặn khi lưu như P01, P02.
+
+**Câu báo**, kèm TAB, dòng, trường, tiền tệ, kỳ vọng, thực tế, chênh lệch:
+
+| Lỗi | Ô được chọn | Câu báo mẫu |
+|---|---|---|
+| Chưa có dòng thuế | Hóa đơn mua vào, Tiền thuế | Hóa đơn có thuế 100.000 nhưng chưa có dòng Nợ 133. Thêm dòng thuế hoặc đánh dấu Không khấu trừ. |
+| Thuế khác | Hạch toán, dòng 133, Số tiền | Thuế trên hóa đơn là 100.000, hạch toán Nợ 133 là 99.999, lệch 1. |
+| Tiền hàng thiếu | Hạch toán, dòng tiền hàng đầu tiên, Số tiền | Tiền hàng trên hóa đơn là 1.000.000, hạch toán mới có 100. |
+| Tiền hàng thừa, một dòng | Như trên | Tiền hàng trên hóa đơn là 1.000.000, hạch toán là 10.000.000. Nếu có khoản không có hóa đơn, tách thành dòng riêng. |
+| Trống Tiền hàng | Hóa đơn mua vào, Tiền hàng | Nhập tiền hàng trên hóa đơn |
+
+Giữ E2 (152/1561 chưa có dòng kho chỉ cảnh báo). Quy tắc G6 của `FEAT-VOUCHER-ENTRY-01` (chỉ phiếu có dòng Không khấu trừ) được mở rộng bởi mục này. CT03 mới đủ một chiều: hóa đơn bán ra so với hạch toán chưa được kiểm.
 
 ## 3. #11 · FEAT-PARTNER-MERGE-01 (giữ nguyên)
 
