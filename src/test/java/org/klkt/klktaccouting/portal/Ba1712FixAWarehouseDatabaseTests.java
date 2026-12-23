@@ -35,6 +35,7 @@ class Ba1712FixAWarehouseDatabaseTests {
         db.setAutoCommit(false);
         execute("""
             insert into purchase.unit(mst,name) values ('%1$s','FIXA');
+            insert into public.tbldmnamtaichinh(mst,namtc,trang_thai) values ('%1$s',2026,1);
             insert into purchase.member(mst,uid,reviewer) values ('%1$s','boss',true),('%1$s','limited',false);
             insert into purchase.period(mst,month,is_open) values ('%1$s','2026-01-01',true);
             insert into portal_v2.unit_access(mst,user_id,role) values ('%1$s','boss','manager'),('%1$s','limited','accountant');

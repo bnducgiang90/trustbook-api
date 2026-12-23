@@ -28,6 +28,7 @@ class Ba1712FixAOpeningDatabaseTests {
         // 112 holds 1000 and 331 holds 700 on the credit side; their detail accounts are empty.
         execute("""
             insert into portal_v2.unit_access(mst,user_id,role) values ('%1$s','boss','manager');
+            insert into public.tbldmnamtaichinh(mst,namtc,trang_thai) values ('%1$s',2026,1);
             insert into public.tbldmtaikhoan(mst,sohieutk,sohieutk_cha,ten_tk,co_chitiet,su_dung,trang_thai,chitiet_doituong,du_no_dau_ky,du_co_dau_ky)
                 select '%1$s',code,parent,code,0,1,1,0,debit,credit from (values
                     ('111',null,0,0),('112',null,1000,0),('1121','112',0,0),('1122','112',0,0),

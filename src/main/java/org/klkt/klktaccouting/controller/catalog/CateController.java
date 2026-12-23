@@ -35,6 +35,21 @@ public class CateController {
                 .put("errorMessage",message).put("message",message));
     }
 
+    /** A rule of the database the user can act on; its code travels in the detail. */
+    private ResponseEntity<JsonNode> refused(SQLException error) {
+        String message = PostgresErrors.message(error, "Yêu cầu không hợp lệ.");
+        var body = mapper.createObjectNode().put("errorCode","409").put("errorMessage",message).put("message",message);
+        String detail = PostgresErrors.detail(error);
+        if (detail != null && detail.startsWith("{")) {
+            try {
+                body.set("code", mapper.readTree(detail).get("code"));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+                // A detail that is not ours carries no code.
+            }
+        }
+        return ResponseEntity.status(409).body(body);
+    }
+
     private ResponseEntity<?> write(Map<String,Object> user,JsonNode input,String operation) {
         try {
             var result = service.write(mapper.valueToTree(user),input,mapper.getNodeFactory().textNode(operation));
@@ -46,6 +61,7 @@ public class CateController {
                 default -> ResponseEntity.ok(result);
             };
         } catch (SQLException error) {
+            if ("V0409".equals(error.getSQLState())) return refused(error);
             if ("V0400".equals(error.getSQLState()) || "22023".equals(error.getSQLState())) {
                 return badRequest(PostgresErrors.message(error, "Dữ liệu danh mục không hợp lệ."));
             }

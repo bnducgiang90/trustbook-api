@@ -31,8 +31,7 @@ public class CatalogGuard {
 
     public JsonNode assetCodeTaken(JsonNode params) {
         String code = params.path("code").asText("");
-        if (!params.path("id").asText("").isBlank() || params.path("mst").asText("").isBlank()
-                || code.isBlank() || "null".equals(code)) return BooleanNode.FALSE;
+        if (params.path("mst").asText("").isBlank() || code.isBlank() || "null".equals(code)) return BooleanNode.FALSE;
         try {
             return repository.asset(params).required(0).required("taken");
         } catch (SQLException error) {
