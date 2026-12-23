@@ -28,7 +28,7 @@ begin
     create temporary table denied_statement(sql text) on commit drop;
     -- Evidence and money records.
     foreach target in array array['commerce.ops_log', 'commerce.invoice_amendment', 'commerce.handover', 'commerce.payment_file',
-        'commerce.payment_entry_file', 'commerce.invoice_file', 'portal_v2.access_log', 'portal_v2.period_log',
+        'commerce.payment_entry_file', 'commerce.invoice_file', 'portal_v2.access_log', 'portal_v2.year_log', 'portal_v2.period_log',
         'portal_v2.opening_log', 'portal_v2.voucher_history', 'portal_v2.voucher_number_registry'] loop
         insert into denied_statement values ('delete from ' || target || ' where false');
         insert into denied_statement

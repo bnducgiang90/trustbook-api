@@ -35,6 +35,10 @@ public class OpeningRepository {
         return database.executeProcedureToJson("portal_v2.opening_save_v1", Map.of("p_params",params.toString()));
     }
 
+    public JsonNode sharedCheck(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.opening_shared_check_v1", Map.of("p_params",params.toString()));
+    }
+
     public JsonNode change(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("portal_v2.opening_change_v1", Map.of("p_params",params.toString()));
     }

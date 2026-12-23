@@ -27,6 +27,14 @@ public class UnitRepository {
         return database.executeProcedureToJson("portal_v2.unit_role_v1", Map.of("p_params",params.toString()));
     }
 
+    public JsonNode addYear(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.unit_year_add_v1", Map.of("p_params",params.toString()));
+    }
+
+    public JsonNode yearLog(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.unit_year_log_v1", Map.of("p_params",params.toString()));
+    }
+
     public JsonNode createUser(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("portal_v2.user_create_v1", Map.of("p_params",params.toString()));
     }

@@ -102,7 +102,8 @@ public class BookService {
                 .put("month",day.withDayOfMonth(1).toString());
         if (!debt) params.put("memo",field(input.path("memo"),150));
         var period=repository.lock(params).path(0);
-        if (period.isMissingNode()) throw new SQLException("Năm tài chính chưa mở.","TB400");
+        if (period.isMissingNode()) throw new SQLException(
+                "Sổ chưa có năm " + day.getYear() + ". Thêm năm ở màn Đơn vị kế toán.","TB400");
         if (period.path("locked").asBoolean()) throw new SQLException("Kỳ thu chi đã khóa.","TB409");
         if (debt) params.put("partner",field(input.path("partner"),150));
         return params;

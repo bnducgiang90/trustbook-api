@@ -24,6 +24,8 @@ public class PortalReadService {
     private static final Set<String> INVOICE = Set.of("", "pending", "issued");
     private static final Set<String> PARTNER_ROLE = Set.of("", "customer", "supplier");
     private static final Set<String> PARTNER_STATUS = Set.of("", "active", "all");
+    private static final Set<PortalView> STOCK_VIEWS = Set.of(
+            PortalView.DASHBOARD, PortalView.WAREHOUSES, PortalView.ITEMS, PortalView.STOCK, PortalView.INVENTORY);
     private final PortalReadRepository repository;
     private final ObjectMapper mapper;
 
@@ -60,11 +62,14 @@ public class PortalReadService {
             return error("filter");
         }
         if (voucherQuery && !context.hasNonNull("uid")) return error("scope");
+        // Stock reports are filtered by the warehouses of the session user, so they need one.
+        if (STOCK_VIEWS.contains(view) && !context.hasNonNull("uid")) return error("scope");
 
         long offset = (page - 1L) * size;
         var result = mapper.createObjectNode().put("mst",mst).put("from",from.toString()).put("to",to.toString());
         var params = result.deepCopy().put("view",view.name()).put("ref",ref)
                 .put("search",search.strip()).put("size",size).put("offset",offset);
+        if (context.hasNonNull("uid")) params.put("uid", context.get("uid").asText());
         if (view == PortalView.PARTNER_BANKS) params.put("status", status);
         if (view == PortalView.PARTNERS) {
             String role = query.path("role").asText();

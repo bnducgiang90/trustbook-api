@@ -2,6 +2,7 @@ package org.klkt.klktaccouting.controller.portal;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.klkt.klktaccouting.exception.VoucherRuleErrors;
 import org.klkt.klktaccouting.service.portal.UnitService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -11,6 +12,7 @@ import java.sql.SQLException;
 import java.util.Map;
 
 @RestController
+@VoucherRuleErrors
 @RequestMapping("/api/portal/access")
 public class UnitController {
     private final UnitService service;
@@ -48,6 +50,17 @@ public class UnitController {
     @PostMapping("/units")
     public void create(@RequestAttribute("user") Map<String,Object> user, @RequestBody JsonNode input) throws SQLException {
         checked(service.create(context(user),input));
+    }
+
+    @PostMapping("/years")
+    public JsonNode addYear(@RequestAttribute("user") Map<String,Object> user,
+                            @RequestBody(required = false) JsonNode input) throws SQLException {
+        return service.addYear(context(user),input);
+    }
+
+    @GetMapping("/years")
+    public JsonNode yearLog(@RequestAttribute("user") Map<String,Object> user) throws SQLException {
+        return service.yearLog(context(user));
     }
 
     @PutMapping("/profile")

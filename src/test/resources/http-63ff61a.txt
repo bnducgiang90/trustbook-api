@@ -68,6 +68,7 @@ GET /api/portal/access/people
 GET /api/portal/access/periods
 GET /api/portal/access/units
 GET /api/portal/access/workload
+GET /api/portal/access/years
 GET /api/portal/connections/list
 GET /api/portal/items
 GET /api/portal/notices
@@ -175,6 +176,7 @@ POST /api/portal/access/transfer
 POST /api/portal/access/transfer/code
 POST /api/portal/access/units
 POST /api/portal/access/users
+POST /api/portal/access/years
 POST /api/portal/connections/keys
 POST /api/portal/inbox/draft
 POST /api/portal/inbox/import

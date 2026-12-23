@@ -36,6 +36,7 @@ class Ba1712C2DatabaseTests {
         db = open();
         execute("""
             insert into purchase.unit(mst,name) values ('%1$s','C2');
+            insert into public.tbldmnamtaichinh(mst,namtc,trang_thai) values ('%1$s',2026,1);
             insert into purchase.member(mst,uid,reviewer) values ('%1$s','maker',false),('%1$s','reviewer',true);
             insert into purchase.period(mst,month,is_open) values
                 ('%1$s','2026-01-01',true),('%1$s','2026-02-01',true),('%1$s','2027-01-01',true);

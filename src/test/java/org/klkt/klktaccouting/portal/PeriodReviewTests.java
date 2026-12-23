@@ -43,7 +43,7 @@ class PeriodReviewTests {
                 int page = 1;
                 JsonNode result;
                 do {
-                    result = portal.read(Map.of("tax_code",mst),report.getKey(),month.atDay(1),month.atEndOfMonth(),"","",page++,500,"","","","","","");
+                    result = portal.read(Map.of("tax_code",mst,"uid","period-review"),report.getKey(),month.atDay(1),month.atEndOfMonth(),"","",page++,500,"","","","","","");
                     for (var row : result.required("rows")) {
                         blanks += fields.stream().filter(f -> !row.hasNonNull(f)).count();
                         output.write(fields.stream().map(f -> csv(row.path(f).asText(""))).collect(Collectors.joining(",")));

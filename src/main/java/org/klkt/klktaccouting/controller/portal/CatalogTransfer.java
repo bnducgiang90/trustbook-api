@@ -3,6 +3,7 @@ package org.klkt.klktaccouting.controller.portal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.klkt.klktaccouting.exception.VoucherRuleErrors;
 import org.klkt.klktaccouting.service.portal.TransferService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -14,6 +15,7 @@ import org.klkt.klktaccouting.service.portal.CatalogGuard;
 import java.util.Map;
 
 @RestController
+@VoucherRuleErrors
 @RequestMapping("/api/dm")
 public class CatalogTransfer {
     private final TransferService transfer;
@@ -26,8 +28,13 @@ public class CatalogTransfer {
         if (!(user.get("tax_code") instanceof String mst) || mst.isBlank() || user.get("uid") == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        return JsonNodeFactory.instance.objectNode().put("mst",mst).put("uid",user.get("uid").toString())
+        var out = JsonNodeFactory.instance.objectNode().put("mst",mst).put("uid",user.get("uid").toString())
                 .put("username",java.util.Objects.toString(user.get("username"),"import"));
+        // Always sent, null when the session has no year: the import then checks against the default year.
+        Object fy = user.get("financialYear");
+        if (fy != null && fy.toString().matches("[1-9][0-9]{3}")) out.put("year", Integer.parseInt(fy.toString()));
+        else out.putNull("year");
+        return out;
     }
 
     @GetMapping("/{catalog}/columns")
