@@ -69,7 +69,8 @@ public class CashDeskService {
         var row=db.lookup(node().put("code",code)).path(0);
         if (row.isMissingNode()) throw new CommerceProblem(MISSING,"Không có đơn với mã "+code+".");
         ObjectNode result=row.deepCopy();
-        return result.put("reopenable",Set.of("expired","cancelled").contains(row.path("state").asText()) && row.path("price_current").asBoolean());
+        return result.put("reopenable",Set.of("expired","cancelled").contains(row.path("state").asText())
+                && row.path("price_current").asBoolean() && !row.path("refunded").asBoolean());
     }
 
     @Transactional(rollbackFor=SQLException.class)
@@ -93,7 +94,10 @@ public class CashDeskService {
         db.lockid(p);
         String state=current.get("state").asText(),action=input.path("action").asText(""),chosen="allocate";
         if ("paid".equals(state)) throw new CommerceProblem(CONFLICT,"Đơn đã thanh toán đủ. Xử lý khoản này bằng hồ sơ hoàn tiền.");
-        if (Set.of("expired","cancelled").contains(state)) {
+        if (current.path("refunded").asBoolean()) {
+            // The order was refunded: money arriving now is all sent back and the order stays closed.
+            chosen="split";
+        } else if (Set.of("expired","cancelled").contains(state)) {
             if (!"reopen".equals(action)) throw new CommerceProblem(CONFLICT,"Đơn đã hết hạn hoặc đã hủy. Chọn mở lại đơn với giá cũ.");
             if (!current.path("price_current").asBoolean()) throw new CommerceProblem(CONFLICT,"Giá đã thay đổi, chỉ có thể hoàn tiền.");
             chosen="reopen";
@@ -157,7 +161,9 @@ public class CashDeskService {
         if (!db.received(p).isEmpty()) throw new CommerceProblem(CONFLICT,"Giao dịch này đã có trong sổ tiền về.");
         db.receipt(p);
         String action=entry.get("action").asText();
-        if ("reopen".equals(action)) {
+        // Also for an entry noted before the refund was approved.
+        boolean refundedOrder=order(node().put("code",code)).path("refunded").asBoolean();
+        if ("reopen".equals(action) && !refundedOrder) {
             String state=current.path("state").asText();
             if (!Set.of("expired","cancelled").contains(state))
                 throw new CommerceProblem(CONFLICT,"Đơn không còn ở trạng thái hết hạn hoặc đã hủy.");
@@ -168,9 +174,9 @@ public class CashDeskService {
             audit(scope,"order.reopen",orderId,node().put("order",code).put("from",state));
         }
         BigDecimal left=current.required("total").decimalValue().subtract(current.required("allocated").decimalValue());
-        if ("allocate".equals(action) && amount.compareTo(left)>0)
+        if (!refundedOrder && "allocate".equals(action) && amount.compareTo(left)>0)
             throw new CommerceProblem(CONFLICT,"Số tiền nay lớn hơn số còn phải thu của đơn. Trả lại để ghi nhận lại với lựa chọn hoàn phần thừa.");
-        BigDecimal applied=amount.min(left),refund=amount.subtract(applied);
+        BigDecimal applied=refundedOrder?BigDecimal.ZERO:amount.min(left),refund=amount.subtract(applied);
         if (input.hasNonNull("openBook")) {
             if (!input.get("openBook").isBoolean()) throw new CommerceProblem(INVALID,"Thiếu quyết định.");
             db.opening(p.set("openBook",input.get("openBook")));
@@ -224,9 +230,10 @@ public class CashDeskService {
         String reference=text(input,"reference",80);
         if (reference.length()<3) throw new CommerceProblem(INVALID,"Nhập mã giao dịch hoàn tiền.");
         ObjectNode p=scope.deepCopy();
-        if (!changed(db.done(p.put("reference",reference)))) throw new CommerceProblem(CONFLICT,"Hồ sơ hoàn tiền đã đóng.");
+        var row=db.done(p.put("reference",reference));
+        if (!changed(row)) throw new CommerceProblem(CONFLICT,"Hồ sơ hoàn tiền đã đóng.");
         audit(scope,"refund.done",scope.required("id").asText(),node().put("reference",reference));
-        return node().put("state","done");
+        return node().put("state",row.get(0).required("state").asText());
     }
 
     @Transactional(rollbackFor=SQLException.class)

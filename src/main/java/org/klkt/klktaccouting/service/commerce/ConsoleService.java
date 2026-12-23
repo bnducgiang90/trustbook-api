@@ -123,6 +123,31 @@ public class ConsoleService {
         return result;
     }
 
+    // P2-01: refund of a paid order that could not be activated. The procedures lock and re-check everything.
+    @Transactional(rollbackFor=SQLException.class)
+    public JsonNode proposeRefund(JsonNode scope,JsonNode input) throws SQLException {
+        String reason=input.path("reason").asText("").strip();
+        if (reason.length()<5 || reason.length()>500) throw new CommerceProblem(INVALID,"Ghi lý do hoàn tiền, từ 5 đến 500 ký tự.");
+        ObjectNode p=scope.deepCopy();
+        p.set("orderId",scope.required("id"));
+        var result=db.refundPropose(p.put("reason",reason)).get(0);
+        audit(scope,"refund.propose",node().put("amount",result.required("amount").decimalValue()).put("reason",reason));
+        return result;
+    }
+
+    @Transactional(rollbackFor=SQLException.class)
+    public JsonNode decideRefund(JsonNode scope,JsonNode input) throws SQLException {
+        if (!input.path("approve").isBoolean()) throw new CommerceProblem(INVALID,"Thiếu quyết định.");
+        boolean approve=input.get("approve").booleanValue();
+        String note=optional(input.path("note").asText(""),500);
+        ObjectNode p=scope.deepCopy();
+        p.set("orderId",scope.required("id"));
+        var result=db.refundDecide(p.put("approve",approve).put("note",note)).get(0);
+        audit(scope,approve?"refund.approve":"refund.reject",
+                node().put("amount",result.required("amount").decimalValue()).put("note",note));
+        return result;
+    }
+
     private static final ZoneId ZONE=ZoneId.of("Asia/Ho_Chi_Minh");
 
     @Transactional(rollbackFor=SQLException.class)
@@ -161,13 +186,14 @@ public class ConsoleService {
             for (String key:List.of("content","hash","size","name")) pdf.set(key,input.required(key));
             db.pdf(pdf);
         }
-        db.issue(p.put("series",s).put("number",n).put("reference",s+" "+n)
+        var saved=db.issue(p.put("series",s).put("number",n).put("reference",s+" "+n)
                 .put("issued",day.atStartOfDay(ZONE).toInstant().toString()).put("url",url)
                 .put("code",code.isEmpty()?null:code).put("fileId",fileId));
         if (!edit) db.notice(scope);
         audit(scope,edit?"invoice.correct":"invoice.issue",node().put("series",s).put("number",n)
                 .put("issued",day.toString()).put("file",Objects.toString(fileId,"")));
-        return node().put("state","issued").put("reference",s+" "+n).put("corrected",edit);
+        return node().put("state","issued").put("reference",s+" "+n).put("corrected",edit)
+                .put("needsAdjustment",saved.path(0).path("needs_adjustment").asBoolean());
     }
 
     @Transactional(rollbackFor=SQLException.class)

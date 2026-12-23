@@ -570,6 +570,8 @@ GRANT EXECUTE ON PROCEDURE commerce.trial_status_v2(text,refcursor),
     commerce.refund_propose_v1(text,refcursor),
     commerce.refund_approve_v1(text,refcursor),
     commerce.refund_confirm_v1(text,refcursor) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE commerce.refund_decide_v1(text,refcursor) TO :"app_role";
+GRANT EXECUTE ON FUNCTION commerce.refund_lock(uuid), commerce.refund_check_invoice(uuid) TO :"app_role";
 
 -- FEAT-BA-1712 / TASK-BA-1712-FIX-A: helpers used by the period locks and cost markers.
 REVOKE ALL ON FUNCTION portal_v2.cost_pending_before(text,integer,date,date,text[],text[],jsonb),
