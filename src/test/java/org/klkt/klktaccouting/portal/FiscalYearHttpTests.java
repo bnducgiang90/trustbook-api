@@ -526,6 +526,12 @@ class FiscalYearHttpTests {
         assertEquals(first + "-02-03|-|-", scalar(dates));
         assertOk(dm("upsert", manager, a, first, assetBody("TS1", "Máy sửa").put("is_new", false)), "date not sent");
         assertEquals(first + "-02-03|-|-", scalar(dates));
+        // A form sends back the date as the search gave it, with a zone: the day must not move.
+        var found = dm("search", manager, a, first, row("table_code", "tbldmtaisan", "mst", a, "sohieutk", "211",
+                "ma_kho", "KTS", "ma_nhom", "N1"));
+        String read = found.body().path("data").path("items").get(0).path("ngaylap_the").asText();
+        assertOk(dm("upsert", manager, a, first, assetBody("TS1", "Máy sửa").put("is_new", false).put("ngaylap_the", read)), read);
+        assertEquals(first + "-02-03|-|-", scalar(dates));
         assertOk(dm("upsert", manager, a, first, assetBody("TS1", "Máy sửa").put("is_new", false).put("ngaylap_the", "")), "date cleared");
         assertEquals("-|-|-", scalar(dates));
 

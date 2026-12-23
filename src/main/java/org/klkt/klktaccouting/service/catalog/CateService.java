@@ -13,6 +13,9 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.NoTransactionException;
 
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.Set;
 
@@ -213,6 +216,25 @@ public class CateService {
     }
 
     /**
+     * An empty date means no date. A date read back from a search carries a zone; the column has none and the
+     * procedure would drop the offset, moving the day, so it is turned back into the server's local time first.
+     */
+    private void normalizeDate(ObjectNode params, String field) {
+        if (!params.path(field).isTextual()) return;
+        String value = params.path(field).asText();
+        if (value.isBlank()) {
+            params.putNull(field);
+            return;
+        }
+        try {
+            params.put(field, OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault())
+                    .toLocalDateTime().toString());
+        } catch (DateTimeParseException withoutZone) {
+            // Stored as written, as before.
+        }
+    }
+
+    /**
      * Fills an asset edit from the stored row: the legacy upsert overwrites every column and not every screen
      * sends them all. Returns false when no asset of the unit has that natural key.
      */
@@ -259,10 +281,7 @@ public class CateService {
             var isNew = params.remove("is_new");
             if (isNew != null && !isNew.isNull() && !isNew.isBoolean()) return badRequest("Thông tin tài sản không hợp lệ.");
             assetEdit = isNew != null && isNew.isBoolean() && !isNew.booleanValue();
-            for (String field : ASSET_DATES) {
-                // An empty date means no date.
-                if (params.path(field).isTextual() && params.path(field).asText().isBlank()) params.putNull(field);
-            }
+            for (String field : ASSET_DATES) normalizeDate(params, field);
             if (assetEdit && !keepStoredAsset(user, params)) return badRequest("Không tìm thấy tài sản để sửa.");
         }
         if (OPENING_WRITES.contains(action) && ("opening".equals(action) || OPENING_TABLES.contains(checked))) {
