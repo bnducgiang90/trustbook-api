@@ -313,7 +313,7 @@ class Ba1712TrialDatabaseTests {
         assertFalse(one("commerce.billing_spaces_v1", json.createObjectNode().put("uid", "owner-" + suffix)).get("trial").asBoolean());
         assertEquals(orderId.toString(), scalar("select converted_order_id::text from commerce.trial where workspace='" + wid + "'"));
 
-        // P09 independent refund on an excess receipt: proposer != approver, refund_pending -> refunded on confirmation
+        // P09 independent refund of an order: proposer != approver, refund_pending -> refunded on confirmation
         UUID excessOrderId = UUID.randomUUID();
         execute("""
             insert into commerce.orders(id,workspace,created_by,buyer_name,buyer_tax,address,email,plan,months,
@@ -325,21 +325,26 @@ class Ba1712TrialDatabaseTests {
             values ('bank','TX-%3$s',499000,'TB999999',now(),'%1$s',499000,'allocated');
             """.formatted(excessOrderId, wid, suffix, mst, email));
         var proposed = one("commerce.refund_propose_v1", json.createObjectNode()
-                .put("orderId", excessOrderId.toString()).put("source", "bank").put("reference", "TX-" + suffix)
-                .put("amount", 499000).put("reason", "Chuyen du").put("uid", "ops1").put("refundCode", "RF-" + suffix));
-        String refundId = proposed.get("id").asText();
+                .put("orderId", excessOrderId.toString()).put("reason", "Chuyen du").put("uid", "ops1"));
+        assertEquals(499000, proposed.get("amount").asLong());
+        var decision = json.createObjectNode().put("orderId", excessOrderId.toString()).put("approve", true).put("uid", "ops1");
         // Self-approve blocked with 403
-        assertEquals(403, fails("commerce.refund_approve_v1", json.createObjectNode().put("id", refundId).put("uid", "ops1")).get("status").asInt());
+        assertEquals(403, fails("commerce.refund_decide_v1", decision).get("status").asInt());
         // Independent approver approves -> refund_pending -> blocks activation on that order!
-        one("commerce.refund_approve_v1", json.createObjectNode().put("id", refundId).put("uid", "ops2"));
+        one("commerce.refund_decide_v1", decision.put("uid", "ops2"));
         assertEquals("refund_conflict", fails("commerce.settlement_activate_v1", json.createObjectNode()
                 .put("wid", wid.toString()).put("id", excessOrderId.toString()).put("plan", "Basic")
                 .put("units", 1).put("seats", 5).put("anchor", 20).put("change", false)
                 .put("start", now.toString()).put("end", now.plusSeconds(86400L * 30).toString())
                 .put("title", "Gia han")).get("code").asText());
-        // Confirm refund -> refunded
-        var confirmed = one("commerce.refund_confirm_v1", json.createObjectNode().put("id", refundId)
-                .put("uid", "ops2").put("doneReference", "BANK-RF-" + suffix));
+        // Confirm the transfer -> refunded
+        var confirmed = one("commerce.cashdesk_done_v1", json.createObjectNode()
+                .put("id", scalar("select id::text from commerce.refund where order_id='" + excessOrderId + "'"))
+                .put("uid", "ops2").put("reference", "BANK-RF-" + suffix));
         assertEquals("refunded", confirmed.get("state").asText());
+        // The two procedures of the earlier release stay, and refuse.
+        for (String old : new String[]{"commerce.refund_approve_v1", "commerce.refund_confirm_v1"}) {
+            assertEquals("procedure_replaced", fails(old, json.createObjectNode()).get("code").asText());
+        }
     }
 }
