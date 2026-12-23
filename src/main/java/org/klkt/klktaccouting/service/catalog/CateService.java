@@ -105,6 +105,10 @@ public class CateService {
             if (rows.isEmpty()) data.put("total",0);
             else data.set("total",rows.get(0).get("total"));
             data.set("items",rows);
+            // The asset screens lock or warn on the opening figures of a card.
+            if ("search".equals(operation.asText()) && "tbldmtaisan".equalsIgnoreCase(input.path("table_code").asText())) {
+                data.set("openingFigures",repository.assetOpeningState(bookScope(user)).required(0));
+            }
         }
         return result;
     }
@@ -321,12 +325,18 @@ public class CateService {
 
     /** Outside the first year of the books these writes may not change opening figures; the database decides. */
     private void checkOpening(JsonNode user, JsonNode input, String table, boolean partial) throws SQLException {
-        var check = mapper.createObjectNode().put("table", table).put("partial", partial);
-        check.set("mst", user.get("tax_code"));
-        String year = user.path("financialYear").asText("");
-        if (year.matches("[1-9][0-9]{3}")) check.put("year", Integer.parseInt(year));
+        var check = bookScope(user).put("table", table).put("partial", partial);
         check.set("row", input);
         repository.sharedCheck(check).required(0);
+    }
+
+    /** The unit and working year of the session. */
+    private ObjectNode bookScope(JsonNode user) {
+        var scope = mapper.createObjectNode();
+        scope.set("mst", user.get("tax_code"));
+        String year = user.path("financialYear").asText("");
+        if (year.matches("[1-9][0-9]{3}")) scope.put("year", Integer.parseInt(year));
+        return scope;
     }
 
     public JsonNode write(JsonNode user,JsonNode input,JsonNode operation) throws SQLException {
@@ -358,6 +368,13 @@ public class CateService {
             scope.set("code",input.get("ma_taisan"));
             if (guard.assetCodeTaken(scope).asBoolean()) return mapper.createObjectNode().put("errorCode","409")
                     .put("errorMessage","Mã tài sản đã có trong sổ của đơn vị. Chọn mã khác.");
+            // Saving under the key of a retired asset would overwrite it.
+            for (String field : ASSET_KEY) scope.set(field,params.get(field));
+            if (guard.assetKeyRetired(scope).asBoolean()) {
+                String retired = "Mã này thuộc tài sản đã ngừng dùng. Chọn mã khác hoặc mở lại tài sản cũ.";
+                return mapper.createObjectNode().put("errorCode","409").put("code","asset_retired")
+                        .put("errorMessage",retired).put("message",retired);
+            }
         }
         if (OPENING_WRITES.contains(action) && ("opening".equals(action) || OPENING_TABLES.contains(checked))) {
             // An asset is judged by the row that will be written.

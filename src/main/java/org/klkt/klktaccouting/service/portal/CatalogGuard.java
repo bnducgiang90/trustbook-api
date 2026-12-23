@@ -30,10 +30,19 @@ public class CatalogGuard {
     }
 
     public JsonNode assetCodeTaken(JsonNode params) {
+        return assetCode(params, "taken");
+    }
+
+    /** True when the exact key {sohieutk, ma_kho, ma_nhom, code} is that of an asset no longer in use. */
+    public JsonNode assetKeyRetired(JsonNode params) {
+        return assetCode(params, "retired");
+    }
+
+    private JsonNode assetCode(JsonNode params, String answer) {
         String code = params.path("code").asText("");
         if (params.path("mst").asText("").isBlank() || code.isBlank() || "null".equals(code)) return BooleanNode.FALSE;
         try {
-            return repository.asset(params).required(0).required("taken");
+            return repository.asset(params).required(0).required(answer);
         } catch (SQLException error) {
             throw new IllegalStateException("Cannot check asset code",error);
         }
