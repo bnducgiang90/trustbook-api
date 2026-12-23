@@ -179,6 +179,35 @@ class Ba1712Ct03DatabaseTests {
                 invoice(1_000_000, 90_000).put("giamTru", 100_000).put("tongTien", 990_000))));
     }
 
+    // Posting adds non-deductible tax to the cost by itself: booking it as well must not be advised as "its own line".
+    @Test void nonDeductibleTaxBookedInTheEntriesIsExplained() throws Exception {
+        var bill = invoice(1_000_000, 100_000).put("khongKhauTru", true);
+        String say = "Thuế không khấu trừ 100.000 được tự cộng khi ghi sổ. Hạch toán chỉ nhập tiền hàng 1.000.000, bỏ phần thuế.";
+        // The entries carry the mark posting reads; the amounts also hold the tax, in one line or in a line of its own.
+        var one = check("phieuchitienmat", doc(List.of(entry("6422", "1111", 1_100_000).put("thueKhongKhauTru", 100_000)), bill));
+        assertIssue(one, "error", "invoice_goods_mismatch", "entries", 1, "amount", "1000000", "1100000", say);
+        assertEquals(1, one.get("issues").size(), one.toString());
+        var split = check("phieuchitienmat", doc(List.of(entry("6422", "1111", 1_000_000).put("thueKhongKhauTru", 100_000),
+                entry("6422", "1111", 100_000)), bill));
+        assertWarning(split, "invoice_goods_mismatch");
+        assertEquals(say, split.at("/warnings/0/message").asText(), split.toString());
+        // Any other excess keeps the usual sentence.
+        assertIssue(check("phieuchitienmat", doc(List.of(entry("6422", "1111", 1_150_000)), bill)),
+                "error", "invoice_goods_mismatch", "entries", 1, "amount", "1000000", "1150000",
+                "Tiền hàng trên hóa đơn là 1.000.000, hạch toán là 1.150.000. Nếu có khoản không có hóa đơn, tách thành dòng riêng.");
+    }
+
+    // The goods amount of an import invoice or declaration may already include the import duty (Có 3333).
+    @Test void theImportGoodsAmountMayIncludeTheImportDuty() throws Exception {
+        var entries = List.of(entry("156", "331", 1_000_000), entry("156", "3333", 200_000), entry("1331", "33312", 120_000));
+        assertClean(check("phieunhapvattucongcu", doc(entries, invoice(1_200_000, 120_000))));
+        assertClean(check("phieunhapvattucongcu", doc(entries, invoice(1_000_000, 120_000))));
+        assertIssueCode(check("phieunhapvattucongcu", doc(entries, invoice(1_100_000, 120_000))), "error", "invoice_goods_mismatch");
+        // Only the import duty: another tax credited in the same voucher is not added.
+        assertIssueCode(check("phieunhapvattucongcu", doc(List.of(entry("156", "331", 1_000_000), entry("156", "3332", 200_000),
+                entry("1331", "33312", 120_000)), invoice(1_200_000, 120_000))), "error", "invoice_goods_mismatch");
+    }
+
     @Test void foreignCurrencyComparesToTheCent() throws Exception {
         var request = doc(List.of(entry("156", "331", "99.99"), entry("1331", "331", "10.00")), invoice("99.99", "10.00", "109.99"));
         request.put("currency", "USD").put("rate", 25000);

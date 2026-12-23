@@ -57,6 +57,7 @@ BEGIN
     )
     SELECT count(*) FILTER (WHERE coalesce(goods, tax, total) IS NOT NULL) AS lines,
            round(coalesce(sum(tax) FILTER (WHERE NOT blocked), 0), p_places) AS tax,
+           round(coalesce(sum(tax) FILTER (WHERE blocked), 0), p_places) AS blocked_tax,
            round(coalesce(sum(goods - discount), 0), p_places) AS goods,
            coalesce(bool_or(tax < 0 OR total < 0 OR goods - discount < 0), false) AS negative,
            coalesce(bool_or(goods IS NULL AND (coalesce(tax, 0) <> 0 OR coalesce(total, 0) <> 0)), false) AS missing,
@@ -75,6 +76,7 @@ BEGIN
 
     -- The entry side. 133 against 3331 is the month-end offset; 133 debit against 3331 is import VAT. Lines that
     -- pay a debt, pay tax or wages, or move value between the unit's own accounts are not purchase cost.
+    -- A credit to 3333 is import duty, which the goods amount of an import invoice may already include.
     WITH line AS (
         SELECT x.n, nullif(btrim(x.l->>'lineId'), '') AS line_id,
                btrim(coalesce(x.l->>'debit', '')) AS dr, btrim(coalesce(x.l->>'credit', '')) AS cr,
@@ -91,6 +93,7 @@ BEGIN
                  - coalesce(sum(amount) FILTER (WHERE tax_credit), 0), p_places) AS tax,
            round(coalesce(sum(amount) FILTER (WHERE import_tax), 0), p_places) AS import,
            round(coalesce(sum(amount) FILTER (WHERE cost), 0), p_places) AS cost,
+           round(coalesce(sum(amount) FILTER (WHERE cr LIKE '3333%'), 0), p_places) AS duty,
            count(*) FILTER (WHERE cost) AS cost_lines,
            min(n) FILTER (WHERE tax_debit OR tax_credit OR import_tax) AS tax_line,
            min(n) FILTER (WHERE cost) AS cost_line,
@@ -119,16 +122,20 @@ BEGIN
     END IF;
 
     v_goods := r.goods;
-    IF NOT r.negative AND NOT r.missing AND v_goods > 0 AND s.cost <> v_goods THEN
+    IF NOT r.negative AND NOT r.missing AND v_goods > 0 AND v_goods NOT IN (s.cost, s.cost + s.duty) THEN
         -- A journal voucher books goods that came before the invoice, price differences and accruals.
         v_severity := CASE WHEN s.cost = 0 OR p_kind = 'chungtughiso' OR (s.cost > v_goods AND s.cost_lines > 1)
                            THEN 'warning' ELSE 'error' END;
-        v_message := format('Tiền hàng trên hóa đơn là %s, ', portal_v2.invoice_money_text(v_goods)) || CASE
+        -- Posting adds the non-deductible tax to the cost by itself, so booking it too counts it twice.
+        v_message := CASE WHEN r.blocked_tax > 0 AND s.cost - v_goods = r.blocked_tax THEN
+            format('Thuế không khấu trừ %s được tự cộng khi ghi sổ. Hạch toán chỉ nhập tiền hàng %s, bỏ phần thuế.',
+                   portal_v2.invoice_money_text(r.blocked_tax), portal_v2.invoice_money_text(v_goods))
+        ELSE format('Tiền hàng trên hóa đơn là %s, ', portal_v2.invoice_money_text(v_goods)) || CASE
             WHEN s.cost = 0 THEN 'hạch toán chưa có dòng tiền hàng.'
             WHEN s.cost < v_goods THEN format('hạch toán mới có %s.', portal_v2.invoice_money_text(s.cost))
             WHEN s.cost_lines = 1 THEN format('hạch toán là %s. Nếu có khoản không có hóa đơn, tách thành dòng riêng.',
                                               portal_v2.invoice_money_text(s.cost))
-            ELSE format('hạch toán là %s.', portal_v2.invoice_money_text(s.cost)) END;
+            ELSE format('hạch toán là %s.', portal_v2.invoice_money_text(s.cost)) END END;
         v_found := v_found || jsonb_build_object('code', 'invoice_goods_mismatch', 'severity', v_severity,
             'tab', CASE WHEN s.cost_line IS NULL THEN 'invoiceIn' ELSE 'entries' END,
             'row', coalesce(s.cost_line, r.first_line), 'field', CASE WHEN s.cost_line IS NULL THEN 'tienHang' ELSE 'amount' END,
