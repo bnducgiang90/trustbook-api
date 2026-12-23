@@ -5,7 +5,8 @@
 | Feature / Task | `FEAT-FISCAL-YEAR-01` · `TASK-FISCAL-YEAR-SPEC` |
 | Trạng thái đặc tả | **APPROVED tại Human Gate 1, 22/12/2026 (+07)**, theo cả bảy đề xuất ở mục 10. Đã sửa theo review vòng 1 và vòng 2. Bốn sửa của vòng 2 chưa được review lại. |
 | Kế hoạch / triển khai / nghiệm thu | [PLAN](PLAN.md) APPROVED tại Human Gate 1, 22/12/2026 (+07) · chưa triển khai · chưa nghiệm thu |
-| Cập nhật / phụ trách | 22/12/2026 (+07) · PO/BA (qn-41), sau hai vòng review thiết kế (qn-42, 10 và 4 phát hiện) |
+| Sửa đổi 23/12/2026 | Mục 5.1, Q7, FY20, FY36, FY38 sửa theo mục 2 của [bản duyệt Đợt B](../FEAT-BA-1712/PLAN-DOT-B.md). Người duyệt: Human, 23/12/2026 (+07). |
+| Cập nhật / phụ trách | 23/12/2026 (+07) · DEV-BE (qn-43), phần sửa đổi 23/12. 22/12/2026 (+07) · PO/BA (qn-41), sau hai vòng review thiết kế (qn-42, 10 và 4 phát hiện) |
 | Nguồn yêu cầu | Human, 22/12/2026: cần chức năng thêm năm làm việc cho các công ty vì hiện phải cấu hình trực tiếp trong database. Ảnh UAT ngày 22/12/2026: một đơn vị đang dùng chỉ chọn được 2025, 2024, 2023. |
 | Mã nền đã khảo sát | BE `d9160255d89d8a25b4301de1866b178a91f2fbdf` · FE `71eb6677b4316413188640273a2f9d99bd99ba3e` (`origin/main`) |
 | Bằng chứng | Đọc mã tại hai mốc trên. DDL bảng năm do SA đọc trên DB test cô lập. Chưa chạy ứng dụng, chưa kiểm trên Aiven. |
@@ -163,7 +164,18 @@ Quy tắc mới:
 - Ở năm khác năm đầu, máy chủ không cho **thay đổi** số dư Nợ, Có ban đầu của tài khoản và chi tiết tài khoản, dù ghi bằng đường nào. Bảng dưới liệt kê các đường ghi.
 - Gửi lại đúng số cũ vẫn được, vì form sửa tài khoản luôn gửi kèm hai số này. Sửa tên vẫn được. Thêm tài khoản hoặc chi tiết mới vẫn được, nhưng số dư phải bằng 0.
 - Với **tài sản đã có**, ở năm khác năm đầu không cho đổi nguyên giá, hao mòn lũy kế và số lượng đầu kỳ (`nguyengia`, `haomon_luyke`, `soluong_dauky`). Khấu hao và ghi giảm cộng dồn phát sinh các năm lên trên ba số này (`db/portal-voucher-numbering-v1.sql:411-424`). Ví dụ năm 2026 sửa hao mòn thành tổng đến cuối 2025 thì khấu hao 2023 đến 2025 bị cộng hai lần.
-- Sửa tên và phần mô tả của tài sản vẫn được. Thêm tài sản mới ở danh mục vẫn được ở mọi năm, vì đó là nghiệp vụ mua tài sản bình thường. Tài sản vừa thêm ở năm sau cũng tính là đã có: nhập sai ba số trên thì chuyển về năm đầu để sửa.
+- Sửa tên và phần mô tả của tài sản vẫn được.
+- **Tài sản mua mới** (sửa đổi 23/12/2026). Nguyên giá, hao mòn lũy kế, số lượng đầu kỳ và giá trị còn lại trên thẻ chỉ dành cho tài sản có trước khi bắt đầu ghi sổ, nhập ở năm đầu, lúc chưa chốt số dư. Chứng từ Tăng tài sản cộng thêm lên trên các số này, nên nhập cả trên thẻ lẫn trên chứng từ là tính hai lần.
+  - Tài sản mua mới: thẻ để trống các số này, giá trị vào sổ bằng chứng từ Tăng tài sản. Thêm thẻ như vậy được ở mọi năm, kể cả đã chốt số dư.
+  - Đã chốt số dư năm đầu, hoặc đang ở năm sau năm đầu: thêm thẻ **mới** có số khác 0 bị từ chối 409 kèm câu hướng dẫn. Trống và 0 coi như nhau. Phép chặn trên thẻ tài sản chỉ xét việc chốt của năm đầu, nên mở lại năm đầu là nhập được tài sản bỏ sót.
+  - Năm đầu, chưa chốt: vẫn cho nhập. Chỉ cảnh báo khi ngày lập thẻ sau ngày bắt đầu ghi sổ.
+  - Thẻ cũ còn trống số lượng vẫn điền được.
+  - Đã ghi mua tài sản bằng loại chứng từ khác thì thay chứng từ đó bằng Tăng tài sản; kỳ đã khóa thì mở kỳ.
+  - Giới hạn đã biết, chưa hỗ trợ: tài sản nhận về đã có hao mòn (điều chuyển, sáp nhập).
+- Thêm tài sản trùng khóa với một tài sản đã ngừng dùng bị từ chối 409: "Mã này thuộc tài sản đã ngừng dùng. Chọn mã khác hoặc mở lại tài sản cũ." Dòng cũ không đổi.
+- Danh sách tài sản có thứ tự sắp xếp ổn định giữa các trang.
+- Quy tắc trên nằm ở tầng dữ liệu và áp cho mọi đường ghi tài sản: form, nhập Excel, `/api/dm/update`, màn Số dư đầu kỳ.
+- Màn Tài sản & chi phí trả trước đổi tên cột thành "Nguyên giá đầu kỳ", "Hao mòn đầu kỳ". Cộng thêm phát sinh vào các cột này là việc riêng.
 - Máy chủ nhận đúng bảng và đúng dòng dù mã bảng viết hoa, có dấu cách, bỏ trống ở `update-balance`, hoặc gửi `id` thay cho số hiệu.
 - Đơn vị chưa có năm nào thì chưa lưu được số dư đầu kỳ. Báo "Thêm năm làm việc trước khi nhập số dư."
 - Tab Tồn kho vẫn nhập theo từng năm.
@@ -342,7 +354,7 @@ Lưu MST, năm, người thêm, thời điểm, các tháng đã mở. Hiện �
 | Khóa số dư đời cũ chặn khai tồn đầu năm mới, hoặc bị mở nhầm cho cả năm cũ | Trung bình | Mục 5.3, FY35, FY39, FY41 |
 | Đơn vị chưa có năm nào không vào được màn nào vì giao diện gửi năm chưa có | Cao | Năm mặc định là `null`, mục 4.4, FY42 |
 | Trong lúc chạy lại migration, các phép chặn số dư tạm mất khoảng 1 đến 2 phút | Trung bình | Chỉ chạy khi đã ngừng nhập liệu, xem PLAN mục 1 (R2-04) |
-| Đã chốt số dư thì có thể không thêm được tài sản mới có nguyên giá ở danh mục (`db/product-v4.sql:134`, `db/portal-ba1712-c2-v1.sql:206`). Mới đọc mã, chưa chạy thử | Trung bình, có từ trước | FY36 ghi nhận kết quả. Nếu đúng thì mở việc riêng. |
+| Đã chốt số dư thì có thể không thêm được tài sản mới có nguyên giá ở danh mục (`db/product-v4.sql:134`, `db/portal-ba1712-c2-v1.sql:206`). Mới đọc mã, chưa chạy thử | Trung bình, có từ trước | Đã thử ngày 23/12/2026: thẻ để trống số đầu kỳ thêm được. Xử lý theo mục 5.1 và FY36 (sửa đổi 23/12/2026). |
 | Thêm TK con dưới TK đang có số dư ban đầu, rồi lưu số dư tài khoản **ở năm đầu**: TK cha được cộng lại từ TK con nên số dư cũ của TK cha về 0 (`java/service/portal/OpeningService.java:198`, `db/portal-opening-v1.sql:103-126`) | Trung bình, có từ trước | Ghi nhận, SA mở việc riêng. Đợt này chỉ chặn ở năm sau. |
 | `POST /api/dm/update` bỏ qua kiểm quyền quản trị với bảng tài khoản (`CateService.java:216`). Procedure phía sau không có trong Git nên chưa rõ ghi được cột nào | Trung bình, có từ trước | Đợt này chỉ thêm kiểm năm. Phần kiểm quyền mở việc riêng. |
 | Đăng nhập nhận số năm do máy khách gửi mà không kiểm danh sách (`AuthService.java:64-67`), API không gửi `X-Portal-Year` sẽ dùng số này | Trung bình, có từ trước | Ngoài phạm vi. Đề nghị SA đánh giá và mở việc riêng. |
@@ -361,7 +373,7 @@ Human duyệt cả bảy đề xuất ngày 22/12/2026 (+07), không đổi dòn
 | Q4 | Khi thêm năm, có mở sẵn tháng ghi sổ không? | Có, từ tháng 1 đến tháng hiện tại, chỉ với đơn vị đã dùng luồng duyệt. | Không mở thì thêm năm xong vẫn không gửi được phiếu. Với năm 2026 phải bấm tay 12 lần. |
 | Q5 | Tồn kho đầu năm: làm tự động ngay, hay nhập tay trước? | Nhập tay hoặc tải Excel trong đợt này, tự động ở đợt kế tiếp. | Công ty có năm 2026 sớm hơn. Phần tự động cần đối chiếu giá vốn và sổ cái. |
 | Q6 | Đổi năm mặc định từ năm lớn nhất sang năm hiện tại? | Đồng ý đổi. | Thêm sớm 2027 trong tháng 12/2026 sẽ không kéo mọi người sang 2027. |
-| Q7 | Khóa sửa số dư tài khoản, công nợ chi tiết, tài sản ở các năm sau năm đầu? | Khóa trong đợt này. Muốn sửa thì chuyển về năm đầu. Với số dư tài khoản và chi tiết: kiểm năm ở cả năm đường ghi, cấm hẳn đường `/api/cate` ở mọi năm (bảng ở mục 5.1). Với tài sản đã có: không đổi được nguyên giá, hao mòn, số lượng đầu kỳ, cũng qua các đường đó. Vẫn sửa được tên và thêm được tài sản mới. Chốt số dư ở năm sau chỉ chốt tồn kho. | Thêm năm làm lỗi nhập đè dễ xảy ra hơn, và lỗi này làm sai mọi báo cáo. Chỉ khóa một màn thì vẫn nhập đè được bằng đường khác. |
+| Q7 | Khóa sửa số dư tài khoản, công nợ chi tiết, tài sản ở các năm sau năm đầu? | Khóa trong đợt này. Muốn sửa thì chuyển về năm đầu. Với số dư tài khoản và chi tiết: kiểm năm ở cả năm đường ghi, cấm hẳn đường `/api/cate` ở mọi năm (bảng ở mục 5.1). Với tài sản đã có: không đổi được nguyên giá, hao mòn, số lượng đầu kỳ, cũng qua các đường đó. Vẫn sửa được tên và thêm được thẻ tài sản mới để trống số đầu kỳ; giá trị tài sản mua mới vào bằng chứng từ Tăng tài sản (sửa đổi 23/12/2026, mục 5.1). Chốt số dư ở năm sau chỉ chốt tồn kho. | Thêm năm làm lỗi nhập đè dễ xảy ra hơn, và lỗi này làm sai mọi báo cáo. Chỉ khóa một màn thì vẫn nhập đè được bằng đường khác. |
 
 Muốn đổi một trong bảy quyết định này thì phải trình Human duyệt lại.
 
@@ -394,7 +406,7 @@ Dữ liệu giả, DB test cô lập. Ngày máy chủ là 22/12/2026 giờ Vi�
 | FY17 | Tồn cuối 2025 của VT01 là 20 cái, 2.300.000. Vừa thêm năm 2026 | 0 dòng tồn đầu 2026. Tồn đầu 2026 trên báo cáo để trống. Xuất 5 báo thiếu 5, và bị chặn nếu đơn vị bật chặn xuất quá tồn. Tính giá vốn 2025 không bị chặn vì năm 2026. |
 | FY18 | Khai tồn đầu 2026 là 20 cái, 2.300.000, xuất 5, tính giá vốn 2026 | Giá vốn 575.000, còn 15 cái, 1.725.000. |
 | FY19 | Tiếp FY18, tính lại 2025 đến 31/12 ra 20 cái, 2.400.000. Ca khác: tồn đầu 2026 đã khai 19 cái, 2.185.000 | Ca đầu: tồn đầu 2026 thành 2.400.000. Ca sau: chặn `next_year_opening_conflict`, 0 thay đổi. |
-| FY20 | Chốt tồn đầu 2026 ở A khi giá trị tồn khác số dư ban đầu năm 2023 của TK 152, và đã thêm một tài sản mới mua năm 2026 | Chốt được, không bị chặn vì các phép đối chiếu với số dư ban đầu. Ở năm 2023 các phép đối chiếu vẫn chạy. |
+| FY20 | Chốt tồn đầu 2026 ở A khi giá trị tồn khác số dư ban đầu năm 2023 của TK 152, và đã thêm thẻ một tài sản mua năm 2026 để trống số đầu kỳ, giá trị ghi bằng chứng từ Tăng tài sản | Chốt được, không bị chặn vì các phép đối chiếu với số dư ban đầu. Ở năm 2023 các phép đối chiếu vẫn chạy. |
 | FY21 | `kt.a` mở màn và gửi thẳng yêu cầu thêm 2026 | Không có nút. Máy chủ trả 403 `not_manager`, 0 thay đổi. |
 | FY22 | `ql.b` gửi yêu cầu với đơn vị A, và gửi ở B kèm MST của A trong nội dung | Lần đầu bị từ chối 403. Lần sau MST trong nội dung bị bỏ qua. A không có thay đổi nào ở cả hai lần. |
 | FY23 | Quyền quản trị của `ql.a` bị thu hồi khi màn đang mở, rồi bấm nút | Bị từ chối, 0 thay đổi. |
@@ -410,9 +422,9 @@ Dữ liệu giả, DB test cô lập. Ngày máy chủ là 22/12/2026 giờ Vi�
 | FY33 | Ngày nhập số dư 31/12/2022, danh sách năm từ 2023. Ca khác: danh sách có thêm một dòng `namtc` bằng 0 | Cả hai ca, năm đầu là 2023. Số dư sửa được ở 2023. Ở 2024, ba tab Tài khoản, Công nợ chi tiết, Tài sản chỉ xem, tab Tồn kho vẫn nhập được. |
 | FY34 | Ở năm 2026, đổi số dư TK 111 qua nhập Excel danh mục, `/api/dm/upsert`, `/api/dm/update`, `/api/dm/taikhoan/update-balance`. Bật hai bảng tài khoản và bảng tài sản trong `k_metadata` rồi thêm, sửa, xóa qua `/api/cate`, ở cả năm 2023 và 2026 | Bốn đường đầu bị từ chối 409 với `opening_first_year_only`. `/api/cate` bị từ chối 403 ở cả hai năm. Số dư không đổi. Sửa tên tài khoản kèm đúng số dư cũ và thêm tài khoản số dư 0 qua màn danh mục tài khoản vẫn được. Thêm tài khoản mới có số dư khác 0 bị từ chối. Bảng ngoại tệ vẫn ghi được qua `/api/cate`. |
 | FY35 | Đơn vị có khóa số dư đời cũ, năm 2023 đến 2025, còn tồn đầu của năm 2022 không có trong danh sách. Thêm 2026 | Ba năm cũ và tồn đầu 2022 vẫn khóa, giữ người khóa và thời điểm khóa. Khai được tồn đầu 2026. Chốt rồi mở lại ở 2026 không mở năm 2023. |
-| FY36 | Đã chốt số dư, thêm tài sản mới mua năm 2026 ở danh mục | Ghi nhận kết quả. Không chặn phát hành đợt này nếu giống trước khi sửa. |
+| FY36 | Đã chốt số dư năm đầu, thêm tài sản mới mua năm 2026: (a) thẻ để trống nguyên giá, hao mòn, số lượng đầu kỳ, giá trị còn lại, rồi lập chứng từ Tăng tài sản và khấu hao; (b) thẻ có một trong các số khác 0, ở form, nhập Excel, `/api/dm` và màn Số dư đầu kỳ | (a) Được. Khấu hao tối đa bằng giá trị trên chứng từ tăng. (b) Bị từ chối 409 kèm câu hướng dẫn, không thẻ nào được ghi. Sửa đổi 23/12/2026. |
 | FY37 | Năm đầu 2023, chưa chốt, TK 111 dư Nợ 100.000.000. Ở 2026 thêm TK con 1111 số dư 0 rồi chốt tồn đầu 2026 | Chốt được. TK 111 của năm đầu vẫn 100.000.000. |
-| FY38 | Đơn vị chưa chốt năm nào. Ở 2026 sửa hao mòn, nguyên giá, số lượng đầu kỳ của tài sản có từ 2023, qua hai form tài sản, nhập Excel và gửi thẳng API | Hai form chỉ cho xem ba ô này. Excel và API bị từ chối 409, ba số không đổi. Sửa tên và thêm tài sản mới vẫn được. |
+| FY38 | Đơn vị chưa chốt năm nào. Ở 2026 sửa hao mòn, nguyên giá, số lượng đầu kỳ của tài sản có từ 2023, qua hai form tài sản, nhập Excel và gửi thẳng API | Hai form chỉ cho xem ba ô này và giá trị còn lại. Excel và API bị từ chối 409, các số không đổi. Sửa tên vẫn được. Thêm thẻ mới để trống số đầu kỳ được; thêm thẻ mới có số khác 0 bị từ chối 409 (sửa đổi 23/12/2026). Thêm mã trùng tài sản đã ngừng dùng bị từ chối 409, dòng cũ không đổi. |
 | FY39 | Đơn vị chưa có năm nào, không có dữ liệu tồn đầu, có khóa số dư đời cũ. Lưu số dư đầu kỳ, rồi thêm năm đầu tiên | Lưu số dư bị từ chối với câu "Thêm năm làm việc trước khi nhập số dư." Thêm năm được, khóa cũ còn nguyên. |
 | FY40 | Ở 2026 đổi số dư TK 111 qua `/api/dm` với `table_code` viết hoa hoặc có dấu cách, bỏ trống `table_code` ở `update-balance`, hoặc gửi `id` thay cho số hiệu | Vẫn bị kiểm và từ chối 409, số dư không đổi. |
 | FY41 | Đơn vị có khóa số dư đời cũ và vật tư cũ không ghi năm. Ca khác: có thêm dòng `namtc` bằng 0. Thêm 2026 | Cả hai ca thêm được, không lỗi 500, khóa `0` không xuất hiện lại. Các năm cũ vẫn khóa, năm 2026 mở. |
@@ -427,5 +439,6 @@ Dữ liệu giả, DB test cô lập. Ngày máy chủ là 22/12/2026 giờ Vi�
 | Review thiết kế vòng 1 | `changes_requested` | 22/12/2026 (+07) · qn-42 | Review tại `cadab3e`, 10 phát hiện (6 cao, 3 trung bình, 1 thấp). SA nhận cả 10, danh sách ở PLAN mục 1. SPEC và PLAN đã sửa ở vòng 3. |
 | Review thiết kế vòng 2 (vòng cuối) | `changes_requested` | 22/12/2026 (+07) · qn-42 | Review tại `51218ba`, 4 phát hiện (2 cao, 2 trung bình). SA nhận cả 4, SPEC và PLAN đã sửa. Bốn sửa này **chưa được review lại** vì đã đủ hai vòng. |
 | Human Gate 1 | **APPROVED** | 22/12/2026 (+07) · Human, ghi lại qua SA/TechLead (qn-3) | Duyệt thiết kế theo cả bảy đề xuất Q1 đến Q7, biết rằng bốn sửa của vòng 2 chưa được review lại. |
+| Sửa đổi tài sản mua mới | **APPROVED** | 23/12/2026 (+07) · Human, qua SA/TechLead (qn-3) | Theo đề xuất T1 đến T3 của [bản duyệt Đợt B](../FEAT-BA-1712/PLAN-DOT-B.md). Mã làm ở Đợt B, `TASK-BA-1712-FIX-B`. |
 | Triển khai BE, FE | Chưa bắt đầu | | Chờ xong đợt sửa lỗi A của `FEAT-BA-1712`. |
 | QA, UAT | Chưa bắt đầu | | |
