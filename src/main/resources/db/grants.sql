@@ -595,4 +595,4 @@ GRANT EXECUTE ON FUNCTION portal_v2.vn_today(), portal_v2.unit_default_year(text
     portal_v2.shared_openings_editable(text,integer), portal_v2.refuse_shared_opening(text),
     portal_v2.assert_opening_tab(text,integer,text), portal_v2.assert_shared_row(text,text,jsonb,boolean) TO :"app_role";
 GRANT EXECUTE ON PROCEDURE portal_v2.opening_shared_check_v1(text,refcursor), portal_v2.unit_year_add_v1(text,refcursor),
-    portal_v2.unit_year_log_v1(text,refcursor) TO :"app_role";
+    portal_v2.unit_year_log_v1(text,refcursor), portal_v2.asset_row_v1(text,refcursor) TO :"app_role";

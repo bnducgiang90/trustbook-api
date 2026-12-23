@@ -86,11 +86,16 @@ public class AuthService {
     public JsonNode years(JsonNode params) throws SQLException {
         var rows = repository.years(mapper.createObjectNode().put("tax_code",params.required("tax_code").asText().strip())
                 .put("table_code","tbldmnamtaichinh"));
+        // Placeholder rows such as year 0 are not working years.
+        var years = mapper.createArrayNode();
+        for (var row : rows) {
+            if (row.path("namtc").asInt() >= 1900) years.add(row);
+        }
+        years.forEach(row -> ((ObjectNode) row).put("total", years.size()));
         var response = mapper.createObjectNode().put("error_code","000").put("error_message","");
         var data = response.putObject("data");
-        if (rows.isEmpty()) data.put("total",0);
-        else data.set("total",rows.get(0).get("total"));
-        data.set("items",rows);
+        data.put("total", years.size());
+        data.set("items",years);
         // The year the sign-in page preselects, the same rule as everywhere else; null when the unit has none.
         var latest = repository.latest(mapper.createObjectNode().put("mst",params.required("tax_code").asText().strip()));
         data.set("default_year", latest.path(0).hasNonNull("year") ? latest.path(0).get("year") : mapper.nullNode());

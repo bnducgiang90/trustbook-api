@@ -29,6 +29,8 @@ public class CateService {
     private static final Set<String> OPENING_TABLES =
             Set.of("tbldmtaikhoan", "tbldmtaikhoan_chitiet", "tbldmtaisan");
     private static final Set<String> OPENING_WRITES = Set.of("upsert", "update", "opening");
+    private static final String[] ASSET_KEY = {"sohieutk", "ma_kho", "ma_nhom", "ma_taisan"};
+    private static final String[] ASSET_DATES = {"ngaylap_the", "ngay_bienban_bangiao", "ngay_dieuchinh"};
 
     private final CateRepository repository;
     private final CatalogGuard guard;
@@ -210,6 +212,22 @@ public class CateService {
         };
     }
 
+    /**
+     * Fills an asset edit from the stored row: the legacy upsert overwrites every column and not every screen
+     * sends them all. Returns false when no asset of the unit has that natural key.
+     */
+    private boolean keepStoredAsset(JsonNode user, ObjectNode params) throws SQLException {
+        var key = mapper.createObjectNode();
+        key.set("mst", user.get("tax_code"));
+        for (String field : ASSET_KEY) key.set(field, params.get(field));
+        var found = repository.assetRow(key);
+        if (found.isEmpty()) return false;
+        found.get(0).required("row").properties().forEach(stored -> {
+            if (!params.has(stored.getKey())) params.set(stored.getKey(), stored.getValue());
+        });
+        return true;
+    }
+
     /** Outside the first year of the books these writes may not change opening figures; the database decides. */
     private void checkOpening(JsonNode user, JsonNode input, String table, boolean partial) throws SQLException {
         var check = mapper.createObjectNode().put("table", table).put("partial", partial);
@@ -234,10 +252,25 @@ public class CateService {
             return mapper.createObjectNode().put("errorCode","403").put("errorMessage",CatalogGuard.CHART_REFUSED)
                     .put("message",CatalogGuard.CHART_REFUSED);
         }
-        if (OPENING_WRITES.contains(action) && ("opening".equals(action) || OPENING_TABLES.contains(checked))) {
-            checkOpening(user, input, "opening".equals(action) ? "tbldmtaikhoan" : checked, "update".equals(action));
+        boolean assetUpsert = "upsert".equals(action) && "tbldmtaisan".equals(checked);
+        boolean assetEdit = false;
+        if (assetUpsert) {
+            // is_new decides between adding and editing; screens that do not send it keep adding.
+            var isNew = params.remove("is_new");
+            if (isNew != null && !isNew.isNull() && !isNew.isBoolean()) return badRequest("Thông tin tài sản không hợp lệ.");
+            assetEdit = isNew != null && isNew.isBoolean() && !isNew.booleanValue();
+            for (String field : ASSET_DATES) {
+                // An empty date means no date.
+                if (params.path(field).isTextual() && params.path(field).asText().isBlank()) params.putNull(field);
+            }
+            if (assetEdit && !keepStoredAsset(user, params)) return badRequest("Không tìm thấy tài sản để sửa.");
         }
-        if ("upsert".equals(action) && "tbldmtaisan".equals(checked)) {
+        if (OPENING_WRITES.contains(action) && ("opening".equals(action) || OPENING_TABLES.contains(checked))) {
+            // An asset edit is judged by the row that will be written.
+            checkOpening(user, assetEdit ? params : input, "opening".equals(action) ? "tbldmtaikhoan" : checked,
+                    "update".equals(action));
+        }
+        if (assetUpsert && !assetEdit) {
             scope.set("code",input.get("ma_taisan"));
             scope.set("id",input.get("id"));
             if (guard.assetCodeTaken(scope).asBoolean()) return mapper.createObjectNode().put("errorCode","409")

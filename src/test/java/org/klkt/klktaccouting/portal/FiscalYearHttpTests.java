@@ -435,7 +435,18 @@ class FiscalYearHttpTests {
         assertRefused(refused, "no year");
         assertEquals("Thêm năm làm việc trước khi nhập số dư.", refused.message());
 
+        // FY39: stock openings too, and the missing year is answered before any lock.
+        execute("insert into portal_v2.opening_lock(mst,year,locked_by,locked_at) values ('" + a + "',0,'fy',now())");
+        String itemOpening = "/api/portal/item-openings/K1/" + UUID.randomUUID();
+        String balances = "{\"balances\":[{\"account\":\"156\",\"qty\":1,\"amount\":1}]}";
+        var stock = send(HttpMethod.PUT, itemOpening, manager, a, null, balances);
+        assertRefused(stock, "item opening without a year");
+        assertEquals("Thêm năm làm việc trước khi nhập số dư.", stock.message());
+        execute("delete from portal_v2.opening_lock where mst='" + a + "'");
+
         assertEquals(200, addYear(manager, a, now).status());
+        // With a year the same request goes on to look for the item.
+        assertEquals(404, send(HttpMethod.PUT, itemOpening, manager, a, null, balances).status());
         assertEquals(now, unitRow(manager, a).path("default_year").asInt());
     }
 
@@ -482,7 +493,97 @@ class FiscalYearHttpTests {
         assertEquals(List.of(now - 1), years(a));
     }
 
+    // FY38: is_new tells an edit from an addition.
+    @Test void anAssetIsAddedAndThenEditedWithIsNew() throws Exception {
+        int first = now - 3;
+        String a = unit(first, now - 2, now - 1);
+        String b = unit(now);
+        warehouse(a);
+        var manager = user(a, "manager");
+        var other = user(b, "manager");
+        String stored = "select ten_taisan||'|'||nguyengia::bigint||'|'||haomon_luyke::bigint||'|'||coalesce(sothang_phanbo::text,'-')"
+                + "||'|'||coalesce(chitiet_taikhoan_phanbo,'-') from public.tbldmtaisan where mst='" + a + "' and ma_taisan='TS1'";
+        String dates = "select coalesce(ngaylap_the::date::text,'-')||'|'||coalesce(ngay_bienban_bangiao::date::text,'-')||'|'"
+                + "||coalesce(ngay_dieuchinh::date::text,'-') from public.tbldmtaisan where mst='" + a + "' and ma_taisan='TS1'";
+
+        // Added as a screen without is_new does, with its dates left empty.
+        var added = assetBody("TS1", "Máy một").put("nguyengia", 10_000_000).put("haomon_luyke", 2_000_000)
+                .put("soluong_dauky", 1).put("sothang_phanbo", 36).put("chitiet_taikhoan_phanbo", "CT1")
+                .put("ngaylap_the", "").put("ngay_bienban_bangiao", "").put("ngay_dieuchinh", " ");
+        assertOk(dm("upsert", manager, a, first, added), "add with empty dates");
+        assertEquals("-|-|-", scalar(dates));
+        for (var again : new ObjectNode[]{added, added.deepCopy().put("is_new", true)}) {
+            var reply = dm("upsert", manager, a, first, again);
+            assertEquals(409, reply.status(), reply.body().toString());
+            assertTrue(reply.body().path("errorMessage").asText().startsWith("Mã tài sản đã có"), reply.body().toString());
+        }
+
+        // An edit in the first year changes figures and keeps what the screen does not send.
+        assertOk(dm("upsert", manager, a, first, assetBody("TS1", "Máy sửa").put("is_new", false)
+                .put("nguyengia", 12_000_000).put("haomon_luyke", 2_000_000).put("soluong_dauky", 1)
+                .put("ngaylap_the", first + "-02-03")), "edit in the first year");
+        assertEquals("Máy sửa|12000000|2000000|36|CT1", scalar(stored));
+        assertEquals(first + "-02-03|-|-", scalar(dates));
+        assertOk(dm("upsert", manager, a, first, assetBody("TS1", "Máy sửa").put("is_new", false)), "date not sent");
+        assertEquals(first + "-02-03|-|-", scalar(dates));
+        assertOk(dm("upsert", manager, a, first, assetBody("TS1", "Máy sửa").put("is_new", false).put("ngaylap_the", "")), "date cleared");
+        assertEquals("-|-|-", scalar(dates));
+
+        // In a later year the name still changes and the opening figures stay.
+        assertEquals(200, addYear(manager, a, now).status());
+        assertOk(dm("upsert", manager, a, now, assetBody("TS1", "Máy đổi tên").put("is_new", false)
+                .put("nguyengia", 12_000_000).put("haomon_luyke", 2_000_000).put("soluong_dauky", 1)), "rename with figures");
+        assertOk(dm("upsert", manager, a, now, assetBody("TS1", "Máy đổi tiếp").put("is_new", false)), "rename without figures");
+        assertEquals("Máy đổi tiếp|12000000|2000000|36|CT1", scalar(stored));
+        assertRefused(dm("upsert", manager, a, now, assetBody("TS1", "Máy một").put("is_new", false).put("nguyengia", 1)), "edit cost");
+
+        // An edit only finds the unit's own row under its whole natural key, and never creates one.
+        for (ObjectNode missing : new ObjectNode[]{
+                assetBody("TS9", "Không có").put("nguyengia", 5),
+                assetBody("TS1", "Khác kho").put("ma_kho", "K1"),
+                assetBody("TS1", "Thiếu nhóm").without(List.of("ma_nhom"))}) {
+            var reply = dm("upsert", manager, a, now, missing.put("is_new", false));
+            assertEquals(400, reply.status(), reply.body().toString());
+            assertEquals("Không tìm thấy tài sản để sửa.", reply.message());
+        }
+        var foreign = dm("upsert", other, b, now, assetBody("TS1", "Của đơn vị khác").put("is_new", false).put("mst", a));
+        assertEquals(400, foreign.status(), foreign.body().toString());
+        for (Object wrong : new Object[]{"false", 0}) {
+            var body = assetBody("TS1", "Sai kiểu");
+            body.set("is_new", json.valueToTree(wrong));
+            var reply = dm("upsert", manager, a, now, body);
+            assertEquals(400, reply.status(), wrong + " " + reply.body());
+        }
+        assertEquals("1", scalar("select count(*) from public.tbldmtaisan where mst in ('" + a + "','" + b + "')"));
+        assertEquals("Máy đổi tiếp|12000000|2000000|36|CT1", scalar(stored));
+    }
+
+    // C-04: placeholder years never reach a screen.
+    @Test void yearListsLeaveOutPlaceholderYears() throws Exception {
+        String a = unit(0, 1899, now - 1);
+        var manager = user(a, "manager");
+        var signIn = send(HttpMethod.POST, "/api/auth/years", null, null, null, row("tax_code", a));
+        assertEquals(200, signIn.status(), signIn.body().toString());
+        var data = signIn.body().path("data");
+        assertEquals(1, data.path("total").asInt(), data.toString());
+        assertEquals(1, data.path("items").size(), data.toString());
+        assertEquals(now - 1, data.path("items").get(0).path("namtc").asInt());
+        assertEquals(String.valueOf(now - 1), unitRow(manager, a).path("years").asText());
+        var added = addYear(manager, a, now);
+        assertEquals(200, added.status(), added.body().toString());
+        assertEquals("[" + now + "," + (now - 1) + "]", added.body().path("years").toString());
+
+        String empty = unit(0);
+        var none = send(HttpMethod.POST, "/api/auth/years", null, null, null, row("tax_code", empty)).body().path("data");
+        assertEquals(0, none.path("total").asInt(), none.toString());
+        assertEquals(0, none.path("items").size(), none.toString());
+    }
+
     // ---- fixtures
+
+    private ObjectNode assetBody(String code, String name) {
+        return asset(code, name).put("table_code", "tbldmtaisan");
+    }
 
     private String unit(int... years) throws SQLException {
         String mst = "93" + ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L);

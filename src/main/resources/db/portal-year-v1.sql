@@ -307,7 +307,9 @@ BEGIN
 
     OPEN p_result FOR
     SELECT v_year AS year, v_created AS created,
-        (SELECT jsonb_agg(namtc ORDER BY namtc DESC) FROM public.tbldmnamtaichinh WHERE mst = v_mst) AS years,
+        -- Placeholder rows such as year 0 are not working years.
+        coalesce((SELECT jsonb_agg(namtc ORDER BY namtc DESC) FROM public.tbldmnamtaichinh
+            WHERE mst = v_mst AND namtc >= 1900), '[]'::jsonb) AS years,
         to_jsonb(v_months) AS "openedMonths",
         EXISTS (SELECT 1 FROM public.tbldmkhohang WHERE mst = v_mst) AS "hasStock";
 END $$;
@@ -335,7 +337,7 @@ declare
 begin
     open p_result for
     select k.tax_code as mst,k.k_name as name,coalesce(a.role,'accountant') as role,coalesce(a.may_create_unit,false) as create_unit,
-      (select string_agg(y.namtc::text,',' order by y.namtc desc) from public.tbldmnamtaichinh y where y.mst=k.tax_code) as years, coalesce(c.mode,p.mode) mode,
+      (select string_agg(y.namtc::text,',' order by y.namtc desc) from public.tbldmnamtaichinh y where y.mst=k.tax_code and y.namtc>=1900) as years, coalesce(c.mode,p.mode) mode,
       exists(select from portal_v2.unit_access m where m.mst=k.tax_code and m.role='manager') as has_manager,
       -- Working years computed by the server, so every screen agrees (FEAT-FISCAL-YEAR-01).
       portal_v2.unit_default_year(k.tax_code,t.today) as default_year,
@@ -648,10 +650,149 @@ begin
     open p_result for select affected;
 end $$;
 
+-- The stored row of one asset by its natural key, locked for the edit that follows. The legacy upsert overwrites
+-- every column, so the service starts from this row and keeps what a screen does not send.
+CREATE OR REPLACE PROCEDURE portal_v2.asset_row_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+BEGIN
+    OPEN p_result FOR SELECT to_jsonb(t) AS "row" FROM public.tbldmtaisan t
+    WHERE t.mst = p->>'mst' AND t.sohieutk = p->>'sohieutk' AND t.ma_kho = p->>'ma_kho'
+      AND t.ma_nhom = p->>'ma_nhom' AND t.ma_taisan = p->>'ma_taisan'
+    FOR UPDATE;
+END $$;
+
+-- item_opening_save_v1: from portal-ba1712-fixa-v1.sql, refusing a unit without a working year.
+CREATE OR REPLACE PROCEDURE portal_v2.item_opening_save_v1(IN p_params text, INOUT p_result refcursor)
+LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb := p_params::jsonb;
+    v_mst text := nullif(btrim(p->>'mst'), '');
+    v_uid text := nullif(btrim(p->>'uid'), '');
+    v_wh text := nullif(btrim(p->>'warehouse'), '');
+    v_item_id uuid := (p->>'itemId')::uuid;
+    v_year integer := (p->>'year')::integer;
+    v_expected_ver integer := CASE WHEN p ? 'version' AND p->>'version' IS NOT NULL THEN (p->>'version')::integer ELSE NULL END;
+    v_balances jsonb := coalesce(p->'balances', '[]'::jsonb);
+    v_item portal_v2.item%rowtype;
+    v_row jsonb;
+    v_acc text;
+    v_qty numeric;
+    v_amt numeric;
+    v_confirmed boolean;
+    v_existing portal_v2.item_opening%rowtype;
+    v_new_ver integer := 1;
+    v_has_move boolean;
+BEGIN
+    IF v_mst IS NULL OR v_uid IS NULL OR v_wh IS NULL OR v_year IS NULL THEN
+        PERFORM portal_v2.fail('V0400', 'validation_failed', 'Thiếu thông tin đơn vị, năm hoặc kho.');
+    END IF;
+    -- Opening balance permission is independent of item creation permission (SPEC §4)
+    IF NOT EXISTS (SELECT 1 FROM portal_v2.unit_access WHERE mst = v_mst AND user_id = v_uid AND role = 'manager')
+       AND NOT EXISTS (SELECT 1 FROM portal_v2.unit_permission WHERE mst = v_mst AND user_id = v_uid AND permission = 'item.opening.write') THEN
+        PERFORM portal_v2.fail('V0403', 'not_allowed', 'Không có quyền cập nhật tồn đầu kỳ vật tư.');
+    END IF;
+    -- Asked only of users who have warehouse rules; nothing changes for the others (GV10).
+    IF EXISTS (SELECT 1 FROM portal_v2.warehouse_access WHERE mst = v_mst AND user_id = v_uid)
+       AND NOT portal_v2.user_can_access_warehouse(v_mst, v_uid, v_wh, true) THEN
+        PERFORM portal_v2.fail('V0403', 'not_allowed', format('Bạn không có quyền ghi kho %s.', v_wh));
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|', 'opening', v_mst, v_year::text), 0));
+    PERFORM portal_v2.period_write_lock(v_mst, make_date(v_year, 1, 1));
+
+    -- A unit without a year takes no opening figure at all (FEAT-FISCAL-YEAR-01).
+    PERFORM portal_v2.assert_opening_tab(v_mst, v_year, 'stock');
+
+    -- Check year-scoped opening_lock (F-07, R3-14)
+    IF EXISTS (SELECT 1 FROM portal_v2.opening_lock WHERE mst = v_mst AND year IN (v_year, 0)) THEN
+        PERFORM portal_v2.fail('V0409', 'opening_locked', format('Số dư đầu kỳ năm %s đã chốt.', v_year));
+    END IF;
+
+    SELECT * INTO v_item FROM portal_v2.item WHERE mst = v_mst AND id = v_item_id FOR SHARE;
+    IF NOT FOUND THEN
+        PERFORM portal_v2.fail('V0404', 'not_found', 'Không tìm thấy thẻ vật tư.');
+    END IF;
+
+    IF jsonb_typeof(v_balances) <> 'array' OR jsonb_array_length(v_balances) = 0 THEN
+        PERFORM portal_v2.fail('V0400', 'validation_failed', 'Danh sách số dư tồn đầu không được rỗng.');
+    END IF;
+
+    -- Check if movements already exist for this item/warehouse in this year; if so, block if any period in year is closed
+    v_has_move := portal_v2.item_has_movements_in_year(v_mst, v_year, v_wh, v_item.code);
+    IF v_has_move AND portal_v2.year_has_closed_period(v_mst, v_year) THEN
+        PERFORM portal_v2.fail('V0409', 'period_locked',
+            format('Không được sửa tồn đầu kỳ năm %s khi đã có kỳ khóa sổ và phát sinh vật tư.', v_year));
+    END IF;
+
+    FOR v_row IN SELECT value FROM jsonb_array_elements(v_balances) LOOP
+        v_acc := btrim(coalesce(v_row->>'account', ''));
+        IF v_acc = '' OR NOT EXISTS (
+            SELECT 1 FROM portal_v2.item_account WHERE mst = v_mst AND item_id = v_item_id AND account = v_acc
+        ) THEN
+            PERFORM portal_v2.fail('V0400', 'validation_failed',
+                format('Tài khoản %s chưa được khai báo trên thẻ vật tư %s.', v_acc, v_item.code));
+        END IF;
+        BEGIN
+            v_qty := (v_row->>'qty')::numeric;
+            v_amt := (v_row->>'amount')::numeric;
+            v_confirmed := coalesce((v_row->>'confirmed')::boolean, true);
+        EXCEPTION WHEN data_exception THEN
+            PERFORM portal_v2.fail('V0400', 'validation_failed', 'Số lượng hoặc giá trị tồn đầu không hợp lệ.');
+        END;
+        IF v_qty IS NULL OR v_qty < 0 OR v_amt IS NULL OR v_amt < 0 THEN
+            PERFORM portal_v2.fail('V0400', 'validation_failed', 'Số lượng và giá trị tồn đầu không được âm.');
+        END IF;
+
+        SELECT * INTO v_existing FROM portal_v2.item_opening
+        WHERE mst = v_mst AND year = v_year AND warehouse = v_wh AND item_id = v_item_id AND account = v_acc
+        FOR UPDATE;
+
+        IF FOUND THEN
+            IF v_expected_ver IS NOT NULL AND v_existing.version IS DISTINCT FROM v_expected_ver THEN
+                PERFORM portal_v2.fail('V0409', 'version_conflict', 'Số dư tồn đầu đã được sửa bởi phiên khác.');
+            END IF;
+            UPDATE portal_v2.item_opening
+            SET qty = v_qty, amount = v_amt, confirmed = v_confirmed, version = version + 1,
+                updated_by = v_uid, updated_at = now()
+            WHERE mst = v_mst AND year = v_year AND warehouse = v_wh AND item_id = v_item_id AND account = v_acc
+            RETURNING version INTO v_new_ver;
+        ELSE
+            IF v_expected_ver IS NOT NULL AND v_expected_ver <> 0 THEN
+                PERFORM portal_v2.fail('V0409', 'version_conflict', 'Phiên bản tồn đầu không khớp.');
+            END IF;
+            INSERT INTO portal_v2.item_opening(mst, year, warehouse, item_id, account, qty, amount, confirmed, version, updated_by)
+            VALUES (v_mst, v_year, v_wh, v_item_id, v_acc, v_qty, v_amt, v_confirmed, 1, v_uid)
+            RETURNING version INTO v_new_ver;
+        END IF;
+
+        -- R3-14: Valid opening edit after movements marks cost_dirty from Jan 1 & invalidates open cost previews
+        IF v_has_move THEN
+            PERFORM portal_v2.mark_cost_dirty(v_mst, make_date(v_year, 1, 1), v_wh, v_item.code, v_acc,
+                'opening_balance_changed', v_item_id::text, v_uid);
+        END IF;
+    END LOOP;
+
+    IF v_has_move THEN
+        PERFORM portal_v2.invalidate_cost_previews(v_mst, v_year);
+    END IF;
+
+    OPEN p_result FOR
+    SELECT v_wh AS warehouse, v_item_id::text AS "itemId", v_year AS year, v_new_ver AS version,
+           v_has_move AS "costDirty",
+           (SELECT jsonb_agg(jsonb_build_object(
+                'account', o.account, 'qty', trim_scale(o.qty)::text, 'amount', trim_scale(o.amount)::text,
+                'confirmed', o.confirmed, 'version', o.version) ORDER BY o.account)
+            FROM portal_v2.item_opening o
+            WHERE o.mst = v_mst AND o.year = v_year AND o.warehouse = v_wh AND o.item_id = v_item_id) AS balances;
+END $$;
+
 REVOKE ALL ON FUNCTION portal_v2.vn_today(), portal_v2.unit_default_year(text,date),
     portal_v2.unit_next_year(text,date), portal_v2.unit_remind_year(text,date), portal_v2.unit_first_year(text),
     portal_v2.shared_openings_editable(text,integer), portal_v2.refuse_shared_opening(text),
     portal_v2.assert_opening_tab(text,integer,text), portal_v2.assert_shared_row(text,text,jsonb,boolean) FROM PUBLIC;
 REVOKE ALL ON PROCEDURE portal_v2.opening_shared_check_v1(text,refcursor), portal_v2.unit_year_add_v1(text,refcursor),
-    portal_v2.unit_year_log_v1(text,refcursor) FROM PUBLIC;
+    portal_v2.unit_year_log_v1(text,refcursor),
+    portal_v2.asset_row_v1(text,refcursor) FROM PUBLIC;
 COMMIT;
