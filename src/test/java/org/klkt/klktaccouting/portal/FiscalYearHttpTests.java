@@ -265,7 +265,8 @@ class FiscalYearHttpTests {
         for (String field : new String[]{"nguyengia", "haomon_luyke", "soluong_dauky"}) {
             var changed = row("table_code", "tbldmtaisan", "sohieutk", "211", "ma_kho", "KTS", "ma_nhom", "N1", "ma_taisan", "TS1",
                     "nguyengia", 10000000, "haomon_luyke", 2000000, "soluong_dauky", 1).put(field, 7);
-            assertRefused(dm("upsert", manager, a, now, changed), "upsert asset " + field);
+            // As an edit: sending an existing code as an addition is answered as a taken code.
+            assertRefused(dm("upsert", manager, a, now, changed.deepCopy().put("is_new", false)), "upsert asset " + field);
             assertRefused(dm("update", manager, a, now, changed), "update asset " + field);
         }
         // A year the session carries without the header is checked the same way.
@@ -634,6 +635,115 @@ class FiscalYearHttpTests {
         var none = send(HttpMethod.POST, "/api/auth/years", null, null, null, row("tax_code", empty)).body().path("data");
         assertEquals(0, none.path("total").asInt(), none.toString());
         assertEquals(0, none.path("items").size(), none.toString());
+    }
+
+    // FEAT-BA-1712 FIX-B: detail codes may hold letters.
+    @Test void detailCodesWithLettersAreListedAfterTheNumbersInTheirOldOrder() throws Exception {
+        String a = unit(now);
+        var manager = user(a, "manager");
+        for (String code : new String[]{"10", "KH01", "2", "100", "AB", "007"}) {
+            execute("insert into public.tbldmtaikhoan_chitiet(mst,sohieutk,ma_chitiet,ten_chitiet,su_dung,trang_thai)"
+                    + " values ('" + a + "','131','" + code + "','Chi tiết " + code + "',true,1)");
+        }
+        var all = dm("search", manager, a, now, row("table_code", "tbldmtaikhoan_chitiet", "sohieutk", "131"));
+        assertEquals(200, all.status(), all.body().toString());
+        assertEquals(List.of("2", "007", "10", "100", "AB", "KH01"), all.body().findValuesAsText("ma_chitiet"));
+        var second = dm("search", manager, a, now,
+                row("table_code", "tbldmtaikhoan_chitiet", "sohieutk", "131", "page", 2, "pageSize", 3));
+        assertEquals(List.of("100", "AB", "KH01"), second.body().findValuesAsText("ma_chitiet"), second.body().toString());
+        assertEquals(6, second.body().path("data").path("total").asInt());
+    }
+
+    // FEAT-BA-1712 FIX-B: a code that is taken is reported as taken, in any year.
+    @Test void aTakenAssetCodeIsReportedAsTakenInALaterYear() throws Exception {
+        String a = unit(now - 3, now - 2, now - 1);
+        warehouse(a);
+        execute("insert into public.tbldmtaisan(mst,sohieutk,ma_kho,ma_nhom,ma_taisan,ten_taisan,dvt,nguyengia,trang_thai)"
+                + " values ('" + a + "','211','KTS','N1','TS1','Máy một','cái',10000000,1),"
+                + "('" + a + "','211','KTS','N1','CU','Máy cũ','cái',4000000,0)");
+        var manager = user(a, "manager");
+        assertEquals(200, addYear(manager, a, now).status());
+
+        for (ObjectNode again : new ObjectNode[]{assetBody("TS1", "Khác"), assetBody("TS1", "Khác").put("nguyengia", 5),
+                assetBody("TS1", "Khác").put("is_new", true)}) {
+            var reply = dm("upsert", manager, a, now, again);
+            assertEquals(409, reply.status(), reply.body().toString());
+            assertTrue(reply.body().path("errorMessage").asText().startsWith("Mã tài sản đã có"), reply.body().toString());
+        }
+        // A code no longer in use is not "taken", and its opening figures still stay with the first year.
+        assertRefused(dm("upsert", manager, a, now, assetBody("CU", "Ghi đè").put("nguyengia", 5)), "inactive code");
+        assertOk(dm("upsert", manager, a, now, assetBody("MOI", "Mua mới").put("nguyengia", 7000000)), "new code");
+        assertEquals("CU:Máy cũ:4000000,MOI:Mua mới:7000000,TS1:Máy một:10000000",
+                scalar("select string_agg(ma_taisan||':'||ten_taisan||':'||nguyengia::bigint, ',' order by ma_taisan)"
+                        + " from public.tbldmtaisan where mst='" + a + "'"));
+    }
+
+    // FEAT-BA-1712 FIX-B: bad dates and numbers are answered with 400, empty means no value.
+    @Test void assetDatesAndNumbersAreCheckedBeforeSaving() throws Exception {
+        int first = now - 1;
+        String a = unit(first);
+        warehouse(a);
+        var manager = user(a, "manager");
+        String count = "select count(*) from public.tbldmtaisan where mst='" + a + "'";
+
+        String[][] dates = {{"ngaylap_the", "Ngày lập thẻ"}, {"ngay_bienban_bangiao", "Ngày biên bản bàn giao"},
+                {"ngay_dieuchinh", "Ngày điều chỉnh"}};
+        for (String[] date : dates) {
+            for (Object wrong : new Object[]{"10/05/2026", "2026-02-30", "2026-13-01", "abc", "2026-05-10T99:00",
+                    "0000-01-01", "2026-05-10 xyz", 20260510, true}) {
+                refusedAsBad(manager, a, date[0], wrong, date[1] + " không hợp lệ.");
+            }
+        }
+        String[][] numbers = {{"soluong_dauky", "Số lượng đầu kỳ phải là số."}, {"nguyengia", "Nguyên giá phải là số."},
+                {"haomon_luyke", "Hao mòn lũy kế phải là số."}, {"giatri_conlai", "Giá trị còn lại phải là số."},
+                {"so_nam_phanbo", "Số năm phân bổ phải là số."}, {"nam_sanxuat", "Năm sản xuất phải là số nguyên."},
+                {"sothang_phanbo", "Số tháng phân bổ phải là số nguyên."}, {"trang_thai", "Trạng thái phải là số nguyên."}};
+        for (String[] number : numbers) {
+            for (Object wrong : new Object[]{"abc", "1,000", "NaN", "1e999999", true, Map.of()}) {
+                refusedAsBad(manager, a, number[0], wrong, number[1]);
+            }
+        }
+        for (Object wrong : new Object[]{1.5, "2020.5", 3_000_000_000L}) {
+            refusedAsBad(manager, a, "nam_sanxuat", wrong, "Năm sản xuất phải là số nguyên.");
+        }
+        refusedAsBad(manager, a, "trang_thai", 40_000, "Trạng thái phải là số nguyên.");
+        assertEquals("0", scalar(count));
+
+        String stored = "select concat_ws('|', coalesce(soluong_dauky::bigint::text,'-'), coalesce(nguyengia::bigint::text,'-'),"
+                + " coalesce(haomon_luyke::bigint::text,'-'), coalesce(giatri_conlai::bigint::text,'-'),"
+                + " coalesce(so_nam_phanbo::bigint::text,'-'), coalesce(nam_sanxuat::text,'-'),"
+                + " coalesce(sothang_phanbo::text,'-'), trang_thai) from public.tbldmtaisan where mst='" + a + "' and ma_taisan='";
+        var blank = assetBody("TRONG", "Để trống");
+        for (String[] number : numbers) blank.put(number[0], " ");
+        assertOk(dm("upsert", manager, a, first, blank), "blank numbers");
+        assertEquals("-|-|-|-|-|-|-|1", scalar(stored + "TRONG'"));
+
+        var text = assetBody("TS1", "Máy một").put("soluong_dauky", "1").put("nguyengia", " 10000000 ")
+                .put("haomon_luyke", 2000000).put("giatri_conlai", "8000000").put("so_nam_phanbo", "3")
+                .put("nam_sanxuat", "2020").put("sothang_phanbo", 36.0).put("trang_thai", 1);
+        assertOk(dm("upsert", manager, a, first, text), "numbers as text");
+        assertEquals("1|10000000|2000000|8000000|3|2020|36|1", scalar(stored + "TS1'"));
+
+        // What the screen sends after the user empties a box: null removes the old value, a field not sent stays.
+        var cleared = assetBody("TS1", "Máy một").put("is_new", false);
+        for (String field : new String[]{"nguyengia", "giatri_conlai", "nam_sanxuat"}) cleared.putNull(field);
+        cleared.put("sothang_phanbo", "");
+        assertOk(dm("upsert", manager, a, first, cleared), "cleared");
+        assertEquals("1|-|2000000|-|3|-|-|1", scalar(stored + "TS1'"));
+
+        // In a later year emptying an opening figure is a change of that figure.
+        assertEquals(200, addYear(manager, a, now).status());
+        assertRefused(dm("upsert", manager, a, now, assetBody("TS1", "Máy một").put("is_new", false).putNull("haomon_luyke")),
+                "clearing an opening figure");
+        assertEquals("1|-|2000000|-|3|-|-|1", scalar(stored + "TS1'"));
+    }
+
+    private void refusedAsBad(Actor manager, String mst, String field, Object value, String message) throws Exception {
+        var body = assetBody("SAI", "Sai");
+        body.set(field, json.valueToTree(value));
+        var reply = dm("upsert", manager, mst, now - 1, body);
+        assertEquals(400, reply.status(), field + " " + value + " " + reply.body());
+        assertEquals(message, reply.message(), field + " " + value);
     }
 
     // ---- fixtures
