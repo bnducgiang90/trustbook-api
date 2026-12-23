@@ -291,7 +291,6 @@ public class CateService {
         }
         if (assetUpsert && !assetEdit) {
             scope.set("code",input.get("ma_taisan"));
-            scope.set("id",input.get("id"));
             if (guard.assetCodeTaken(scope).asBoolean()) return mapper.createObjectNode().put("errorCode","409")
                     .put("errorMessage","Mã tài sản đã có trong sổ của đơn vị. Chọn mã khác.");
         }

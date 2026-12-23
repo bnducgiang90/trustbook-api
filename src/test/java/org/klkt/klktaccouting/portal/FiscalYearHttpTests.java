@@ -512,11 +512,15 @@ class FiscalYearHttpTests {
                 .put("ngaylap_the", "").put("ngay_bienban_bangiao", "").put("ngay_dieuchinh", " ");
         assertOk(dm("upsert", manager, a, first, added), "add with empty dates");
         assertEquals("-|-|-", scalar(dates));
-        for (var again : new ObjectNode[]{added, added.deepCopy().put("is_new", true)}) {
+        // An id in the body does not turn an addition into an edit.
+        var withId = added.deepCopy().put("id", "anything").put("ten_taisan", "Ghi đè");
+        for (var again : new ObjectNode[]{added, added.deepCopy().put("is_new", true), withId,
+                withId.deepCopy().put("is_new", true)}) {
             var reply = dm("upsert", manager, a, first, again);
             assertEquals(409, reply.status(), reply.body().toString());
             assertTrue(reply.body().path("errorMessage").asText().startsWith("Mã tài sản đã có"), reply.body().toString());
         }
+        assertEquals("Máy một|10000000|2000000|36|CT1", scalar(stored));
 
         // An edit in the first year changes figures and keeps what the screen does not send.
         assertOk(dm("upsert", manager, a, first, assetBody("TS1", "Máy sửa").put("is_new", false)
