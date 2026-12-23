@@ -568,6 +568,53 @@ class FiscalYearHttpTests {
         assertEquals("Máy đổi tiếp|12000000|2000000|36|CT1", scalar(stored));
     }
 
+    // An asset date is a day in Vietnam, whether the server runs on UTC or on +07.
+    @Test void assetDatesDoNotDependOnTheServerZone() throws Exception {
+        String a = unit(now);
+        warehouse(a);
+        var manager = user(a, "manager");
+        String[] fields = {"ngaylap_the", "ngay_bienban_bangiao", "ngay_dieuchinh"};
+        var server = TimeZone.getDefault();
+        try {
+            // Each row: server zone, asset code, and how a search then shows midnight of the 10th of May.
+            for (String[] run : new String[][]{{"UTC", "TS1", "-05-10T00:00"}, {"Asia/Bangkok", "TS2", "-05-09T17:00"}}) {
+                TimeZone.setDefault(TimeZone.getTimeZone(run[0]));
+                String stored = "select coalesce(ngaylap_the::text,'-')||'|'||coalesce(ngay_bienban_bangiao::text,'-')||'|'"
+                        + "||coalesce(ngay_dieuchinh::text,'-') from public.tbldmtaisan where mst='" + a + "' and ma_taisan='" + run[1] + "'";
+                // The 10th of May picked in a browser in Vietnam, and two values without a zone.
+                assertOk(dm("upsert", manager, a, now, assetBody(run[1], "Máy").put(fields[0], now + "-05-09T17:00:00.000Z")
+                        .put(fields[1], now + "-05-11").put(fields[2], now + "-05-12T00:00:00")), run[0]);
+                String expected = now + "-05-10 00:00:00|" + now + "-05-11 00:00:00|" + now + "-05-12 00:00:00";
+                assertEquals(expected, scalar(stored), run[0]);
+
+                // Opened and saved again three times, as a form does.
+                for (int again = 0; again < 3; again++) {
+                    var found = dm("search", manager, a, now, row("table_code", "tbldmtaisan", "mst", a,
+                            "sohieutk", "211", "ma_kho", "KTS", "ma_nhom", "N1"));
+                    var body = assetBody(run[1], "Máy").put("is_new", false);
+                    for (var item : found.body().path("data").path("items")) {
+                        if (!run[1].equals(item.path("ma_taisan").asText())) continue;
+                        for (String field : fields) body.put(field, item.path(field).asText());
+                    }
+                    assertTrue(body.path(fields[0]).asText().startsWith(now + run[2]), run[0] + " " + body);
+                    assertOk(dm("upsert", manager, a, now, body), run[0]);
+                    assertEquals(expected, scalar(stored), run[0] + " save " + again);
+                }
+
+                var picked = assetBody(run[1], "Máy").put("is_new", false).put(fields[0], now + "-06-30T17:00:00.000Z")
+                        .put(fields[1], now + "-07-02T00:00:00+07:00");
+                assertOk(dm("upsert", manager, a, now, picked), run[0]);
+                assertEquals(now + "-07-01 00:00:00|" + now + "-07-02 00:00:00|" + now + "-05-12 00:00:00", scalar(stored), run[0]);
+                var cleared = assetBody(run[1], "Máy").put("is_new", false);
+                for (String field : fields) cleared.put(field, "");
+                assertOk(dm("upsert", manager, a, now, cleared), run[0]);
+                assertEquals("-|-|-", scalar(stored), run[0]);
+            }
+        } finally {
+            TimeZone.setDefault(server);
+        }
+    }
+
     // C-04: placeholder years never reach a screen.
     @Test void yearListsLeaveOutPlaceholderYears() throws Exception {
         String a = unit(0, 1899, now - 1);

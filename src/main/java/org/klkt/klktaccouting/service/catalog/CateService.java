@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
+import org.klkt.klktaccouting.core.time.SubscriptionCalendar;
 import org.klkt.klktaccouting.repository.catalog.CateRepository;
 import org.klkt.klktaccouting.service.portal.CatalogGuard;
 import org.springframework.stereotype.Service;
@@ -14,7 +15,6 @@ import org.springframework.transaction.NoTransactionException;
 
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.Set;
@@ -216,8 +216,9 @@ public class CateService {
     }
 
     /**
-     * An empty date means no date. A date read back from a search carries a zone; the column has none and the
-     * procedure would drop the offset, moving the day, so it is turned back into the server's local time first.
+     * An asset date is a day in Vietnam; the column has no zone and the server may run in any. A value with a zone,
+     * from a date picker or a search result sent back, is read as its day in Vietnam, and only the day is kept, so
+     * saving again never moves it. An empty date means no date.
      */
     private void normalizeDate(ObjectNode params, String field) {
         if (!params.path(field).isTextual()) return;
@@ -227,10 +228,11 @@ public class CateService {
             return;
         }
         try {
-            params.put(field, OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault())
-                    .toLocalDateTime().toString());
+            params.put(field, OffsetDateTime.parse(value).atZoneSameInstant(SubscriptionCalendar.ZONE)
+                    .toLocalDate().toString());
         } catch (DateTimeParseException withoutZone) {
-            // Stored as written, as before.
+            // Without a zone the day is the one written; anything else is left to the procedure, as before.
+            if (value.matches("\\d{4}-\\d{2}-\\d{2}[T ].*")) params.put(field, value.substring(0, 10));
         }
     }
 
