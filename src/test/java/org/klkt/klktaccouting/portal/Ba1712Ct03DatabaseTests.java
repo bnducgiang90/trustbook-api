@@ -23,6 +23,7 @@ class Ba1712Ct03DatabaseTests {
     private final ObjectMapper json = new ObjectMapper();
     private final String mst = "97" + ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L);
     private Connection db;
+    private int invoices;
 
     @BeforeEach void start() throws Exception {
         String url = System.getenv("TB_TEST_JDBC_URL");
@@ -50,7 +51,7 @@ class Ba1712Ct03DatabaseTests {
     // ---- the QA case: invoice 1.100.000, entries 100
 
     @Test void theQaCaseIsRefusedAtEveryStepFromSubmit() throws Exception {
-        var bad = payment(entry("331", "1111", 100), invoice(1_000_000, 100_000));
+        var bad = payment(entry("6422", "1111", 100), invoice(1_000_000, 100_000));
         var refused = fails("portal_v2.review_submit_v1", bad);
         assertEquals(400, refused.get("status").asInt(), refused.toString());
         assertTrue(codes(refused.get("errors")).contains("invoice_tax_mismatch") || codes(refused.get("errors")).contains("invoice_goods_mismatch"),
@@ -148,9 +149,9 @@ class Ba1712Ct03DatabaseTests {
         // The same four pass a real submit.
         for (var request : List.of(
                 voucher("phieuchitienmat", doc(List.of(entry("6422", "1111", 1_000_000), entry("1331", "1111", 100_000),
-                        entry("6422", "1111", 50_000)), goods)),
-                voucher("chungtunganhang", doc(List.of(entry("331", "1121", 1_100_000)), goods)),
-                voucher("chungtughiso", doc(List.of(entry("1331", "331", 100_000)), goods)),
+                        entry("6422", "1111", 50_000)), invoice(1_000_000, 100_000))),
+                voucher("chungtunganhang", doc(List.of(entry("331", "1121", 1_100_000)), invoice(1_000_000, 100_000))),
+                voucher("chungtughiso", doc(List.of(entry("1331", "331", 100_000)), invoice(1_000_000, 100_000))),
                 voucher("phieuchitienmat", doc(List.of(entry("6422", "1111", 1_000)), invoice(-200_000, -20_000))))) {
             assertEquals("pending", one("portal_v2.review_submit_v1", request).get("state").asText());
         }
@@ -272,7 +273,7 @@ class Ba1712Ct03DatabaseTests {
     }
 
     private ObjectNode invoice(String goods, String tax, String total) {
-        return json.createObjectNode().put("soHoaDon", "1").put("kyHieu", "C26").put("ngayHoaDon", "2026-01-05")
+        return json.createObjectNode().put("soHoaDon", String.valueOf(++invoices)).put("kyHieu", "C26").put("ngayHoaDon", "2026-01-05")
                 .put("maSoThue", "0123456789").put("nguoiMuaBan", "Seller").put("tienHang", goods).put("thueSuat", 10)
                 .put("tienThue", tax).put("tongTien", total);
     }
