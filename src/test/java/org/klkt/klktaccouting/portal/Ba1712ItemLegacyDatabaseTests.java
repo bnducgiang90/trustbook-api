@@ -377,6 +377,47 @@ class Ba1712ItemLegacyDatabaseTests {
         assertEquals("opening_missing", preview("2027").get("blockers").path(0).path("code").asText());
     }
 
+    // TASK-REVIEW-NAMES: the screen shows the opening the calculation really started from.
+    @Test void theCostScreenShowsTheOpeningTakenFromAnOldCard() throws Exception {
+        oldCard(mst, "K1", "A1", "2026", "5", "500000", 1);
+        postVoucher(stockVoucher(true, "2026-01-06", "K1", "A1", 3, 300_000));
+        postVoucher(stockVoucher(false, "2026-01-11", "K1", "A1", 2, 200_000));
+
+        var january = preview("2026").get("rows").get(0);
+        assertEquals("5", january.get("openingQty").asText());
+        assertEquals("500000", january.get("openingAmount").asText());
+        assertEquals("6", january.get("closingQty").asText());
+        assertEquals("official", january.get("costStatus").asText());
+        var february = one("portal_v2.cost_preview_v1", params("boss").put("from", "2026-02-01").put("to", "2026-02-28"))
+                .get("rows").get(0);
+        assertEquals("6", february.get("openingQty").asText());
+        assertEquals("600000", february.get("openingAmount").asText());
+    }
+
+    // TASK-REVIEW-NAMES: without an opening there is no unit cost and nothing is "official".
+    @Test void aRowBlockedForItsOpeningHasNoUnitCostAndNoLabel() throws Exception {
+        oldCard(mst, "K1", "A1", "null", "5", "500000", 1);
+        oldCard(mst, "K1", "B1", "2026", "10", "1000000", 1);
+        for (String code : new String[] {"A1", "B1"}) {
+            postVoucher(stockVoucher(true, "2026-01-06", "K1", code, 3, 720_000));
+            postVoucher(stockVoucher(false, "2026-01-11", "K1", code, 1, 240_000));
+        }
+
+        var preview = preview("2026");
+        assertEquals("opening_missing", preview.get("blockers").get(0).get("code").asText());
+        for (JsonNode row : preview.get("rows")) {
+            boolean blocked = row.get("itemCode").asText().equals("A1");
+            assertEquals(blocked, row.get("unitCost").isNull(), row.toString());
+            assertEquals(blocked, row.get("costStatus").isNull(), row.toString());
+        }
+        for (JsonNode movement : preview.get("movements")) {
+            boolean blocked = movement.get("itemCode").asText().equals("A1");
+            assertEquals(blocked, movement.get("status").isNull(), movement.toString());
+            if (blocked) assertTrue(movement.get("unitCost").isNull(), movement.toString());
+        }
+        assertEquals(2, preview.get("rows").size());
+    }
+
     /**
      * The rest of the test runs as a new role holding exactly what grants.sql gives the application, not as the
      * owner of the tables. The role and its grants are rolled back with the test.

@@ -1,6 +1,7 @@
 -- FINAL / TASK-FINAL-BE (REVIEW-ITEM38 C1): old catalogue openings are used for the stated year only,
--- and editing one after a preview makes the preview stale. Both functions copied from
--- portal-ba1712-c3-v1.sql with those changes only. Signatures, and therefore grants, are unchanged.
+-- and editing one after a preview makes the preview stale. TASK-REVIEW-NAMES: a row reports the opening the
+-- calculation started from, and a row that could not be valued has no unit cost and no status. Both functions
+-- copied from portal-ba1712-c3-v1.sql with those changes only. Signatures, and therefore grants, are unchanged.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION portal_v2.cost_source_version(
@@ -249,6 +250,8 @@ BEGIN
         cur_qty numeric(20,6),
         cur_amt numeric(28,12),
         last_cost numeric(28,12),
+        open_qty numeric(20,6),
+        open_amt numeric(20,2),
         PRIMARY KEY (warehouse, item_code, account)
     ) ON COMMIT DROP;
     TRUNCATE _c3_scopes;
@@ -303,9 +306,10 @@ BEGIN
             CONTINUE;
         END IF;
 
-        INSERT INTO _c3_scopes(warehouse, item_code, account, cur_qty, cur_amt, last_cost)
+        INSERT INTO _c3_scopes(warehouse, item_code, account, cur_qty, cur_amt, last_cost, open_qty, open_amt)
         VALUES (v_scope.warehouse, v_scope.item_code, v_scope.account, v_opening_qty, v_opening_amt,
-                CASE WHEN v_opening_qty > 0 THEN round(v_opening_amt / v_opening_qty, 12) END);
+                CASE WHEN v_opening_qty > 0 THEN round(v_opening_amt / v_opening_qty, 12) END,
+                v_opening_qty, v_opening_amt);
     END LOOP;
 
     -- Lines without warehouse, item or account already carry a blocker and are not valued.
@@ -538,12 +542,12 @@ BEGIN
                s.item_code,
                coalesce(i.name, s.item_code) AS item_name,
                s.account,
-               coalesce(o.qty, 0)
+               coalesce(o.open_qty, 0)
                    + coalesce((SELECT sum(CASE WHEN pm.direction IN ('in','transfer_in') THEN pm.qty ELSE -pm.qty END)
                                FROM _c3_moves pm
                                WHERE pm.warehouse = s.warehouse AND pm.item_code = s.item_code AND pm.account = s.account
                                  AND pm.move_date < p_from), 0) AS open_qty,
-               coalesce(o.amount, 0)
+               coalesce(o.open_amt, 0)
                    + coalesce((SELECT sum(CASE WHEN pm.direction IN ('in','transfer_in') THEN coalesce(pm.computed_amount, pm.amount, 0)
                                                ELSE -coalesce(pm.computed_amount, 0) END)
                                FROM _c3_moves pm
@@ -573,11 +577,15 @@ BEGIN
                   AND cm.move_date <= p_to ORDER BY cm.move_date DESC, cm.seq DESC LIMIT 1) AS last_qty,
                (SELECT cm.closing_amount FROM _c3_moves cm
                 WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
-                  AND cm.move_date <= p_to ORDER BY cm.move_date DESC, cm.seq DESC LIMIT 1) AS last_amt
+                  AND cm.move_date <= p_to ORDER BY cm.move_date DESC, cm.seq DESC LIMIT 1) AS last_amt,
+               -- A movement left without a balance: no opening, or a source that could not be valued.
+               EXISTS (SELECT 1 FROM _c3_moves cm
+                WHERE cm.warehouse = s.warehouse AND cm.item_code = s.item_code AND cm.account = s.account
+                  AND cm.closing_qty IS NULL) AS unvalued
         FROM distinct_scopes s
         LEFT JOIN portal_v2.item i ON i.mst = p_mst AND i.code = s.item_code
-        LEFT JOIN portal_v2.item_opening o ON o.mst = p_mst AND o.year = p_year AND o.warehouse = s.warehouse
-            AND o.item_id = i.id AND o.account = s.account AND o.confirmed
+        -- Portal cards and old catalogue cards alike; no row for a stock without an opening.
+        LEFT JOIN _c3_scopes o ON o.warehouse = s.warehouse AND o.item_code = s.item_code AND o.account = s.account
     )
     SELECT coalesce(jsonb_agg(jsonb_build_object(
         'warehouse', sc.warehouse,
@@ -593,12 +601,12 @@ BEGIN
         'outAmount', trim_scale(round(sc.out_amt, 0))::text,
         'closingQty', trim_scale(coalesce(sc.last_qty, sc.open_qty + sc.in_qty - sc.out_qty))::text,
         'closingAmount', trim_scale(round(coalesce(sc.last_amt, sc.open_amt + sc.in_amt - sc.out_amt), 0))::text,
-        'unitCost', CASE WHEN coalesce(sc.last_qty, sc.open_qty + sc.in_qty - sc.out_qty) > 0
+        'unitCost', CASE WHEN NOT sc.unvalued AND coalesce(sc.last_qty, sc.open_qty + sc.in_qty - sc.out_qty) > 0
                          THEN trim_scale(round(coalesce(sc.last_amt, sc.open_amt + sc.in_amt - sc.out_amt)
                                                / coalesce(sc.last_qty, sc.open_qty + sc.in_qty - sc.out_qty), 12))::text END,
         'diffAmount', trim_scale(round(sc.diff_amt, 0))::text,
         'provisional', sc.is_prov,
-        'costStatus', CASE WHEN sc.is_prov THEN 'provisional' ELSE 'official' END
+        'costStatus', CASE WHEN sc.unvalued THEN NULL WHEN sc.is_prov THEN 'provisional' ELSE 'official' END
     ) ORDER BY sc.warehouse COLLATE "C", sc.item_code COLLATE "C", sc.account COLLATE "C"), '[]'::jsonb)
     INTO v_scope_rows
     FROM scope_calc sc;
@@ -624,7 +632,7 @@ BEGIN
         'closingQty', trim_scale(m.closing_qty)::text,
         'closingAmount', trim_scale(m.closing_amount)::text,
         'provisional', m.provisional,
-        'status', CASE WHEN m.provisional THEN 'provisional' ELSE 'official' END
+        'status', CASE WHEN m.closing_qty IS NULL THEN NULL WHEN m.provisional THEN 'provisional' ELSE 'official' END
     ) ORDER BY m.move_date, m.seq), '[]'::jsonb),
     coalesce(sum(m.qty) FILTER (WHERE m.direction IN ('in','transfer_in')), 0),
     coalesce(sum(m.qty) FILTER (WHERE m.direction IN ('out','transfer_out')), 0),

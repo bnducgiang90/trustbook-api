@@ -279,6 +279,51 @@ class Ba1712B4r3DatabaseTests {
         assertEquals(voucherNum, posted.get("voucher_number").asText());
     }
 
+    @Test void theReviewListNamesTheSenderAndEveryActorOfTheUnit() throws Exception {
+        // TASK-REVIEW-NAMES. The account of "signer" is deleted after signing.
+        execute("insert into public.k_users(u_id,username,email,hash_password,password,org_id,org_u_id,fullname) values "
+                + "('author','author_login','author@example.test','x','x',1,'org1','Người Lập'),"
+                + "('reviewer','reviewer_login','reviewer@example.test','x','x',1,'org1',' '),"
+                + "('reopener','reopener_login','reopener@example.test','x','x',1,'org1','Người Mở Lại'),"
+                + "('signer','signer_login','signer@example.test','x','x',1,'org1','Người Ký')");
+        execute("insert into portal_v2.voucher_signer(mst,uid) values ('" + mst + "','signer')");
+        var id = UUID.randomUUID().toString();
+        var req = json.createObjectNode().put("mst", mst).put("uid", "author").put("year", "2026")
+                .put("id", id).put("day", "2026-01-15").put("kind", "phieuchitienmat").put("title", "Names");
+        var payload = req.putObject("payload").put("currency", "VND");
+        payload.putObject("header").put("tenDonVi", "Supplier 1");
+        payload.putArray("entries").addObject().put("debit", "331").put("credit", "1111").put("amount", 500);
+        one("portal_v2.review_submit_v1", req);
+        var decide = json.createObjectNode().put("mst", mst).put("id", id).put("year", "2026").put("validReason", true);
+        one("portal_v2.review_decide_v1", decide.deepCopy().put("uid", "reviewer").put("version", 1).put("action", "approve"));
+        one("portal_v2.review_decide_v1", decide.deepCopy().put("uid", "signer").put("version", 2).put("action", "sign"));
+        one("portal_v2.review_reopen_v1", json.createObjectNode().put("mst", mst).put("uid", "reopener").put("id", id)
+                .put("year", "2026").put("version", 3).put("reason", "Sửa hạch toán").put("requestId", UUID.randomUUID().toString()));
+
+        execute("delete from public.k_users where u_id='signer'");
+
+        var queue = json.createObjectNode().put("mst", mst).put("uid", "reviewer").put("year", "2026");
+        var row = one("portal_v2.review_queue_v1", queue);
+        assertEquals("Người Lập", row.path("submitted_by_name").asText());
+        var history = json.readTree(row.get("history").asText());
+        assertEquals(4, history.size(), history.toString());
+        assertEquals("author", history.get(0).get("actor").asText());
+        assertEquals("Người Lập", history.get(0).path("actorName").asText());
+        assertEquals("reviewer_login", history.get(1).path("actorName").asText(), "no full name: the login name");
+        assertTrue(history.get(2).has("actorName") && history.get(2).get("actorName").isNull(), history.toString());
+        assertFalse(history.get(0).has("reopenedByName"), history.toString());
+        assertEquals("reopener", history.get(3).get("reopenedBy").asText());
+        assertEquals("Người Mở Lại", history.get(3).path("actorName").asText());
+        assertEquals("Người Mở Lại", history.get(3).path("reopenedByName").asText());
+
+        // Someone who no longer belongs to the unit of the voucher is not named.
+        execute("delete from portal_v2.unit_access where mst='" + mst + "' and user_id='reopener'");
+        execute("delete from portal_v2.unit_permission where mst='" + mst + "' and user_id='reopener'");
+        execute("delete from purchase.member where mst='" + mst + "' and uid='reopener'");
+        var after = json.readTree(one("portal_v2.review_queue_v1", queue).get("history").asText()).get(3);
+        assertTrue(after.get("actorName").isNull() && after.get("reopenedByName").isNull(), after.toString());
+    }
+
     @Test void reopenVsPostRaceAllowsOnlyOneWinner() throws Exception {
         // CT07: concurrent reopen and post on approved voucher -> exactly 1 succeeds
         var id = UUID.randomUUID().toString();
