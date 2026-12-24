@@ -23,7 +23,7 @@
   - `loai_chungtu`: `varchar(10)`.
   - `ngay_ct`: `timestamp without time zone`.
 - `public.tblgiaodich_taikhoan.stt_gs`: `integer` (nullable) — đã được `purchase.write_ledger` sao chép thẳng từ `tblchungtu_hdr.stt_gs`.
-- **Dữ liệu lịch sử đã kiểm kê trên `qn_acc`** (`3.580` bản ghi `tblchungtu_hdr` thuộc MST `5701750144` năm `2023` và `2025`, 0 dòng thiếu `kyhieu_ct` hoặc `stt_gs`):
+- **Dữ liệu lịch sử đã kiểm kê trên `qn_acc`** (`3.580` bản ghi `tblchungtu_hdr` thuộc MST `9900000009` năm `2023` và `2025`, 0 dòng thiếu `kyhieu_ct` hoặc `stt_gs`):
   - Tồn tại nhiều dòng lịch sử **trùng `kyhieu_ct`** theo định dạng cũ (như `PT23` × 1.319, `BH23` × 330, `PN23` × 239, `NH23` × 299, `PT25-11` × 3, `333` × 15) và có định dạng có hậu tố số (`KH23-1..KH23-6`, `PC25-12`, `PT25-32`); `max(stt_gs)` = `2.282` (2023) và `1.231` (2025).
   - **Hệ quả thiết kế bắt buộc**:
     1. **TUYỆT ĐỐI KHÔNG đặt ràng buộc `UNIQUE(mst, kyhieu_ct)` trực tiếp lên `public.tblchungtu_hdr`** vì sẽ gãy migration trên dữ liệu lịch sử.
