@@ -12,7 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
-import java.time.LocalDate;
 import java.util.*;
 
 @Service
@@ -27,7 +26,6 @@ public class OpeningService {
     }
 
     private ObjectNode info(ObjectNode params) throws SQLException {
-        if (!params.hasNonNull("year")) params.put("year", LocalDate.now().getYear());
         ObjectNode metadata = repository.state(params).required(0).deepCopy();
         params.set("year",metadata.required("year"));
         return metadata;
@@ -54,6 +52,19 @@ public class OpeningService {
         return String.format(Locale.ROOT, "%,.0f", v).replace(',', '.');
     }
 
+    /**
+     * Account, detail and asset openings are one set for all years, kept in the first year of the books. A database
+     * without firstYear (before portal-year-v1) does not block anything.
+     */
+    private static boolean otherYear(JsonNode metadata) {
+        var first = metadata.path("firstYear");
+        return first.isNumber() && first.asInt() != metadata.path("year").asInt();
+    }
+
+    private static boolean noYear(JsonNode metadata) {
+        return metadata.path("firstYear").isNull();
+    }
+
     /** What stands in the way of the lock, in words the accountant can act on. */
     private ArrayNode checks(ObjectNode params) throws SQLException {
         var issues = mapper.createArrayNode();
@@ -78,7 +89,8 @@ public class OpeningService {
         ObjectNode result = info(params);
         result.set("accounts",rows(params,"chart"));
         for (String tab : List.of("details","stock","assets")) result.set(tab,rows(params,tab));
-        result.set("issues",checks(params));
+        // Outside the first year the comparisons would set one year's figures against another's.
+        result.set("issues",otherYear(result) ? mapper.createArrayNode() : checks(params));
         result.set("log",rows(params,"log"));
         return result;
     }
@@ -99,7 +111,12 @@ public class OpeningService {
         var uploaded = input.path("rows");
         if (!uploaded.isArray() || uploaded.isEmpty()) return error("empty");
         if (uploaded.size()>OpeningColumns.MAX_ROWS) return error("limit");
-        if (info(params).path("locked").asBoolean()) return error("closed");
+        var metadata = info(params);
+        if (noYear(metadata) || (!tab.equals("stock") && otherYear(metadata))) {
+            // The database refuses it, with the same code and words as every other write path.
+            repository.sharedCheck(params.deepCopy()).required(0);
+        }
+        if (metadata.path("locked").asBoolean()) return error("closed");
         int year = params.get("year").asInt();
         var issues = mapper.createArrayNode();
         var plan = mapper.createArrayNode();
@@ -202,12 +219,14 @@ public class OpeningService {
     public JsonNode change(JsonNode context) throws SQLException {
         ObjectNode params = context.deepCopy();
         boolean lock = params.required("locked").asBoolean();
-        if (!info(params).path("manager").asBoolean()) return error(lock ? "managerLock" : "managerUnlock");
-        if (lock) {
+        var metadata = info(params);
+        if (!metadata.path("manager").asBoolean()) return error(lock ? "managerLock" : "managerUnlock");
+        // Outside the first year the lock only closes that year's stock: no roll-up into parent accounts.
+        if (lock && !otherYear(metadata)) {
             repository.rollup(params).required(0);
             var issues = checks(params);
             if (!issues.isEmpty()) throw new IllegalStateException("Chưa chốt được: "+issues.get(0).asText());
-        } else {
+        } else if (!lock) {
             String reason = text(params.get("reason"));
             if (reason.length()<5 || reason.length()>500) return error("reason");
             params.put("reason",reason);

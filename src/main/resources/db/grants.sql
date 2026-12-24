@@ -12,6 +12,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA portal_v2, purchase, commerce TO 
 -- Evidence tables: insert and read only.
 REVOKE UPDATE, DELETE ON commerce.ops_log, commerce.invoice_amendment, commerce.handover,
   commerce.payment_file, commerce.payment_entry_file, commerce.invoice_file, portal_v2.access_log FROM :"app_role";
+REVOKE UPDATE, DELETE ON portal_v2.year_log FROM :"app_role";
 -- Money records change state but are never deleted by the application.
 REVOKE DELETE ON commerce.receipt, commerce.payment_entry, commerce.payment_claim, commerce.refund,
   commerce.bank_account FROM :"app_role";
@@ -55,6 +56,8 @@ GRANT UPDATE (mau_hoadon, kyhieu_hoadon, so_hoadon, ngay_hoadon, trang_thai_phat
   nguoi_cap_nhat, thoi_gian_cap_nhat) ON public.tblchungtu_dtl_hoadon_banra TO :"app_role";
 GRANT INSERT ON public.tblchungtu_dtl_xuatvattu, public.tblchungtu_dtl_hoadon_banra, public.tblchungtu_dtl_tangtaisan,
   public.tblchungtu_dtl_giamtaisan, public.tblchungtu_dtl_khaohao TO :"app_role";
+-- Applying a cost run rewrites the price and value of issue lines, and nothing else on them (portal_v2.cost_apply_v1).
+GRANT UPDATE (don_gia, thanh_tien) ON public.tblchungtu_dtl_xuatvattu TO :"app_role";
 GRANT USAGE ON SEQUENCE public.k_orgs_id_seq1, public.k_users_id_seq1 TO :"app_role";
 -- Catalog screens write through sp_cate_upsert and sp_cate_update_status, which run with the caller's rights.
 GRANT INSERT, UPDATE ON public.tbldmtaisan, public.tbldmchiphi_tratruoc,
@@ -569,3 +572,39 @@ GRANT EXECUTE ON PROCEDURE commerce.trial_status_v2(text,refcursor),
     commerce.refund_propose_v1(text,refcursor),
     commerce.refund_approve_v1(text,refcursor),
     commerce.refund_confirm_v1(text,refcursor) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE commerce.refund_decide_v1(text,refcursor) TO :"app_role";
+GRANT EXECUTE ON FUNCTION commerce.refund_lock(uuid), commerce.refund_check_invoice(uuid) TO :"app_role";
+
+-- FEAT-BA-1712 / TASK-BA-1712-FIX-A: helpers used by the period locks and cost markers.
+REVOKE ALL ON FUNCTION portal_v2.cost_pending_before(text,integer,date,date,text[],text[],jsonb),
+    portal_v2.settle_cost_dirty(text,integer,date,text[],text[],jsonb,jsonb,text,uuid),
+    portal_v2.period_write_lock(text,date[]),
+    portal_v2.period_close_lock(text,date),
+    portal_v2.warehouse_readable(text,text,text),
+    portal_v2.opening_parent_totals(text),
+    portal_v2.opening_parent_holders(text),
+    portal_v2.assert_opening_parents(text,text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION portal_v2.cost_pending_before(text,integer,date,date,text[],text[],jsonb),
+    portal_v2.settle_cost_dirty(text,integer,date,text[],text[],jsonb,jsonb,text,uuid),
+    portal_v2.period_write_lock(text,date[]),
+    portal_v2.period_close_lock(text,date),
+    portal_v2.warehouse_readable(text,text,text),
+    portal_v2.opening_parent_totals(text),
+    portal_v2.opening_parent_holders(text),
+    portal_v2.assert_opening_parents(text,text[]) TO :"app_role";
+
+-- FEAT-FISCAL-YEAR-01: working years, and the opening figures shared by every year.
+GRANT EXECUTE ON FUNCTION portal_v2.vn_today(), portal_v2.unit_default_year(text,date),
+    portal_v2.unit_next_year(text,date), portal_v2.unit_remind_year(text,date), portal_v2.unit_first_year(text),
+    portal_v2.shared_openings_editable(text,integer), portal_v2.refuse_shared_opening(text),
+    portal_v2.assert_opening_tab(text,integer,text), portal_v2.assert_shared_row(text,text,jsonb,boolean) TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.opening_shared_check_v1(text,refcursor), portal_v2.unit_year_add_v1(text,refcursor),
+    portal_v2.unit_year_log_v1(text,refcursor), portal_v2.asset_row_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 FIX-B: opening figures of asset cards. The guard runs with the caller's rights.
+GRANT EXECUTE ON FUNCTION portal_v2.refuse_asset_figures(text), portal_v2.asset_opening_guard() TO :"app_role";
+GRANT EXECUTE ON PROCEDURE portal_v2.asset_opening_state_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 CT03: purchase invoices against the entries, called by voucher_check.
+GRANT EXECUTE ON FUNCTION portal_v2.invoice_money_text(numeric),
+    portal_v2.invoice_entry_check(text,jsonb,text,integer) TO :"app_role";

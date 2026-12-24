@@ -63,6 +63,9 @@ class PartnerSearchTests {
         verify(repository).partnerSearch(input.deepCopy().put("page", 2).put("pageSize", 10).set("user", user));
         when(repository.search(any())).thenReturn(mapper.createArrayNode());
         input.put("table_code", "tbldmtaisan").put("mst", "legacy");
+        var openingState = mapper.createArrayNode();
+        openingState.addObject().put("editable", true);
+        when(repository.assetOpeningState(any())).thenReturn(openingState);
         service.read(user, input, search);
         verify(repository).search(input.deepCopy().set("user", user));
     }

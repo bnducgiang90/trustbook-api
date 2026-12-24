@@ -3,6 +3,7 @@
 | | |
 |---|---|
 | Trạng thái | **Đã duyệt 23/12/2026** với cả tám đề xuất. Riêng H4 chờ kế toán, chưa viết mã phần đó. |
+| Phát hành | **Đã triển khai · đã phát hành 24/12/2026 (+07) · Human nghiệm thu trên local** (`TASK-REL2`). Tài sản mua mới và hoàn tiền; BE `main` `90daf5f`, FE `main` `6b9953c`. H4 không làm trong bản này, chờ kế toán. Bằng chứng: [bảng tiến độ](../../v2-spec-ke-hoach-chung-tu-va-hoa-don.md). |
 | Ngày, người lập | 23/12/2026 (+07), SA/TechLead (qn-3) |
 | Người duyệt, ngày | Human, 23/12/2026 (+07). Nguyên văn: "Đồng ý merge PR #32, #17 rồi #31 vào feature/trustbook-commerce. Duyệt bản trình với cả tám đề xuất, gồm đếm Aiven chỉ đọc và sửa lỗi ghi đè tài sản đã ngừng dùng. Riêng H4 chờ mình hỏi kế toán rồi mới viết mã." |
 | Mã việc | `FEAT-BA-1712` / `TASK-BA-1712-FIX-B` |

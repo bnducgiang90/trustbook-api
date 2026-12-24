@@ -39,6 +39,14 @@ public class ConsoleRepository {
         return database.executeProcedureToJson("commerce.console_proposal_v1", Map.of("p_params",params.toString()));
     }
 
+    public JsonNode refundPropose(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("commerce.refund_propose_v1", Map.of("p_params",params.toString()));
+    }
+
+    public JsonNode refundDecide(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("commerce.refund_decide_v1", Map.of("p_params",params.toString()));
+    }
+
     public JsonNode refund(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("commerce.console_refund_v1", Map.of("p_params",params.toString()));
     }

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
+import org.klkt.klktaccouting.core.time.SubscriptionCalendar;
 import org.klkt.klktaccouting.repository.catalog.CateRepository;
 import org.klkt.klktaccouting.service.portal.CatalogGuard;
 import org.springframework.stereotype.Service;
@@ -12,7 +13,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.NoTransactionException;
 
+import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Set;
 
@@ -25,6 +32,18 @@ public class CateService {
     /** One partner catalogue behind three table codes; the two old ones only stand for a role. */
     private static final Set<String> PARTNER_TABLES =
             Set.of("tbldmkhachhang", "tbldmnhacungcap", "tblkhachhang_nhacungcap");
+    /** Tables whose opening figures are one set for all years (FEAT-FISCAL-YEAR-01). */
+    private static final Set<String> OPENING_TABLES =
+            Set.of("tbldmtaikhoan", "tbldmtaikhoan_chitiet", "tbldmtaisan");
+    private static final Set<String> OPENING_WRITES = Set.of("upsert", "update", "opening");
+    private static final String[] ASSET_KEY = {"sohieutk", "ma_kho", "ma_nhom", "ma_taisan"};
+    /** Columns of an asset that are not text, with the label the refusal uses. */
+    private static final String[][] ASSET_DATES = {{"ngaylap_the", "Ngày lập thẻ"},
+            {"ngay_bienban_bangiao", "Ngày biên bản bàn giao"}, {"ngay_dieuchinh", "Ngày điều chỉnh"}};
+    private static final String[][] ASSET_AMOUNTS = {{"soluong_dauky", "Số lượng đầu kỳ"}, {"nguyengia", "Nguyên giá"},
+            {"haomon_luyke", "Hao mòn lũy kế"}, {"giatri_conlai", "Giá trị còn lại"}, {"so_nam_phanbo", "Số năm phân bổ"}};
+    private static final String[][] ASSET_WHOLE_NUMBERS = {{"nam_sanxuat", "Năm sản xuất"},
+            {"sothang_phanbo", "Số tháng phân bổ"}, {"trang_thai", "Trạng thái"}};
 
     private final CateRepository repository;
     private final CatalogGuard guard;
@@ -86,6 +105,10 @@ public class CateService {
             if (rows.isEmpty()) data.put("total",0);
             else data.set("total",rows.get(0).get("total"));
             data.set("items",rows);
+            // The asset screens lock or warn on the opening figures of a card.
+            if ("search".equals(operation.asText()) && "tbldmtaisan".equalsIgnoreCase(input.path("table_code").asText())) {
+                data.set("openingFigures",repository.assetOpeningState(bookScope(user)).required(0));
+            }
         }
         return result;
     }
@@ -206,23 +229,157 @@ public class CateService {
         };
     }
 
+    /**
+     * Makes the dates and numbers of an asset safe for the legacy procedure, which casts the text as it comes.
+     * An empty value means no value. Returns the refusal for the first value that is not of its kind, else null.
+     */
+    private String checkAssetValues(ObjectNode params) {
+        for (String[] column : ASSET_DATES) {
+            var value = filled(params, column[0]);
+            if (value == null) continue;
+            LocalDate day = value.isTextual() ? assetDay(value.asText().strip()) : null;
+            if (day == null) return column[1] + " không hợp lệ.";
+            params.put(column[0], day.toString());
+        }
+        for (String[] column : ASSET_AMOUNTS) {
+            var value = filled(params, column[0]);
+            if (value == null) continue;
+            BigDecimal number = number(value);
+            if (number == null) return column[1] + " phải là số.";
+            if (value.isTextual()) params.put(column[0], number);
+        }
+        for (String[] column : ASSET_WHOLE_NUMBERS) {
+            var value = filled(params, column[0]);
+            if (value == null) continue;
+            BigDecimal number = number(value);
+            // trang_thai is a smallint, the others are integers.
+            long limit = "trang_thai".equals(column[0]) ? Short.MAX_VALUE : Integer.MAX_VALUE;
+            if (number == null || number.stripTrailingZeros().scale() > 0 || number.abs().compareTo(BigDecimal.valueOf(limit)) > 0) {
+                return column[1] + " phải là số nguyên.";
+            }
+            params.put(column[0], number.longValueExact());
+        }
+        return null;
+    }
+
+    /** The value when there is one; a blank text is turned into no value. */
+    private JsonNode filled(ObjectNode params, String field) {
+        var value = params.get(field);
+        if (value == null || value.isNull()) return null;
+        if (value.isTextual() && value.asText().isBlank()) {
+            params.putNull(field);
+            return null;
+        }
+        return value;
+    }
+
+    private static BigDecimal number(JsonNode value) {
+        if (!value.isNumber() && !value.isTextual()) return null;
+        try {
+            var number = new BigDecimal(value.asText().strip());
+            // Far beyond any real figure, and beyond what the column takes.
+            return Math.abs(number.scale()) > 1000 ? null : number;
+        } catch (NumberFormatException notANumber) {
+            return null;
+        }
+    }
+
+    /**
+     * An asset date is a day in Vietnam; the column has no zone and the server may run in any. A value with a zone,
+     * from a date picker or a search result sent back, is read as its day in Vietnam, and only the day is kept, so
+     * saving again never moves it. Without a zone the day is the one written. Returns null when it is not a date.
+     */
+    private static LocalDate assetDay(String value) {
+        try {
+            LocalDate day;
+            if (value.length() > 10 && (value.charAt(10) == 'T' || value.charAt(10) == ' ')) {
+                var read = DateTimeFormatter.ISO_DATE_TIME.parseBest(value.substring(0, 10) + 'T' + value.substring(11),
+                        OffsetDateTime::from, LocalDateTime::from);
+                day = read instanceof OffsetDateTime zoned
+                        ? zoned.atZoneSameInstant(SubscriptionCalendar.ZONE).toLocalDate()
+                        : ((LocalDateTime) read).toLocalDate();
+            } else {
+                day = LocalDate.parse(value);
+            }
+            return day.getYear() >= 1 && day.getYear() <= 9999 ? day : null;
+        } catch (DateTimeException notADate) {
+            return null;
+        }
+    }
+
+    /**
+     * Fills an asset edit from the stored row: the legacy upsert overwrites every column and not every screen
+     * sends them all. Returns false when no asset of the unit has that natural key.
+     */
+    private boolean keepStoredAsset(JsonNode user, ObjectNode params) throws SQLException {
+        var key = mapper.createObjectNode();
+        key.set("mst", user.get("tax_code"));
+        for (String field : ASSET_KEY) key.set(field, params.get(field));
+        var found = repository.assetRow(key);
+        if (found.isEmpty()) return false;
+        found.get(0).required("row").properties().forEach(stored -> {
+            if (!params.has(stored.getKey())) params.set(stored.getKey(), stored.getValue());
+        });
+        return true;
+    }
+
+    /** Outside the first year of the books these writes may not change opening figures; the database decides. */
+    private void checkOpening(JsonNode user, JsonNode input, String table, boolean partial) throws SQLException {
+        var check = bookScope(user).put("table", table).put("partial", partial);
+        check.set("row", input);
+        repository.sharedCheck(check).required(0);
+    }
+
+    /** The unit and working year of the session. */
+    private ObjectNode bookScope(JsonNode user) {
+        var scope = mapper.createObjectNode();
+        scope.set("mst", user.get("tax_code"));
+        String year = user.path("financialYear").asText("");
+        if (year.matches("[1-9][0-9]{3}")) scope.put("year", Integer.parseInt(year));
+        return scope;
+    }
+
     public JsonNode write(JsonNode user,JsonNode input,JsonNode operation) throws SQLException {
         var params = scoped(user,input);
         String table = input.path("table_code").asText("");
+        // The procedures lower the table code, so every check reads it the same way.
+        String checked = table.strip().toLowerCase(Locale.ROOT);
         String action = operation.asText();
         var scope = mapper.createObjectNode();
         scope.set("mst",user.get("tax_code"));
         scope.set("uid",user.get("uid"));
-        if (("opening".equals(action) || (!"update".equals(action) && CatalogGuard.CHART_TABLES.contains(table)))
+        if (("opening".equals(action) || (!"update".equals(action) && CatalogGuard.CHART_TABLES.contains(checked)))
                 && !guard.mayEditChart(scope).asBoolean()) {
             return mapper.createObjectNode().put("errorCode","403").put("errorMessage",CatalogGuard.CHART_REFUSED)
                     .put("message",CatalogGuard.CHART_REFUSED);
         }
-        if ("upsert".equals(action) && "tbldmtaisan".equals(table)) {
+        boolean assetUpsert = "upsert".equals(action) && "tbldmtaisan".equals(checked);
+        boolean assetEdit = false;
+        if (assetUpsert) {
+            // is_new decides between adding and editing; screens that do not send it keep adding.
+            var isNew = params.remove("is_new");
+            if (isNew != null && !isNew.isNull() && !isNew.isBoolean()) return badRequest("Thông tin tài sản không hợp lệ.");
+            assetEdit = isNew != null && isNew.isBoolean() && !isNew.booleanValue();
+            String wrong = checkAssetValues(params);
+            if (wrong != null) return badRequest(wrong);
+            if (assetEdit && !keepStoredAsset(user, params)) return badRequest("Không tìm thấy tài sản để sửa.");
+        }
+        if (assetUpsert && !assetEdit) {
             scope.set("code",input.get("ma_taisan"));
-            scope.set("id",input.get("id"));
             if (guard.assetCodeTaken(scope).asBoolean()) return mapper.createObjectNode().put("errorCode","409")
                     .put("errorMessage","Mã tài sản đã có trong sổ của đơn vị. Chọn mã khác.");
+            // Saving under the key of a retired asset would overwrite it.
+            for (String field : ASSET_KEY) scope.set(field,params.get(field));
+            if (guard.assetKeyRetired(scope).asBoolean()) {
+                String retired = "Mã này thuộc tài sản đã ngừng dùng. Chọn mã khác hoặc mở lại tài sản cũ.";
+                return mapper.createObjectNode().put("errorCode","409").put("code","asset_retired")
+                        .put("errorMessage",retired).put("message",retired);
+            }
+        }
+        if (OPENING_WRITES.contains(action) && ("opening".equals(action) || OPENING_TABLES.contains(checked))) {
+            // An asset is judged by the row that will be written.
+            checkOpening(user, assetUpsert ? params : input, "opening".equals(action) ? "tbldmtaikhoan" : checked,
+                    "update".equals(action));
         }
         if (EMPLOYEES.equals(table)) {
             return "upsert".equals(action) ? saveEmployee(params) : badRequest("Danh mục nhân viên chỉ hỗ trợ thêm và sửa.");

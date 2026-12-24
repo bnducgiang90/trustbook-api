@@ -46,6 +46,21 @@ public class UnitService {
         return row.required("created").booleanValue() ? row : error("duplicate");
     }
 
+    /** FEAT-FISCAL-YEAR-01: the unit and the person come from the checked scope; only the year is read from the body. */
+    public JsonNode addYear(JsonNode context, JsonNode input) throws SQLException {
+        if (!scoped(context)) return error("forbidden");
+        var year = input == null ? null : input.get("year");
+        if (year == null || !year.isIntegralNumber() || !year.canConvertToInt()) {
+            throw new IllegalArgumentException("Chọn năm cần thêm.");
+        }
+        ObjectNode params = context.deepCopy();
+        return repository.addYear(params.put("year", year.intValue())).required(0);
+    }
+
+    public JsonNode yearLog(JsonNode context) throws SQLException {
+        return scoped(context) ? repository.yearLog(context) : mapper.createArrayNode();
+    }
+
     public JsonNode profile(JsonNode context, JsonNode input) throws SQLException {
         var mode = input.path("mode").asText();
         if (!Set.of("household","sme","enterprise","agency").contains(mode)) return error("invalid");

@@ -4,12 +4,13 @@
 |---|---|
 | Feature / Task | `FEAT-BA-1712` · `TASK-BA-1712-SPEC-R3` (kế thừa `TASK-BA-1712-SPEC`) |
 | Trạng thái | **R3 · APPROVED tại Human Gate 1 · 20/12/2026 (+07)**. PO phê duyệt SPEC/PLAN R3 và P01–P10 theo nội dung đã trình; giữ Q06 về gia hạn sớm gói trả phí. |
+| Phát hành | **Đã triển khai · đã phát hành 24/12/2026 (+07) · Human nghiệm thu trên local** (`TASK-REL2`). Gồm CT03, vật tư thẻ cũ, giá vốn thẻ trống năm, tài sản mua mới, hoàn tiền, màn Duyệt chứng từ và chỉnh giao diện. Bản đã xem: BE `ee72d625`, FE `b6e407f`; bản phát hành: BE `main` `90daf5f`, FE `main` `6b9953c`. Bằng chứng: dòng `TASK-REL2` trong [bảng tiến độ](../../v2-spec-ke-hoach-chung-tu-va-hoa-don.md). Việc phát hành không tự nâng trạng thái từng AC. **Không làm trong bản này:** hóa đơn bán ra lệch hạch toán (chờ kế toán), H4, danh sách B, không kiểm bảo mật riêng (theo quyết định của Human), giao diện chưa qua lượt QA riêng. |
 | Cập nhật / phụ trách | 20/12/2026 · Codex (PO/BA duy nhất của đợt) |
 | Git nền | Root `d9fffc670eba06f5c92cf5020724607b9a92a879`; BE `195a73126bc7f0dfbc18b86f2c4b6b5cb6037a3c`; FE chỉ đọc `276fad678738365e5f8c5f7b016e9e96f7edffa1`; BE/FE cùng nền `feature/trustbook-commerce`. |
 | Kế thừa | `FEAT-VOUCHER-ENTRY-01` Rev 2 APPROVED tại `4e4d467`; `FEAT-PARTNER-MERGE-01` Rev 1.1 APPROVED tại `32484c5`. Hai commit là tổ tiên BE nền. Không sửa các SPEC đó. |
 | Quyết định PO | `FEAT-BA-1712` · `TASK-BA-1712-GATE1-R3` · 20/12/2026 (+07): “Duyệt Gate 1 bản R3”. SPEC nguồn `94d24067ebc071f7b8975ef9f68b89db37d9f30b`; snapshot SPEC/PLAN được duyệt `35c940987b2b56d4a1b446e817d6b0a0312b1952`. |
 | Bằng chứng / bước tiếp | Review R2 của Neon (qn-35) trên snapshot `6d39f40d62689a99ed5676b07e1de2f0d9776565`; review R3 của Gemini Neon (High) Antigravity (qn-35) trên snapshot được duyệt có verdict `approved`, đóng F-01–F-10. Chờ chỉ định triển khai. `impl_commit`: N/A. Chưa triển khai, chưa chạy 79 AC, chưa UAT hoặc Gate 2. |
-| Điều chỉnh CT03 | **Human duyệt 23/12/2026 (+07)**: hóa đơn mua vào lệch hạch toán, xem mục "CT03" ở §2. Chưa triển khai tại commit này. |
+| Điều chỉnh CT03 | **Human duyệt 23/12/2026 (+07)**: hóa đơn mua vào lệch hạch toán, xem mục "CT03" ở §2. Đã triển khai và phát hành 24/12/2026. |
 | Điều chỉnh sau duyệt | **DT14 · DEFERRED · Human duyệt 22/12/2026 (+07)** (`TASK-BA-1712-DT14-DEFER`): hoãn mô phỏng hóa đơn điện tử, tờ khai và ngân hàng khi dùng thử sang đợt làm kết nối thật. Yêu cầu gốc giữ nguyên, điều kiện mở lại ở §7. DT14 chưa đạt và không được tính là PASS. Các dòng trạng thái phía trên là mốc Gate 1; tiến độ hiện hành xem [bảng tiến độ](../../v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao). |
 
 ## 1. Nguồn, thẩm quyền và quyết định

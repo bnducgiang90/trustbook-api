@@ -68,6 +68,7 @@ GET /api/portal/access/people
 GET /api/portal/access/periods
 GET /api/portal/access/units
 GET /api/portal/access/workload
+GET /api/portal/access/years
 GET /api/portal/connections/list
 GET /api/portal/items
 GET /api/portal/notices
@@ -105,6 +106,8 @@ POST /api/commerce/cash/{mst}
 POST /api/commerce/cash/{mst}/dues
 POST /api/commerce/consultation
 POST /api/commerce/invitations/{id}/accept
+POST /api/commerce/ops/activations/{id}/refund
+POST /api/commerce/ops/activations/{id}/refund/decide
 POST /api/commerce/ops/activations/{id}/retry
 POST /api/commerce/ops/bank-accounts
 POST /api/commerce/ops/bank-accounts/{id}/decide
@@ -175,6 +178,7 @@ POST /api/portal/access/transfer
 POST /api/portal/access/transfer/code
 POST /api/portal/access/units
 POST /api/portal/access/users
+POST /api/portal/access/years
 POST /api/portal/connections/keys
 POST /api/portal/inbox/draft
 POST /api/portal/inbox/import

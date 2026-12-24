@@ -45,7 +45,8 @@ WITH cfg AS (
                'commerce.payment_entry_file', 'commerce.invoice_file', 'commerce.payment_event_log',
                'portal_v2.access_log', 'portal_v2.period_log', 'portal_v2.opening_log',
                'portal_v2.voucher_history', 'portal_v2.voucher_number_registry',
-               'portal_v2.voucher_reopen_snapshot', 'portal_v2.item_legacy_map', 'portal_v2.cost_posting'],
+               'portal_v2.voucher_reopen_snapshot', 'portal_v2.item_legacy_map', 'portal_v2.cost_posting',
+               'portal_v2.year_log'],
          ARRAY['UPDATE', 'DELETE'], 'Bằng chứng: chỉ thêm và đọc'),
         (ARRAY['commerce.receipt', 'commerce.payment_entry', 'commerce.payment_claim', 'commerce.refund',
                'commerce.bank_account', 'commerce.trial', 'commerce.trial_identity_claim',
@@ -191,6 +192,13 @@ WITH cfg AS (
            CASE WHEN b.allowed THEN 'Điền thông tin phát hành sau khi ghi sổ' ELSE 'Cột tiền và khóa: không sửa sau khi ghi sổ' END
     FROM banra b CROSS JOIN ok o
     WHERE EXISTS (SELECT FROM pubtab t WHERE t.relname = 'tblchungtu_dtl_hoadon_banra')
+    UNION ALL
+    -- Dòng xuất kho: tính giá vốn chỉ sửa đơn giá và thành tiền; mọi cột khác vẫn cấm sửa.
+    SELECT 'Cột public.tblchungtu_dtl_xuatvattu', c.attname::text, 'UPDATE', c.attname IN ('don_gia', 'thanh_tien'),
+           has_column_privilege(o.rid, t.oid, c.attnum, 'UPDATE'), NULL, false, NULL,
+           CASE WHEN c.attname IN ('don_gia', 'thanh_tien') THEN 'Áp dụng giá vốn' ELSE 'Cột chỉ ghi lúc ghi sổ' END
+    FROM pubtab t JOIN pg_attribute c ON c.attrelid = t.oid AND c.attnum > 0 AND NOT c.attisdropped CROSS JOIN ok o
+    WHERE t.relname = 'tblchungtu_dtl_xuatvattu'
     UNION ALL
     -- Sequence.
     SELECT 'Sequence ' || n.nspname, count(*) || ' sequence', 'USAGE, SELECT', true,

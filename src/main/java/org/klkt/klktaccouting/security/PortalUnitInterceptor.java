@@ -49,7 +49,8 @@ public class PortalUnitInterceptor implements HandlerInterceptor {
             scoped.put("unit_role", allowed.get(0).get("role").asText());
         }
 
-        if (year != null) {
+        // Adding a year must work for a unit that has none yet, and for a browser still sending an old year.
+        if (year != null && !"/api/portal/access/years".equals(request.getServletPath())) {
             if (!year.matches("[1-9][0-9]{3}")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
             int selectedYear = Integer.parseInt(year);
             var params = JsonNodeFactory.instance.objectNode()
