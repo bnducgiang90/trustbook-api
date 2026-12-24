@@ -287,7 +287,7 @@ Giữ nguyên mọi field cũ, bổ sung field `email`; `(bank_account, bank)` c
     },
     {
       "partner": "0101234567",
-      "code": "0521003936888",
+      "code": "0000000000888",
       "name": "Ngân hàng TMCP Ngoại Thương Việt Nam",
       "is_default": "false"
     }
