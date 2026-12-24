@@ -4,11 +4,14 @@
 |---|---|
 | Feature / Task | `FEAT-BA-1712` · `TASK-BA-1712-SPEC-R3` (kế thừa `TASK-BA-1712-SPEC`) |
 | Trạng thái | **R3 · APPROVED tại Human Gate 1 · 20/12/2026 (+07)**. PO phê duyệt SPEC/PLAN R3 và P01–P10 theo nội dung đã trình; giữ Q06 về gia hạn sớm gói trả phí. |
+| Phát hành | **Đã triển khai · đã phát hành 24/12/2026 (+07) · Human nghiệm thu trên local** (`TASK-REL2`). Gồm CT03, vật tư thẻ cũ, giá vốn thẻ trống năm, tài sản mua mới, hoàn tiền, màn Duyệt chứng từ và chỉnh giao diện. Bản đã xem: BE `ee72d625`, FE `b6e407f`; bản phát hành: BE `main` `90daf5f`, FE `main` `6b9953c`. Bằng chứng: dòng `TASK-REL2` trong [bảng tiến độ](../../v2-spec-ke-hoach-chung-tu-va-hoa-don.md). Việc phát hành không tự nâng trạng thái từng AC. **Không làm trong bản này:** hóa đơn bán ra lệch hạch toán (chờ kế toán), H4, danh sách B, không kiểm bảo mật riêng (theo quyết định của Human), giao diện chưa qua lượt QA riêng. |
 | Cập nhật / phụ trách | 20/12/2026 · Codex (PO/BA duy nhất của đợt) |
 | Git nền | Root `d9fffc670eba06f5c92cf5020724607b9a92a879`; BE `195a73126bc7f0dfbc18b86f2c4b6b5cb6037a3c`; FE chỉ đọc `276fad678738365e5f8c5f7b016e9e96f7edffa1`; BE/FE cùng nền `feature/trustbook-commerce`. |
 | Kế thừa | `FEAT-VOUCHER-ENTRY-01` Rev 2 APPROVED tại `4e4d467`; `FEAT-PARTNER-MERGE-01` Rev 1.1 APPROVED tại `32484c5`. Hai commit là tổ tiên BE nền. Không sửa các SPEC đó. |
 | Quyết định PO | `FEAT-BA-1712` · `TASK-BA-1712-GATE1-R3` · 20/12/2026 (+07): “Duyệt Gate 1 bản R3”. SPEC nguồn `94d24067ebc071f7b8975ef9f68b89db37d9f30b`; snapshot SPEC/PLAN được duyệt `35c940987b2b56d4a1b446e817d6b0a0312b1952`. |
 | Bằng chứng / bước tiếp | Review R2 của Neon (qn-35) trên snapshot `6d39f40d62689a99ed5676b07e1de2f0d9776565`; review R3 của Gemini Neon (High) Antigravity (qn-35) trên snapshot được duyệt có verdict `approved`, đóng F-01–F-10. Chờ chỉ định triển khai. `impl_commit`: N/A. Chưa triển khai, chưa chạy 79 AC, chưa UAT hoặc Gate 2. |
+| Điều chỉnh CT03 | **Human duyệt 23/12/2026 (+07)**: hóa đơn mua vào lệch hạch toán, xem mục "CT03" ở §2. Đã triển khai và phát hành 24/12/2026. |
+| Điều chỉnh sau duyệt | **DT14 · DEFERRED · Human duyệt 22/12/2026 (+07)** (`TASK-BA-1712-DT14-DEFER`): hoãn mô phỏng hóa đơn điện tử, tờ khai và ngân hàng khi dùng thử sang đợt làm kết nối thật. Yêu cầu gốc giữ nguyên, điều kiện mở lại ở §7. DT14 chưa đạt và không được tính là PASS. Các dòng trạng thái phía trên là mốc Gate 1; tiến độ hiện hành xem [bảng tiến độ](../../v2-spec-ke-hoach-chung-tu-va-hoa-don.md#tiến-độ-và-bàn-giao). |
 
 ## 1. Nguồn, thẩm quyền và quyết định
 
@@ -58,6 +61,64 @@ F-08: C133 `core/upsert-tax-doc` khi tắt duyệt vẫn chuẩn hóa payload, k
 - Công nợ đúng chiều/TK/đối tượng (131/331 không bù, 141 theo nhân viên, 1388/3388 theo chi tiết); tài sản tách nguyên giá, giảm và khấu hao, không cộng trường mô tả. Tổng Nợ = Có theo từng đồng tiền và quy đổi, không thay đối chiếu chi tiết.
 - **P03:** người có quyền mở lại được cấp riêng, không tự mở phiếu mình lập. Chỉ mở phiếu đã duyệt chưa ghi sổ, kể cả đã ký, trong kỳ mở; chặn Mua hàng có ghi sổ hoặc thanh toán liên quan chưa xử lý. Xem trước phiên bản/số/người duyệt/cảnh báo ký lại, lý do 1–500 ký tự sau trim. Khóa phiếu, kiểm quyền/phạm vi/phiên bản; ghi bất biến bản trước, lý do, người, thời gian, chữ ký và duyệt cũ; giữ ID/số, tăng phiên bản, xóa hiệu lực duyệt/ký bản làm việc (F-09: `approved_by = NULL`, `signed_by = NULL` và dữ liệu hiệu lực tương ứng), về trả lại (Mua hàng về nháp, vẫn kiểm `assert_number_scope`). Nộp và duyệt lại không phục hồi chữ ký cũ. Cấu hình cần ký độc lập thì phải ký mới đúng phiên bản trước ghi sổ; lịch sử ghi chênh lệch từng lần. Giữ đường trả lại từ chờ duyệt. Phiếu đã ghi sổ chỉ điều chỉnh, không mở khóa kỳ ngầm.
 
+### CT03 · Hóa đơn mua vào so với hạch toán (bổ sung sau Gate 1)
+
+**Duyệt:** Human, 23/12/2026 (+07): bảng 18 dòng và ba điểm (Lưu nháp chỉ cảnh báo; Chứng từ ghi sổ chỉ cảnh báo phần tiền hàng; hóa đơn bán ra làm sau). `TASK-BA-1712-CT03-BE`. Mục này định nghĩa "hai vế đã đủ nhưng sai" của P01 cho hóa đơn mua vào khi không có phân bổ.
+
+"Chặn" là không Gửi duyệt, Duyệt, Ký, Ghi sổ và ghi trực tiếp được. "Cảnh báo" là vẫn đi tiếp và hiện câu nhắc. Ví dụ dùng hóa đơn tiền hàng 1.000.000, thuế 100.000, trừ khi ghi khác.
+
+| # | Tình huống | Ví dụ hạch toán | Kết quả |
+|---|---|---|---|
+| 1 | Thiếu dòng thuế | Chỉ có Nợ 156: 1.000.000 | Chặn |
+| 2 | Tiền thuế khác hóa đơn, dù 1 đồng | Nợ 1331: 99.999 | Chặn |
+| 3 | Tiền hàng ghi thiếu, dù 1 đồng | Nợ 156: 999.999, Nợ 1331: 100.000 | Chặn |
+| 4 | Chỉ có một dòng tiền hàng mà ghi thừa | Nợ 156: 10.000.000, Nợ 1331: 100.000 | Chặn |
+| 5 | Nhiều dòng chi phí, tổng lớn hơn hóa đơn | Nợ 156: 1.000.000, thêm phí bốc xếp 50.000 không có hóa đơn | Cảnh báo |
+| 6 | Mua hàng, trả trước một phần | Nợ 156: 1.000.000, Nợ 1331: 100.000 (Có 331), rồi Nợ 331 / Có 111: 300.000 | Qua |
+| 7 | Phiếu chi trả nợ cũ, không nhập hóa đơn | Nợ 331 / Có 111: 300.000 | Không kiểm |
+| 8 | Phiếu chi chỉ trả nợ nhưng vẫn nhập hóa đơn | Nợ 331 / Có 112: 1.100.000 | Cảnh báo |
+| 9 | Một phiếu nhiều hóa đơn | Hai hóa đơn 1.000.000 và 2.000.000, Nợ 156 tổng 3.000.000, thuế 300.000 | So theo tổng, khớp thì qua |
+| 10 | Thuế không khấu trừ | Hóa đơn đánh dấu Không khấu trừ, không có Nợ 133 | Qua |
+| 11 | Nhập khẩu | Thêm Nợ 156 / Có 3333 và Nợ 1331 / Có 33312 | Qua |
+| 12 | Chứng từ ghi sổ: sai thuế | Nợ 1331: 10.000 | Chặn |
+| 13 | Chứng từ ghi sổ: tiền hàng khác hóa đơn | Hàng về trước, hóa đơn về sau: chỉ có Nợ 1331: 100.000 | Cảnh báo |
+| 14 | Hóa đơn điều chỉnh giảm (số âm) | Hóa đơn âm 200.000, thuế âm 20.000, không ghi giảm thuế | Cảnh báo |
+| 15 | Tăng tài sản ghi thiếu | Hóa đơn 50.000.000, Nợ 211: 40.000.000 | Chặn |
+| 16 | Đang nhập dở, Lưu nháp | Mới nhập 5 trong 20 dòng hàng | Cảnh báo, luôn lưu được |
+| 17 | Phiếu đã ghi sổ từ trước | | Không đụng tới |
+| 18 | Hóa đơn bán ra lệch doanh thu | Hóa đơn bán 1.100.000, hạch toán 100 | **Chưa làm** trong bản này, chờ kế toán; làm việc riêng sau |
+
+**Cách tính.** Chỉ xét khi Hóa đơn mua vào có ít nhất một dòng có tiền. Tính theo tiền của phiếu, làm tròn tổng theo loại tiền (VND 0 số lẻ, ngoại tệ 2), không dung sai. Áp cho mọi phiếu, có hay không có phân bổ.
+
+| Tên | Cách tính |
+|---|---|
+| Thuế hóa đơn | Tổng Tiền thuế của dòng không đánh dấu Không khấu trừ |
+| Tiền hàng hóa đơn | Tổng Tiền hàng trừ giảm trừ |
+| Thuế hạch toán | Nợ 133 trừ Có 133; bỏ cặp với 3331 (khấu trừ cuối kỳ). Nợ 133 / Có 3331 là thuế nhập khẩu, tính riêng |
+| Tiền hàng hạch toán | Tổng dòng có Nợ khác 11x, 133, 331, 333, 334, 341 và Có khác 15x, 21x, 24x, 333 |
+
+Thuế hạch toán bằng thuế hóa đơn (có hoặc không cộng thuế nhập khẩu) thì qua, khác thì chặn (dòng 8 và 14 chỉ cảnh báo). Tiền hàng hạch toán bằng 0 thì cảnh báo; nhỏ hơn hóa đơn thì chặn; lớn hơn thì chặn khi chỉ có một dòng tiền hàng, cảnh báo khi có nhiều dòng. Chứng từ ghi sổ chỉ cảnh báo phần tiền hàng. Có dòng hóa đơn âm thì không kiểm tiền hàng. Phiếu Mua hàng do máy chủ sinh đủ từ một nguồn; loại chỉ có hóa đơn bán ra, Lưu chuyển nội bộ và Khấu hao không thuộc quy tắc này.
+
+**Trống Tiền hàng (quyết định SA, 23/12/2026).** Dòng hóa đơn mua vào có Tiền thuế hoặc Tổng tiền khác 0 mà để trống Tiền hàng thì chặn từ Gửi duyệt, câu "Nhập tiền hàng trên hóa đơn", vì sổ hóa đơn đang ghi tiền hàng rỗng (QA qn-45, kết quả kiểm lỗi lưu nháp hóa đơn). Nhập rõ số 0 vẫn hợp lệ.
+
+**Bước áp dụng.** Lưu nháp: máy chủ không chạy quy tắc này, màn nhập hiện câu nhắc. Gửi duyệt, ghi trực tiếp, Duyệt, Ký, Ghi sổ: chặn. Trả lại: không kiểm, phiếu lệch luôn trả về được. Phiếu đã ghi sổ không kiểm lại. Phiếu đã duyệt chưa ghi sổ bị lệch phải mở lại theo P03. Phiếu có phân bổ vẫn chặn khi lưu như P01, P02.
+
+**Tiền hàng gồm hoặc không gồm thuế nhập khẩu (bổ sung 24/12/2026, `TASK-FINAL-BE`).** Tiền hàng trên hóa đơn khớp khi bằng tổng tiền hàng hạch toán, hoặc bằng tổng đó cộng thuế nhập khẩu (các dòng ghi Có 3333). Ví dụ có Nợ 156 / Có 331: 1.000.000 và Nợ 156 / Có 3333: 50.000 thì hóa đơn ghi tiền hàng 1.000.000 hay 1.050.000 đều qua.
+
+**Thuế không khấu trừ bị nhập vào tiền hàng (bổ sung 24/12/2026, `TASK-FINAL-BE`).** Khi tiền hàng hạch toán lớn hơn hóa đơn đúng bằng thuế không khấu trừ của phiếu, câu báo là "Thuế không khấu trừ X được tự cộng khi ghi sổ. Hạch toán chỉ nhập tiền hàng Y, bỏ phần thuế." Mức chặn hay cảnh báo giữ như bảng trên.
+
+**Câu báo**, kèm TAB, dòng, trường, tiền tệ, kỳ vọng, thực tế, chênh lệch:
+
+| Lỗi | Ô được chọn | Câu báo mẫu |
+|---|---|---|
+| Chưa có dòng thuế | Hóa đơn mua vào, Tiền thuế | Hóa đơn có thuế 100.000 nhưng chưa có dòng Nợ 133. Thêm dòng thuế hoặc đánh dấu Không khấu trừ. |
+| Thuế khác | Hạch toán, dòng 133, Số tiền | Thuế trên hóa đơn là 100.000, hạch toán Nợ 133 là 99.999, lệch 1. |
+| Tiền hàng thiếu | Hạch toán, dòng tiền hàng đầu tiên, Số tiền | Tiền hàng trên hóa đơn là 1.000.000, hạch toán mới có 100. |
+| Tiền hàng thừa, một dòng | Như trên | Tiền hàng trên hóa đơn là 1.000.000, hạch toán là 10.000.000. Nếu có khoản không có hóa đơn, tách thành dòng riêng. |
+| Trống Tiền hàng | Hóa đơn mua vào, Tiền hàng | Nhập tiền hàng trên hóa đơn |
+
+Giữ E2 (152/1561 chưa có dòng kho chỉ cảnh báo). Quy tắc G6 của `FEAT-VOUCHER-ENTRY-01` (chỉ phiếu có dòng Không khấu trừ) được mở rộng bởi mục này. CT03 mới đủ một chiều: hóa đơn bán ra so với hạch toán chưa được kiểm.
+
 ## 3. #11 · FEAT-PARTNER-MERGE-01 (giữ nguyên)
 
 Một danh mục Đối tác, hai vai trò có thể cùng tồn tại, tìm theo chiều mua/bán và Xem tất cả theo SPEC nền. Giữ ID/mã tham chiếu, xử lý cặp trùng qua đối chiếu kế toán, không tự gộp theo tên hoặc mặc định coi chi nhánh cùng MST là cùng đối tượng. Giữ lọc, chọn nhanh, quyền và báo cáo 131/331 độc lập; chứng từ cũ phải truy về đúng đối tác. Đối soát trước/sau từng MST, đối tác, TK, số dư và phát sinh; thử với dữ liệu chung có sẵn, thiếu MST, chi nhánh, dữ liệu nhiều đơn vị. Nếu ánh xạ mơ hồ/tiền lệch thì không xác nhận chuyển; diễn tập quay lui không mất phát sinh mới. Không đổi approved contract.
@@ -75,6 +136,8 @@ F-07: OpeningBalances và C175–C180 của tab kho (C178 cột, C179 xuất, C1
 Kế toán chọn kỳ/kho/vật tư, xem trước tồn đầu, nhập, xuất, tồn cuối, tạm/chính thức/đã ghi, chênh so lần trước và bút toán; xác nhận mới ghi. Hiện giá vốn tham khảo tại ngày phiếu bên tồn; doanh thu và đơn giá bán không đổi; NXT có lượng và giá trị. Phương pháp đầu tiên là bình quân sau mỗi nhập; cấu hình đầu năm trước phát sinh, có lịch sử; không suy từ `tinh_gia_von`.
 
 **P04 (GV08–10):** bình quân tồn+nhập chia lượng tồn+nhập theo MST/năm/kho/thẻ/**TK tồn**, theo ngày hạch toán, nhập ngoài trước, xuất sau, cùng nhóm theo ID phiếu/dòng bất biến. Xuất từ nhiều TK tách lượng theo TK, tổng khớp dòng; giá gộp chỉ báo cáo, không dùng để ghi Có từng TK. Cặp chuyển xuất nguồn rồi nhập đích đúng trị giá từng phần, không tự tài trợ, chặn cặp thiếu/kho trùng/vòng không xác định. Trị giá nhập gồm phí và thuế không khấu trừ một lần; phí không tăng lượng, không còn tồn thì đưa vào danh sách cần phân bổ. Tính nội bộ tối thiểu 12 chữ số thập phân, HALF_UP khi ghi tiền, xuất hết lấy đúng giá trị còn lại. Giá vốn bán thường Nợ 632/Có TK tồn phù hợp; điều chuyển không tạo doanh thu. Không rõ TK, thiếu tồn đầu, lượng 0 còn giá trị không giải thích được thì chặn áp dụng, không tự gộp/đẩy dư. Khi có nhiều TK, tra giá tham khảo phải chọn TK, không ngầm dùng giá gộp. Trừ phần đã hạch toán đúng dòng; lần tính lại chỉ ghi chênh lệch có tham chiếu, không ghi trùng hoặc sửa đè. Giữ lần thành công gần nhất khi lỗi và đánh dấu cần tính lại; đảo bằng bút toán hợp lệ trong kỳ được phép.
+
+**Tồn đầu của mã chỉ có thẻ cũ (bổ sung 24/12/2026, `TASK-FINAL-BE`).** Mã chưa có thẻ vật tư trên portal lấy tồn đầu từ danh mục cũ, và chỉ cho đúng năm được ghi trên thẻ: mọi dòng của kho, mã, tài khoản đó phải ghi đúng năm đang tính. Có dòng để trống năm hoặc ghi năm khác thì chặn `opening_missing`, câu báo nêu năm, kho, mã cần khai và cách khai: Quản lý vật tư, sửa thẻ của mã ở kho đó, chọn Năm, nhập Lượng đầu kỳ và Giá trị đầu kỳ (số 0 là khai tồn bằng 0). Sửa tồn đầu thẻ cũ sau khi đã xem trước thì Áp dụng phải yêu cầu xem trước lại. Giới hạn hiện tại: một dòng thẻ cũ chỉ giữ một năm, khai năm sau sẽ thay số của năm trước, khi đó tính lại năm trước bị chặn cho đến khi khai lại.
 
 Nếu F3 cho tồn âm, dùng giá hợp lệ gần nhất theo TK với nhãn Giá tạm; chưa có giá thì hiện chưa xác định, không mặc định 0. Nhập bù áp giá nhập thực tế cho phần thiếu theo thứ tự phát sinh rồi tính lại phần dương; kho nhận giá tạm bị đánh dấu. Tính lại từ ngày ảnh hưởng sớm nhất, qua kho nhận và số chuyển năm nếu liên đới. Không sửa ngầm kỳ khóa; từ chối thay đổi gây tác động đến kỳ/năm đã chốt. Xác định toàn bộ phạm vi phụ thuộc trước khi trả dữ liệu; thiếu quyền bất kỳ kho nào thì từ chối toàn bộ cả giá tham khảo, xem trước, lịch sử, tải, áp dụng; không lộ tên hay số kho ẩn. Kiểm lại quyền và dữ liệu sau khóa. Không chốt kỳ/năm qua bất kỳ đường nào khi còn giá tạm, chưa tính, nguồn đổi, chạy lỗi/dở, thiếu ánh xạ hoặc chênh chưa ghi/đối soát từng TK sổ phụ/thẻ kho/sổ cái. Kiểm chốt trong cùng giao dịch với khóa phát sinh và giá vốn. F-08: áp cùng kiểm tra qua BookPeriods, C191 và BookAssignments (`PUT /api/commerce/workspaces/{wid}/units/{mst}/period` → `BookService.period → commerce.book_period_v1`, nhánh `purchase.period`), kể cả phát sinh làm bẩn giá vốn đồng thời.
 
@@ -110,6 +173,8 @@ T là lúc kích hoạt trial phía máy chủ; E = T + 14 ngày, nếu gia hạ
   F-04: C109 giữ `trial` boolean, xác định theo trial chưa chuyển đổi thay cho so hai ngày hết hạn. C108 bổ sung boolean và tóm tắt cho banner (ngày còn lại, mốc/5, trạng thái, khả năng ghi/xuất); C111 bổ sung boolean và tóm tắt trial trước nhánh member, vẫn ẩn chi tiết đơn, thanh toán và dữ liệu nhạy cảm. Gia hạn đồng bộ hạn trial và workspace. Với người có quyền thấy phạm vi, đang trial, sau +7, sau E và archived vẫn true; kích hoạt paid thành công mới false. Cả ba phản ánh cùng trạng thái DB và không thay kiểm quyền máy chủ.
 - In, sổ/báo cáo, Excel, CSV, PDF và xuất trực tiếp theo định dạng sản phẩm hỗ trợ phải được gắn **Bản dùng thử** cả trong `[T,E)` và `[E,A)`. Kiểm quyền khi tạo và tải (C130/C148/C179, xuất FE và danh sách chứng từ), chặn link cũ từ đúng A hoặc khi thu hồi quyền, không dùng lại cache sai trạng thái. Tệp mới sau kích hoạt không có dấu; không sửa tệp cũ. **P08:** dấu từng trang in/PDF, từng sheet Excel; CSV giữ nội dung tương thích, đóng ZIP có tên/dấu và tệp thông tin riêng, báo trước định dạng tải.
 - E-invoice, nộp tờ khai, ngân hàng chỉ trả **Đã gửi (mô phỏng)** trong trial; không phát sinh số hợp pháp, nộp thật, gửi nhà cung cấp hoặc đưa vào queue thật, kể cả gọi thẳng/job. Sau mua phải cấu hình và xác nhận gửi mới; không phát lại mô phỏng. Không đánh đồng kết nối nghiệp vụ với thanh toán mua gói.
+
+  **DEFERRED · Human duyệt 22/12/2026 (+07), áp dụng cho DT14.** Lý do: hiện chưa có đường gửi thật hóa đơn điện tử, tờ khai hoặc giao dịch ngân hàng cho bất kỳ gói nào (QA `qn-39` đối chiếu 200 route ngày 22/12/2026), nên chưa có luồng thật để thay bằng mô phỏng. Điều kiện mở lại: **bắt buộc hoàn thành và nghiệm thu DT14 trước khi mở bất kỳ kết nối thật nào cho workspace dùng thử**, kể cả mở riêng một trong ba loại. Đợt làm kết nối thật phải ghi DT14 là điều kiện chặn phát hành. Yêu cầu ở dòng trên vẫn còn hiệu lực, không bị xóa hoặc thay nội dung.
 
 F-08: kiểm E/A theo đồng hồ DB cho C115 gửi và C039 nhận lời mời, C128 `/units` và C112–C114 `/book-requests`; chặn ghi từ E kể cả lời mời cũ và gọi thẳng. C105 nhận Partner; `clients` là chiều riêng, bỏ mẫu, áp 10 khách/10 người. Đổi Basic ↔ Pro ↔ Partner kiểm mức dùng và mode/sổ hiện tại; không tự đổi mode theo tên gói. Thiếu ánh xạ được duyệt hoặc vượt hạn thì giữ dữ liệu/lượt theo P06. Link `/api/portal/shares/{id}` kể cả link cũ chịu cùng kiểm quyền và mốc, có dấu khi còn được đọc. C130 là ZIP NDJSON: đánh dấu gói và manifest, giữ định dạng NDJSON và xuất đủ dữ liệu C2–C4 theo quyền. Từ đúng A hoặc khi mất quyền, chặn mở link/tải kể cả đã tạo trước đó.
 
@@ -202,7 +267,7 @@ Giữ 57 AC gốc, cập nhật các ca bị ảnh hưởng và bổ sung AC R3 
 | DT11 | Đúng E chặn mọi ghi, vẫn xuất có dấu; mua ngày +10 mở đúng sổ, kỳ tính từ lúc kích hoạt; desktop/mobile. | S17-Z Z05/Z08/Z14 |
 | DT12 | Lab 7/11/13/E/+25/+31, gia hạn/reset; E+25 báo còn 5 ngày, A−1 giây đọc được, đúng A không đọc/xuất; 0 xóa thật; đủ 7 nhắc khi điều kiện đủ. | S17-Z Z05/Z07/Z13 |
 | DT13 | In/PDF/Excel/CSV/tải trực tiếp có dấu trong cả trial và đọc; sau mua tệp mới không dấu; thu hồi quyền/A chặn tải cũ. | S17-Z Z08; P08 |
-| DT14 | 3 tích hợp trả mô phỏng; 0 gửi ra ngoài/queue thật; sau mua 0 tự phát lại. | S17-Z Z09 |
+| DT14 | 3 tích hợp trả mô phỏng; 0 gửi ra ngoài/queue thật; sau mua 0 tự phát lại. **[DEFERRED 22/12/2026: chưa đạt, không tính PASS; phải xong trước khi mở kết nối thật cho workspace dùng thử, xem §7]** | S17-Z Z09 |
 | DT15 | Mini thu/chi → lãi lỗ tháng truy đúng khoản; người thứ 3 bị chặn. | S17-Z Z15; S17-M Mini |
 | DT16 | Pro mẫu 3 đơn vị riêng, thêm đơn vị thứ hai và đổi quyền không lẫn sổ; chặn đơn vị 6 và người 21. | S17-Z Z16/Z19; S17-M Pro |
 | DT17 | Partner thấy ≥3 khách mẫu, giao đúng khách, chặn khách 11 và người 11; hết hạn không ghi và không chuyển sổ sang trial khác. | S17-Z Z16/Z19; S17-M Partner |

@@ -136,7 +136,7 @@ Dạng số `PC26-2`, STT khi ghi sổ, bộ đếm theo đơn vị, loại và 
 - **G3.** Đánh dấu theo từng dòng hóa đơn mua vào. Dòng này không tạo Nợ 1331.
 - **G4.** Tiền thuế cộng vào giá trị hàng nhập theo tỷ lệ thành tiền, phần lẻ do làm tròn vào dòng lớn nhất. Nếu không qua kho thì cộng vào một dòng Nợ chi phí do người nhập chọn.
 - **G5.** Bỏ hoặc đánh dấu lại nhiều lần cho cùng kết quả, không cộng thuế hai lần.
-- **G6.** Máy chủ từ chối nếu tổng Nợ 133 lớn hơn thuế được khấu trừ, hoặc tổng thuế đã phân bổ khác tổng thuế không khấu trừ. Quy tắc này chỉ áp dụng cho phiếu có ít nhất một dòng không khấu trừ.
+- **G6.** Máy chủ từ chối nếu tổng Nợ 133 lớn hơn thuế được khấu trừ, hoặc tổng thuế đã phân bổ khác tổng thuế không khấu trừ. Quy tắc này chỉ áp dụng cho phiếu có ít nhất một dòng không khấu trừ. *(Human duyệt 23/12/2026: phạm vi so hóa đơn mua vào với hạch toán được mở rộng cho mọi phiếu từ bước Gửi duyệt, xem mục CT03 trong [SPEC FEAT-BA-1712](../FEAT-BA-1712/SPEC.md).)*
 - **G7.** Tờ khai 01/GTGT: `[24]` giữ toàn bộ thuế mua vào, `[25]` chỉ nhận thuế được khấu trừ. Màn Hóa đơn và CSV có thêm cột "Khấu trừ".
 
 **Chờ phát hành**
