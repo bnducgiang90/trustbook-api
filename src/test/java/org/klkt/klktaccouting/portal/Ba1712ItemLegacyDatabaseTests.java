@@ -291,14 +291,87 @@ class Ba1712ItemLegacyDatabaseTests {
         assertEquals("16", scalar("select trim_scale(closing_qty)::text from portal_v2.inventory_rows_v2('" + mst
                 + "','2026-01-01','2026-01-31') where code='B1' and warehouse='K1'"));
 
-        var preview = one("portal_v2.cost_preview_v1", params("boss").put("from", "2026-01-01").put("to", "2026-01-31"));
+        assertEquals("opening_missing", preview("2026").get("blockers").get(0).get("code").asText());
+        onCatalogueScreen("A1", 2026, "5", "500000");
+        var preview = preview("2026");
         assertTrue(preview.get("blockers").isEmpty(), preview.get("blockers").toString());
-        var applied = one("portal_v2.cost_apply_v1", params("boss").put("id", preview.get("id").asText())
-                .put("requestId", UUID.randomUUID().toString()).put("version", 1)
-                .put("sourceVersion", preview.get("sourceVersion").asText()));
+        var applied = one("portal_v2.cost_apply_v1", applyRequest(preview));
         assertEquals("applied", applied.get("state").asText());
         assertEquals("400000", scalar("select trim_scale(sum(thanh_tien))::text from public.tblchungtu_dtl_xuatvattu "
                 + "where mst='" + mst + "' and ma_vattu='B1'"));
+    }
+
+    /** The old catalogue screen ("Quản lý vật tư"): one row per account, warehouse, group and code, holding one year. */
+    private void onCatalogueScreen(String code, int year, String qty, String amount) throws Exception {
+        var row = json.createObjectNode().put("table_code", "tbldmvattu_hanghoa").put("sohieutk", "156").put("ma_kho", "K1")
+                .put("ma_nhom", "CU").put("ma_vattu", code).put("ten_vattu", "Hang " + code).put("dvt", "cai")
+                .put("nam", year).put("luong_dau_ky", qty).put("gia_tri_dau_ky", amount).put("trang_thai", 1);
+        row.putObject("user").put("tax_code", mst);
+        try (var st = db.prepareStatement("call public.sp_cate_upsert(?::text, null)")) {
+            st.setString(1, row.toString());
+            st.execute();
+        }
+    }
+
+    private JsonNode preview(String year) throws Exception {
+        return one("portal_v2.cost_preview_v1", params("boss").put("from", year + "-01-01").put("to", year + "-01-31"));
+    }
+
+    private ObjectNode applyRequest(JsonNode preview) {
+        return params("boss").put("id", preview.get("id").asText()).put("requestId", UUID.randomUUID().toString())
+                .put("version", 1).put("sourceVersion", preview.get("sourceVersion").asText());
+    }
+
+    private void postIn2027(ObjectNode request) throws Exception {
+        request.put("year", "2027");
+        one("portal_v2.review_submit_v1", request);
+        var decide = params("boss").put("id", request.get("id").asText()).put("year", "2027").put("validReason", true);
+        one("portal_v2.review_decide_v1", decide.deepCopy().put("version", 1).put("action", "approve"));
+        one("portal_v2.review_decide_v1", decide.deepCopy().put("version", 2).put("action", "post"));
+    }
+
+    private void year2027() throws SQLException {
+        execute("insert into purchase.period(mst,month,is_open) values ('" + mst + "','2027-01-01',true)");
+        execute("insert into public.tbldmnamtaichinh(mst,namtc,trang_thai) values ('" + mst + "',2027,1)");
+    }
+
+    private static final String NO_OPENING = "Chưa xác nhận tồn đầu kỳ năm %s cho vật tư A1 kho K1 TK 156. "
+            + "Vào Quản lý vật tư, sửa thẻ của mã này ở kho K1: chọn Năm %s, nhập Lượng đầu kỳ và Giá trị đầu kỳ.";
+
+    // REVIEW-ITEM38 C1: a card without a year is not the opening of every year.
+    @Test void aCardWithoutAYearIsNoOpeningForAnyYear() throws Exception {
+        year2027();
+        oldCard(mst, "K1", "A1", "null", "5", "500000", 1);
+        postVoucher(stockVoucher(false, "2026-01-11", "K1", "A1", 5, 500_000));
+        postIn2027(stockVoucher(true, "2027-01-05", "K1", "A1", 10, 3_000_000));
+        postIn2027(stockVoucher(false, "2027-01-06", "K1", "A1", 5, 1_000_000));
+        for (String year : new String[] {"2026", "2027"}) {
+            var blockers = preview(year).get("blockers");
+            assertEquals("opening_missing", blockers.path(0).path("code").asText(), year + " " + blockers);
+            assertEquals(NO_OPENING.formatted(year, year), blockers.get(0).get("message").asText());
+        }
+        // One row stating the year does not speak for another row of the same stock without one.
+        execute("insert into public.tbldmvattu_hanghoa(mst,sohieutk,ma_kho,ma_nhom,ma_vattu,ten_vattu,dvt,nam,luong_dau_ky,"
+                + "gia_tri_dau_ky,trang_thai) values ('" + mst + "','156','K1','KHAC','A1','Hang A1','cai',2027,1,100000,1)");
+        assertEquals("opening_missing", preview("2027").get("blockers").path(0).path("code").asText());
+    }
+
+    @Test void theStatedYearIsUsedOnceAndAnEditAfterThePreviewIsCaught() throws Exception {
+        year2027();
+        oldCard(mst, "K1", "A1", "null", "5", "500000", 1);
+        postVoucher(stockVoucher(false, "2026-01-11", "K1", "A1", 5, 500_000));
+        onCatalogueScreen("A1", 2026, "5", "500000");
+        var first = preview("2026");
+        assertTrue(first.get("blockers").isEmpty(), first.get("blockers").toString());
+        onCatalogueScreen("A1", 2026, "5", "750000");
+        assertEquals("preview_stale", fails("portal_v2.cost_apply_v1", applyRequest(first)).get("code").asText());
+        var second = preview("2026");
+        assertEquals("applied", one("portal_v2.cost_apply_v1", applyRequest(second)).get("state").asText());
+        assertEquals("750000", scalar("select trim_scale(sum(thanh_tien))::text from public.tblchungtu_dtl_xuatvattu "
+                + "where mst='" + mst + "' and ma_vattu='A1'"));
+        // The next year does not start again from this card.
+        postIn2027(stockVoucher(true, "2027-01-05", "K1", "A1", 10, 3_000_000));
+        assertEquals("opening_missing", preview("2027").get("blockers").path(0).path("code").asText());
     }
 
     @Test void aCardAddedOnTheCatalogueScreenShowsAtOnce() throws Exception {
