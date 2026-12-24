@@ -106,6 +106,8 @@ POST /api/commerce/cash/{mst}
 POST /api/commerce/cash/{mst}/dues
 POST /api/commerce/consultation
 POST /api/commerce/invitations/{id}/accept
+POST /api/commerce/ops/activations/{id}/refund
+POST /api/commerce/ops/activations/{id}/refund/decide
 POST /api/commerce/ops/activations/{id}/retry
 POST /api/commerce/ops/bank-accounts
 POST /api/commerce/ops/bank-accounts/{id}/decide

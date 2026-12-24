@@ -50,16 +50,4 @@ public class TrialRepository {
     public JsonNode notices(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("commerce.trial_notices_v2", Map.of("p_params", params.toString()));
     }
-
-    public JsonNode refundPropose(JsonNode params) throws SQLException {
-        return database.executeProcedureToJson("commerce.refund_propose_v1", Map.of("p_params", params.toString()));
-    }
-
-    public JsonNode refundApprove(JsonNode params) throws SQLException {
-        return database.executeProcedureToJson("commerce.refund_approve_v1", Map.of("p_params", params.toString()));
-    }
-
-    public JsonNode refundConfirm(JsonNode params) throws SQLException {
-        return database.executeProcedureToJson("commerce.refund_confirm_v1", Map.of("p_params", params.toString()));
-    }
 }

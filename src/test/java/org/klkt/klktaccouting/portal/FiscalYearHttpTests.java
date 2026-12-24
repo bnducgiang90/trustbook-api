@@ -265,7 +265,8 @@ class FiscalYearHttpTests {
         for (String field : new String[]{"nguyengia", "haomon_luyke", "soluong_dauky"}) {
             var changed = row("table_code", "tbldmtaisan", "sohieutk", "211", "ma_kho", "KTS", "ma_nhom", "N1", "ma_taisan", "TS1",
                     "nguyengia", 10000000, "haomon_luyke", 2000000, "soluong_dauky", 1).put(field, 7);
-            assertRefused(dm("upsert", manager, a, now, changed), "upsert asset " + field);
+            // As an edit: sending an existing code as an addition is answered as a taken code.
+            assertRefused(dm("upsert", manager, a, now, changed.deepCopy().put("is_new", false)), "upsert asset " + field);
             assertRefused(dm("update", manager, a, now, changed), "update asset " + field);
         }
         // A year the session carries without the header is checked the same way.
@@ -288,7 +289,8 @@ class FiscalYearHttpTests {
         assertEquals("Tiền tại quỹ", scalar("select ten_tk from public.tbldmtaikhoan where mst='" + a + "' and sohieutk='111'"));
         assertOk(importRows(manager, a, now, "accounts", "add", row("sohieutk", "111Z", "ten_tk", "Con mới", "du_no_dau_ky", 0)), "zero account");
         assertOk(importRows(manager, a, now, "assets", "update", asset("TS1", "Máy đổi tên")), "asset rename");
-        assertOk(importRows(manager, a, now, "assets", "add", asset("TS2", "Máy mới").put("nguyengia", 7000000)), "new asset");
+        refusedAsNewCard(importRows(manager, a, now, "assets", "add", asset("TS2", "Máy mới").put("nguyengia", 7000000)), "new asset");
+        assertOk(importRows(manager, a, now, "assets", "add", asset("TS2", "Máy mới")), "new asset without figures");
         assertEquals("Máy đổi tên", scalar("select ten_taisan from public.tbldmtaisan where mst='" + a + "' and ma_taisan='TS1'"));
 
         // The generic catalog never writes the three tables, in any year; other tables stay writable.
@@ -327,7 +329,7 @@ class FiscalYearHttpTests {
         assertEquals(200, addYear(manager, a, now).status());
         assertOk(importRows(manager, a, now, "accounts", "add",
                 row("sohieutk", "1111Z", "ten_tk", "Con của 111", "sohieutk_cha", "111", "du_no_dau_ky", 0)), "child account");
-        assertOk(importRows(manager, a, now, "assets", "add", asset("MOI", "Mua trong năm mới").put("nguyengia", 7000000)), "new asset");
+        assertOk(importRows(manager, a, now, "assets", "add", asset("MOI", "Mua trong năm mới")), "new asset");
         var state = send(HttpMethod.GET, "/api/portal/opening", manager, a, now, null);
         assertEquals(0, state.body().path("issues").size(), state.body().path("issues").toString());
         assertEquals(first, state.body().path("firstYear").asInt());
@@ -337,9 +339,9 @@ class FiscalYearHttpTests {
         assertEquals("100000000", scalar("select du_no_dau_ky::bigint from public.tbldmtaikhoan where mst='" + a + "' and sohieutk='111'"));
         assertEquals(String.valueOf(now), scalar("select string_agg(year::text, ',') from portal_v2.opening_lock where mst='" + a + "'"));
 
-        // FY36, behaviour that predates this feature: once openings are locked, a new asset with a cost is refused.
-        var afterLock = importRows(manager, a, now, "assets", "add", asset("SAU", "Sau khi chốt").put("nguyengia", 1000000));
-        System.out.println("FY36 new asset after lock: HTTP " + afterLock.status() + " " + afterLock.message());
+        // FY36: after the lock of a later year a new card is still added, without opening figures.
+        refusedAsNewCard(importRows(manager, a, now, "assets", "add", asset("SAU", "Sau khi chốt").put("nguyengia", 1000000)), "after lock");
+        assertOk(importRows(manager, a, now, "assets", "add", asset("SAU", "Sau khi chốt")), "after lock");
     }
 
     // FY25
@@ -636,7 +638,160 @@ class FiscalYearHttpTests {
         assertEquals(0, none.path("items").size(), none.toString());
     }
 
+    // FEAT-BA-1712 FIX-B: detail codes may hold letters.
+    @Test void detailCodesWithLettersAreListedAfterTheNumbersInTheirOldOrder() throws Exception {
+        String a = unit(now);
+        var manager = user(a, "manager");
+        for (String code : new String[]{"10", "KH01", "2", "100", "AB", "007"}) {
+            execute("insert into public.tbldmtaikhoan_chitiet(mst,sohieutk,ma_chitiet,ten_chitiet,su_dung,trang_thai)"
+                    + " values ('" + a + "','131','" + code + "','Chi tiết " + code + "',true,1)");
+        }
+        var all = dm("search", manager, a, now, row("table_code", "tbldmtaikhoan_chitiet", "sohieutk", "131"));
+        assertEquals(200, all.status(), all.body().toString());
+        assertEquals(List.of("2", "007", "10", "100", "AB", "KH01"), all.body().findValuesAsText("ma_chitiet"));
+        var second = dm("search", manager, a, now,
+                row("table_code", "tbldmtaikhoan_chitiet", "sohieutk", "131", "page", 2, "pageSize", 3));
+        assertEquals(List.of("100", "AB", "KH01"), second.body().findValuesAsText("ma_chitiet"), second.body().toString());
+        assertEquals(6, second.body().path("data").path("total").asInt());
+    }
+
+    // FEAT-BA-1712 FIX-B: a code that is taken is reported as taken, in any year.
+    @Test void aTakenAssetCodeIsReportedAsTakenInALaterYear() throws Exception {
+        String a = unit(now - 3, now - 2, now - 1);
+        warehouse(a);
+        execute("insert into public.tbldmtaisan(mst,sohieutk,ma_kho,ma_nhom,ma_taisan,ten_taisan,dvt,nguyengia,trang_thai)"
+                + " values ('" + a + "','211','KTS','N1','TS1','Máy một','cái',10000000,1),"
+                + "('" + a + "','211','KTS','N1','CU','Máy cũ','cái',4000000,0)");
+        var manager = user(a, "manager");
+        assertEquals(200, addYear(manager, a, now).status());
+
+        for (ObjectNode again : new ObjectNode[]{assetBody("TS1", "Khác"), assetBody("TS1", "Khác").put("nguyengia", 5),
+                assetBody("TS1", "Khác").put("is_new", true)}) {
+            var reply = dm("upsert", manager, a, now, again);
+            assertEquals(409, reply.status(), reply.body().toString());
+            assertTrue(reply.body().path("errorMessage").asText().startsWith("Mã tài sản đã có"), reply.body().toString());
+        }
+        // A code no longer in use is not "taken", but its row is not overwritten.
+        var retired = dm("upsert", manager, a, now, assetBody("CU", "Ghi đè").put("nguyengia", 5));
+        assertEquals("asset_retired", retired.code(), retired.body().toString());
+        assertOk(dm("upsert", manager, a, now, assetBody("MOI", "Mua mới")), "new code");
+        assertEquals("CU:Máy cũ:4000000,MOI:Mua mới:0,TS1:Máy một:10000000",
+                scalar("select string_agg(ma_taisan||':'||ten_taisan||':'||coalesce(nguyengia,0)::bigint, ',' order by ma_taisan)"
+                        + " from public.tbldmtaisan where mst='" + a + "'"));
+    }
+
+    // FEAT-BA-1712 FIX-B: bad dates and numbers are answered with 400, empty means no value.
+    @Test void assetDatesAndNumbersAreCheckedBeforeSaving() throws Exception {
+        int first = now - 1;
+        String a = unit(first);
+        warehouse(a);
+        var manager = user(a, "manager");
+        String count = "select count(*) from public.tbldmtaisan where mst='" + a + "'";
+
+        String[][] dates = {{"ngaylap_the", "Ngày lập thẻ"}, {"ngay_bienban_bangiao", "Ngày biên bản bàn giao"},
+                {"ngay_dieuchinh", "Ngày điều chỉnh"}};
+        for (String[] date : dates) {
+            for (Object wrong : new Object[]{"10/05/2026", "2026-02-30", "2026-13-01", "abc", "2026-05-10T99:00",
+                    "0000-01-01", "2026-05-10 xyz", 20260510, true}) {
+                refusedAsBad(manager, a, date[0], wrong, date[1] + " không hợp lệ.");
+            }
+        }
+        String[][] numbers = {{"soluong_dauky", "Số lượng đầu kỳ phải là số."}, {"nguyengia", "Nguyên giá phải là số."},
+                {"haomon_luyke", "Hao mòn lũy kế phải là số."}, {"giatri_conlai", "Giá trị còn lại phải là số."},
+                {"so_nam_phanbo", "Số năm phân bổ phải là số."}, {"nam_sanxuat", "Năm sản xuất phải là số nguyên."},
+                {"sothang_phanbo", "Số tháng phân bổ phải là số nguyên."}, {"trang_thai", "Trạng thái phải là số nguyên."}};
+        for (String[] number : numbers) {
+            for (Object wrong : new Object[]{"abc", "1,000", "NaN", "1e999999", true, Map.of()}) {
+                refusedAsBad(manager, a, number[0], wrong, number[1]);
+            }
+        }
+        for (Object wrong : new Object[]{1.5, "2020.5", 3_000_000_000L}) {
+            refusedAsBad(manager, a, "nam_sanxuat", wrong, "Năm sản xuất phải là số nguyên.");
+        }
+        refusedAsBad(manager, a, "trang_thai", 40_000, "Trạng thái phải là số nguyên.");
+        assertEquals("0", scalar(count));
+
+        String stored = "select concat_ws('|', coalesce(soluong_dauky::bigint::text,'-'), coalesce(nguyengia::bigint::text,'-'),"
+                + " coalesce(haomon_luyke::bigint::text,'-'), coalesce(giatri_conlai::bigint::text,'-'),"
+                + " coalesce(so_nam_phanbo::bigint::text,'-'), coalesce(nam_sanxuat::text,'-'),"
+                + " coalesce(sothang_phanbo::text,'-'), trang_thai) from public.tbldmtaisan where mst='" + a + "' and ma_taisan='";
+        var blank = assetBody("TRONG", "Để trống");
+        for (String[] number : numbers) blank.put(number[0], " ");
+        assertOk(dm("upsert", manager, a, first, blank), "blank numbers");
+        assertEquals("-|-|-|-|-|-|-|1", scalar(stored + "TRONG'"));
+
+        var text = assetBody("TS1", "Máy một").put("soluong_dauky", "1").put("nguyengia", " 10000000 ")
+                .put("haomon_luyke", 2000000).put("giatri_conlai", "8000000").put("so_nam_phanbo", "3")
+                .put("nam_sanxuat", "2020").put("sothang_phanbo", 36.0).put("trang_thai", 1);
+        assertOk(dm("upsert", manager, a, first, text), "numbers as text");
+        assertEquals("1|10000000|2000000|8000000|3|2020|36|1", scalar(stored + "TS1'"));
+
+        // What the screen sends after the user empties a box: null removes the old value, a field not sent stays.
+        var cleared = assetBody("TS1", "Máy một").put("is_new", false);
+        for (String field : new String[]{"nguyengia", "giatri_conlai", "nam_sanxuat"}) cleared.putNull(field);
+        cleared.put("sothang_phanbo", "");
+        assertOk(dm("upsert", manager, a, first, cleared), "cleared");
+        assertEquals("1|-|2000000|-|3|-|-|1", scalar(stored + "TS1'"));
+
+        // In a later year emptying an opening figure is a change of that figure.
+        assertEquals(200, addYear(manager, a, now).status());
+        assertRefused(dm("upsert", manager, a, now, assetBody("TS1", "Máy một").put("is_new", false).putNull("haomon_luyke")),
+                "clearing an opening figure");
+        assertEquals("1|-|2000000|-|3|-|-|1", scalar(stored + "TS1'"));
+    }
+
+    private void refusedAsBad(Actor manager, String mst, String field, Object value, String message) throws Exception {
+        var body = assetBody("SAI", "Sai");
+        body.set(field, json.valueToTree(value));
+        var reply = dm("upsert", manager, mst, now - 1, body);
+        assertEquals(400, reply.status(), field + " " + value + " " + reply.body());
+        assertEquals(message, reply.message(), field + " " + value);
+    }
+
     // ---- fixtures
+
+    private static final String[] ASSET_FIGURES = {"nguyengia", "haomon_luyke", "soluong_dauky", "giatri_conlai"};
+
+    /** TS1 carries opening figures, CU0 is an old card without any. */
+    private void storedAssets(String mst) throws SQLException {
+        execute("insert into public.tbldmtaisan(mst,sohieutk,ma_kho,ma_nhom,ma_taisan,ten_taisan,dvt,soluong_dauky,nguyengia,haomon_luyke,giatri_conlai,trang_thai)"
+                + " values ('" + mst + "','211','KTS','N1','TS1','Máy một','cái',1,10000000,2000000,8000000,1),"
+                + "('" + mst + "','211','KTS','N1','CU0','Thẻ cũ','cái',null,null,null,null,1)");
+    }
+
+    /** The edit form of TS1: it sends the stored figures back. */
+    private ObjectNode storedEdit(String name) {
+        return assetBody("TS1", name).put("is_new", false).put("soluong_dauky", 1).put("nguyengia", 10_000_000)
+                .put("haomon_luyke", 2_000_000).put("giatri_conlai", 8_000_000);
+    }
+
+    private String figures(String mst, String code) throws SQLException {
+        return scalar("select concat_ws('|',ten_taisan,coalesce(soluong_dauky,0)::bigint,coalesce(nguyengia,0)::bigint,"
+                + "coalesce(haomon_luyke,0)::bigint,coalesce(giatri_conlai,0)::bigint)"
+                + " from public.tbldmtaisan where mst='" + mst + "' and ma_taisan='" + code + "'");
+    }
+
+    private void lock(String mst, int year) throws SQLException {
+        execute("insert into portal_v2.opening_lock(mst,year,locked_by,locked_at) values ('" + mst + "'," + year + ",'fy',now())");
+    }
+
+    private void refusedAsNewCard(Reply reply, String what) {
+        assertEquals(409, reply.status(), what + ": " + reply.body());
+        assertEquals("asset_new_card_figures", reply.code(), what + ": " + reply.body());
+        assertTrue(reply.message().startsWith("Thẻ tài sản mới để trống"), what + ": " + reply.body());
+    }
+
+    private ObjectNode assetQuery() {
+        return row("table_code", "tbldmtaisan", "sohieutk", "211", "ma_kho", "", "ma_nhom", "", "ten_taisan", "");
+    }
+
+    private void assertOpeningFigures(Actor actor, String mst, int year, boolean editable, int first, String start) throws Exception {
+        var reply = dm("search", actor, mst, year, assetQuery());
+        assertOk(reply, "search " + year);
+        var state = reply.body().path("data").path("openingFigures");
+        assertEquals(json.createObjectNode().put("editable", editable).put("firstYear", first).put("startDate", start),
+                state, year + " " + reply.body());
+    }
 
     private ObjectNode assetBody(String code, String name) {
         return asset(code, name).put("table_code", "tbldmtaisan");
@@ -734,6 +889,133 @@ class FiscalYearHttpTests {
         names.add(columns[0]);
         execute("insert into public.k_metadata(table_name,columns,column_types,column_primarys,created_by,status) values ('" + table
                 + "','" + map + "','{}','" + names + "','fy-test',1)");
+    }
+
+    // FEAT-BA-1712: a new card carries no opening figure once the first year of the books is locked.
+    @Test void newCardsCarryNoFiguresOnceTheFirstYearIsLocked() throws Exception {
+        String a = unit(now);
+        chart(a);
+        warehouse(a);
+        storedAssets(a);
+        var manager = user(a, "manager");
+        lock(a, now);
+
+        for (String field : ASSET_FIGURES) {
+            refusedAsNewCard(dm("upsert", manager, a, now, assetBody("MOI", "Máy mới").put(field, 1)), "upsert " + field);
+        }
+        refusedAsNewCard(importRows(manager, a, now, "assets", "add", asset("MOI", "Máy mới").put("nguyengia", 5)), "import");
+        var blank = assetBody("MOI", "Máy mới").put("nguyengia", 0).put("haomon_luyke", 0).put("soluong_dauky", 0).put("giatri_conlai", "");
+        assertOk(dm("upsert", manager, a, now, blank), "a new card without figures");
+
+        // The stored card: a new name passes, its figures do not move.
+        assertOk(dm("upsert", manager, a, now, storedEdit("Máy đổi tên")), "rename with the stored figures");
+        assertOk(importRows(manager, a, now, "assets", "update", asset("TS1", "Máy đổi tiếp")), "import rename");
+        for (String field : ASSET_FIGURES) {
+            var reply = dm("upsert", manager, a, now, storedEdit("Máy đổi tiếp").put(field, 7));
+            assertEquals(409, reply.status(), field + " " + reply.body());
+            assertEquals("opening_locked", reply.code(), field + " " + reply.body());
+        }
+        var imported = importRows(manager, a, now, "assets", "update", asset("TS1", "Máy đổi tiếp").put("nguyengia", 7));
+        assertEquals(409, imported.status(), imported.body().toString());
+        assertEquals("Máy đổi tiếp|1|10000000|2000000|8000000", figures(a, "TS1"));
+        // An old card still gets the quantity it never had.
+        assertOk(dm("upsert", manager, a, now, assetBody("CU0", "Thẻ cũ").put("is_new", false).put("soluong_dauky", 3)), "fill quantity");
+        assertEquals("Thẻ cũ|3|0|0|0", figures(a, "CU0"));
+
+        // Reopened, the first year takes figures again.
+        execute("delete from portal_v2.opening_lock where mst='" + a + "'");
+        assertOk(dm("upsert", manager, a, now, assetBody("SAU", "Mở lại").put("nguyengia", 5).put("soluong_dauky", 1)), "reopened");
+    }
+
+    @Test void onlyTheLockOfTheFirstYearClosesAssetCards() throws Exception {
+        String a = unit(now - 1, now);
+        openingDate(a, now - 1);
+        warehouse(a);
+        storedAssets(a);
+        var manager = user(a, "manager");
+        lock(a, now);
+
+        assertOk(dm("upsert", manager, a, now - 1, assetBody("MOI", "Máy mới").put("nguyengia", 5)), "new card");
+        assertOk(dm("upsert", manager, a, now - 1, storedEdit("Máy một").put("nguyengia", 11_000_000)), "edit cost");
+        assertEquals("Máy một|1|11000000|2000000|8000000", figures(a, "TS1"));
+    }
+
+    @Test void aLaterYearTakesNewCardsOnlyWithoutFigures() throws Exception {
+        String a = unit(now - 1, now);
+        chart(a);
+        openingDate(a, now - 1);
+        warehouse(a);
+        storedAssets(a);
+        var manager = user(a, "manager");
+
+        for (String field : ASSET_FIGURES) {
+            refusedAsNewCard(dm("upsert", manager, a, now, assetBody("MOI", "Máy mới").put(field, 1)), "upsert " + field);
+            refusedAsNewCard(dm("update", manager, a, now, assetBody("MOI", "Máy mới").put(field, 1)), "update " + field);
+        }
+        refusedAsNewCard(importRows(manager, a, now, "assets", "add", asset("MOI", "Máy mới").put("haomon_luyke", 5)), "import");
+        assertOk(importRows(manager, a, now, "assets", "add", asset("MOI", "Máy mới")), "a new card without figures");
+        assertRefused(dm("upsert", manager, a, now, storedEdit("Máy một").put("giatri_conlai", 7)), "remaining value");
+        assertOk(dm("upsert", manager, a, now, assetBody("CU0", "Thẻ cũ").put("is_new", false).put("soluong_dauky", 3)), "fill quantity");
+        assertRefused(dm("upsert", manager, a, now, assetBody("CU0", "Thẻ cũ").put("is_new", false).put("soluong_dauky", 4)), "change quantity");
+        assertEquals("Thẻ cũ|3|0|0|0", figures(a, "CU0"));
+        assertEquals("Máy một|1|10000000|2000000|8000000", figures(a, "TS1"));
+    }
+
+    // L1: adding under the key of a retired asset used to overwrite that row.
+    @Test void theKeyOfARetiredAssetIsNotOverwritten() throws Exception {
+        String a = unit(now);
+        warehouse(a);
+        storedAssets(a);
+        execute("update public.tbldmtaisan set trang_thai=0 where mst='" + a + "' and ma_taisan='TS1'");
+        var manager = user(a, "manager");
+
+        for (ObjectNode again : new ObjectNode[]{assetBody("TS1", "Ghi đè"), assetBody("TS1", "Ghi đè").put("is_new", true)}) {
+            var reply = dm("upsert", manager, a, now, again);
+            assertEquals(409, reply.status(), reply.body().toString());
+            assertEquals("asset_retired", reply.code());
+            assertEquals("Mã này thuộc tài sản đã ngừng dùng. Chọn mã khác hoặc mở lại tài sản cũ.", reply.message());
+            assertEquals(reply.message(), reply.body().path("errorMessage").asText());
+        }
+        assertEquals("Máy một|1|10000000|2000000|8000000", figures(a, "TS1"));
+        assertEquals("0", scalar("select trang_thai from public.tbldmtaisan where mst='" + a + "' and ma_taisan='TS1'"));
+        // Another key with the same code writes another row, as before.
+        assertOk(dm("upsert", manager, a, now, assetBody("TS1", "Nhóm khác").put("ma_nhom", "N2")), "another group");
+    }
+
+    @Test void theAssetSearchSaysWhetherFiguresAreOpen() throws Exception {
+        String a = unit(now - 1, now);
+        openingDate(a, now - 1);
+        var manager = user(a, "manager");
+        String start = (now - 1) + "-01-01";
+
+        assertOpeningFigures(manager, a, now - 1, true, now - 1, start);
+        assertOpeningFigures(manager, a, now, false, now - 1, start);
+        lock(a, now);
+        assertOpeningFigures(manager, a, now - 1, true, now - 1, start);
+        lock(a, now - 1);
+        assertOpeningFigures(manager, a, now - 1, false, now - 1, start);
+    }
+
+    // B-3: every page of the asset list follows one order.
+    @Test void theAssetListPagesInOneStableOrder() throws Exception {
+        String a = unit(now);
+        var expected = new ArrayList<String>();
+        for (int i = 29; i >= 0; i--) {
+            String code = String.format("P%02d", i);
+            expected.add(0, code);
+            execute("insert into public.tbldmtaisan(mst,sohieutk,ma_kho,ma_nhom,ma_taisan,ten_taisan,dvt,trang_thai)"
+                    + " values ('" + a + "','211','KTS','N1','" + code + "','Máy','cái',1)");
+        }
+        var manager = user(a, "manager");
+        for (String path : new String[]{"search", "get-list"}) {
+            var seen = new ArrayList<String>();
+            for (int page = 1; page <= 5; page++) {
+                var reply = dm(path, manager, a, now, assetQuery().put("page", page).put("pageSize", 7));
+                assertOk(reply, path);
+                seen.addAll(reply.body().path("data").path("items").findValuesAsText("ma_taisan"));
+            }
+            assertEquals(expected, seen, path);
+        }
     }
 
     // ---- requests

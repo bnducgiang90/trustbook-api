@@ -193,6 +193,13 @@ WITH cfg AS (
     FROM banra b CROSS JOIN ok o
     WHERE EXISTS (SELECT FROM pubtab t WHERE t.relname = 'tblchungtu_dtl_hoadon_banra')
     UNION ALL
+    -- Dòng xuất kho: tính giá vốn chỉ sửa đơn giá và thành tiền; mọi cột khác vẫn cấm sửa.
+    SELECT 'Cột public.tblchungtu_dtl_xuatvattu', c.attname::text, 'UPDATE', c.attname IN ('don_gia', 'thanh_tien'),
+           has_column_privilege(o.rid, t.oid, c.attnum, 'UPDATE'), NULL, false, NULL,
+           CASE WHEN c.attname IN ('don_gia', 'thanh_tien') THEN 'Áp dụng giá vốn' ELSE 'Cột chỉ ghi lúc ghi sổ' END
+    FROM pubtab t JOIN pg_attribute c ON c.attrelid = t.oid AND c.attnum > 0 AND NOT c.attisdropped CROSS JOIN ok o
+    WHERE t.relname = 'tblchungtu_dtl_xuatvattu'
+    UNION ALL
     -- Sequence.
     SELECT 'Sequence ' || n.nspname, count(*) || ' sequence', 'USAGE, SELECT', true,
            bool_and(has_sequence_privilege(o.rid, c.oid, 'USAGE') AND has_sequence_privilege(o.rid, c.oid, 'SELECT')),

@@ -67,6 +67,10 @@ public class CateRepository {
         return database.executeProcedureToJson("portal_v2.partner_profile_sync_v1", Map.of("p_params", params.toString()));
     }
 
+    public JsonNode assetOpeningState(JsonNode params) throws SQLException {
+        return database.executeProcedureToJson("portal_v2.asset_opening_state_v1", Map.of("p_params",params.toString()));
+    }
+
     public JsonNode assetRow(JsonNode params) throws SQLException {
         return database.executeProcedureToJson("portal_v2.asset_row_v1", Map.of("p_params",params.toString()));
     }

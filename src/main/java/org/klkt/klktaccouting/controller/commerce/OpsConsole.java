@@ -66,6 +66,22 @@ public class OpsConsole {
         return service.retry(scope);
     }
 
+    @PostMapping("/activations/{id}/refund")
+    public JsonNode proposeRefund(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody JsonNode input) throws SQLException {
+        String uid=ops.require(user,"ops");
+        var scope=json.createObjectNode().put("uid",uid).put("actor",uid);
+        scope.put("id",id.toString());
+        return service.proposeRefund(scope,input);
+    }
+
+    @PostMapping("/activations/{id}/refund/decide")
+    public JsonNode decideRefund(@RequestAttribute("user") Map<String,Object> user,@PathVariable UUID id,@RequestBody JsonNode input) throws SQLException {
+        String uid=ops.require(user,"ops_approver");
+        var scope=json.createObjectNode().put("uid",uid).put("actor",uid);
+        scope.put("id",id.toString());
+        return service.decideRefund(scope,input);
+    }
+
     @GetMapping("/invoices")
     public JsonNode invoices(@RequestAttribute("user") Map<String,Object> user) throws SQLException {
         String uid=ops.require(user,"finance","ops");
