@@ -138,7 +138,7 @@ Theo danh sách nhóm B của SA ngày 23/12/2026. Các mục đã ghi ở chỗ
 | B18 · thẻ vật tư cũ (WH02) | Chưa làm | Chưa giao · ghi ngày 24/12/2026 | Chuyển hẳn thẻ vật tư cũ sang danh mục mới; nhiều thẻ còn thiếu năm. Bản 2 đã đọc cả hai danh mục nên chưa cần chuyển gấp. |
 | B19 · tồn đầu trên thẻ cũ | Chưa làm | Chưa giao · ghi ngày 24/12/2026 | Thẻ vật tư cũ chỉ giữ tồn đầu một năm: khai năm mới sẽ thay số của năm trước, kể cả khi năm trước đã khóa số dư. Trong lúc chờ: không khai lại thẻ của năm đã khóa. |
 | Tốc độ 20.000 chứng từ | Chưa làm | Chưa giao · ghi ngày 24/12/2026 | Ca đo tốc độ 20.000 chứng từ tải chậm hơn 1 giây khi chạy cả bộ test, đạt khi chạy riêng lớp. |
-| Ba chỉnh giao diện nhỏ (`TASK-UI-3FIX`) | Đang làm | DEV-FE (qn-47) · 24/12/2026 (+07) | Cột Diễn giải ở lưới Hạch toán rộng hơn; ô số tiền Báo cáo tài chính có dấu phân cách nghìn; biểu tượng kính lúp ở Danh mục cách chữ như nút khác. PR vào feature, chưa merge, chưa deploy. |
+| Ba chỉnh giao diện nhỏ (`TASK-UI-3FIX`) | Đã phát hành | DEV-FE (qn-47) · DEV-BE (qn-36) · 24/12/2026 (+07) | Cột Diễn giải ở lưới Hạch toán rộng hơn; ô số tiền Báo cáo tài chính có dấu phân cách nghìn; biểu tượng kính lúp ở Danh mục cách chữ như nút khác. Human xem bản local và đồng ý. Đã vào `main` (FE `44bac68`), Render dựng theo `PORTAL_REV`. |
 
 Số `9900000009` trong tài liệu và test là số giả, thay cho mã số thuế của một đơn vị khách.
 
@@ -152,6 +152,7 @@ Chỉ ghi **Hoàn thành** khi đạt tiêu chí tương ứng ở mục 1, 7 ho
 |---|---|---|
 | 24/12/2026 (+07) | Human · qn-3 (SA) · DEV-BE (qn-36) | `TASK-SSOT-CLOSE`: merge PR #26 vào feature (`e134c2a`), thêm mục "Việc để sau", thay mã số thuế thật bằng số giả ở bốn tệp. Lịch sử Git không viết lại nên bản cũ vẫn còn. Không đụng `main`, Aiven hay Render. |
 | 24/12/2026 (+07) | Human · qn-3 (SA) · DEV-BE (qn-36) | `FEAT-BA-1712`: phát hành Bản 2 lên `main` (BE `90daf5f`, FE `6b9953c`), áp Aiven, Render chạy từ 13:24; đóng spec. Điểm tiếp theo: các mục không làm trong bản này (dòng cập nhật 24/12 ở đầu tài liệu). |
+| 24/12/2026 (+07) | Human · DEV-BE (qn-36) | `FEAT-BA-1712`: phát hành bản nhỏ (`TASK-UI-3FIX`) và thay số thuế, số tài khoản, tên đơn vị trong tài liệu và test bằng giá trị giả. FE `main` `44bac68`, BE đổi `PORTAL_REV`. Không migration, không ghi Aiven. Lịch sử Git cũ chưa được viết lại. |
 | 24/12/2026 (+07) | qn-3 (SA) · DEV-BE (qn-43) | `FEAT-BA-1712` · `TASK-FINAL-BE`: làm phần BE cuối của Bản 2 (giá vốn theo năm trên thẻ cũ, quyền áp dụng giá vốn, cảnh báo CT03 cho người duyệt, SPEC). Không ghi Aiven, không phát hành. Chưa kiểm: giao diện, gọi qua HTTP, Aiven. |
 | 23/12/2026 (+07) | DEV-BE (qn-36) | `FEAT-BA-1712` · `TASK-BA-1712-ITEM-LEGACY-BE`: danh mục vật tư và ô chọn vật tư đọc cả thẻ cũ. Đã chụp bản sao lưu Aiven sau xóa trùng (ngoài Git). Chưa kiểm: giao diện, gọi qua HTTP, Aiven. |
 | 23/12/2026 (+07) | Human · qn-3 (SA) · DEV-BE (qn-43) | `FEAT-BA-1712`: phát hành Bản 1 lên `main` (FE `fa0a339`, BE `3ce1bde`), chạy trên Render từ 22:26; không migration, không ghi Aiven. Merge `main` vào nhánh feature để `PORTAL_REV` không cũ hơn `main`. Điểm tiếp theo: Human nghiệm thu trên UAT, QA kiểm CT03 (BE PR #35, FE PR #22), phát hành Bản 2 khi được duyệt. |
