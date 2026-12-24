@@ -64,19 +64,19 @@ class StaffRulesTests {
     }
 
     @Test void booksOpenAtOnceAndStaffCheckAfter() {
-        var active=inspect("5701750144","5701750144","active");
+        var active=inspect("9900000009","9900000009","active");
         assertTrue(active.required("blockers").isEmpty());
         assertTrue(active.required("later").isEmpty());
-        var unknown=inspect("5701750144","0309999999",null);
+        var unknown=inspect("9900000009","0309999999",null);
         assertTrue(unknown.required("blockers").isEmpty());
         assertEquals(json.valueToTree(List.of("Bên mua khác đơn vị dùng sổ.", "Chưa tra cứu được MST, đối chiếu tên và địa chỉ với cơ quan thuế.")),unknown.get("later"));
         assertEquals(json.valueToTree(List.of("MST không khớp số kiểm tra, có thể gõ nhầm.")),inspect("0101234567","0101234567","active").get("later"));
-        assertEquals(json.valueToTree(List.of("Tra cứu MST không báo đang hoạt động.")),inspect("5701750144","5701750144","ceased").get("blockers"));
+        assertEquals(json.valueToTree(List.of("Tra cứu MST không báo đang hoạt động.")),inspect("9900000009","9900000009","ceased").get("blockers"));
     }
 
     @Test void taxCodeCheckDigit() {
-        assertTrue(inspect("5701750144",null,null).get("valid").asBoolean());
-        assertTrue(inspect("5701750144-001",null,null).get("valid").asBoolean());
+        assertTrue(inspect("9900000009",null,null).get("valid").asBoolean());
+        assertTrue(inspect("9900000009-001",null,null).get("valid").asBoolean());
         assertFalse(inspect("0101234567",null,null).get("valid").asBoolean());
         assertThrows(org.klkt.klktaccouting.exception.CommerceProblem.class,()->inspect("12345",null,null));
     }
@@ -84,13 +84,13 @@ class StaffRulesTests {
     @Test void lookupTextIsValidJson() throws Exception {
         var lookup=json.createObjectNode().put("name","Công ty "+(char)34+"A"+(char)34+(char)10+"B"+(char)92+"C").putNull("address");
         var gateway=org.mockito.Mockito.mock(org.klkt.klktaccouting.integration.CommerceGateway.class);
-        var record=lookup.deepCopy().put("taxCode","5701750144").put("status","active");
-        org.mockito.Mockito.when(gateway.find(json.getNodeFactory().textNode("5701750144"))).thenReturn(record);
+        var record=lookup.deepCopy().put("taxCode","9900000009").put("status","active");
+        org.mockito.Mockito.when(gateway.find(json.getNodeFactory().textNode("9900000009"))).thenReturn(record);
         var service=new org.klkt.klktaccouting.service.commerce.SignupService(null,gateway,null,null,json);
         var context=json.createObjectNode().put("trial",false).put("uid","server");
         var input=json.createObjectNode().put("requestId",java.util.UUID.randomUUID().toString())
                 .put("trial",true).put("uid","client").put("sameBuyer",true).put("plan","Basic");
-        input.putObject("unit").put("mst","5701750144").put("name","Lab").put("mode","sme").put("opened","2026-01-01");
+        input.putObject("unit").put("mst","9900000009").put("name","Lab").put("mode","sme").put("opened","2026-01-01");
         var prepared=service.prepare(context,input);
         assertEquals(lookup.put("status","active"),prepared.required("lookup"));
         assertTrue(record.has("taxCode"));

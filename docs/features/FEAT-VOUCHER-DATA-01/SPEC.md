@@ -113,7 +113,7 @@ CREATE INDEX IF NOT EXISTS partner_bank_account_mst_partner_idx
    LIMIT 1;
    ```
    - `co_chitiet = 1` đánh dấu TK tổng hợp có TK con (`111`, `112`, `511`, `642`), không phải chi tiết đối tượng.
-   - `131`/`331` có `chitiet_doituong = 1` ở cả đơn vị legacy (`5701750144`) lẫn đơn vị seed TT99 (`1111111111-111`), tra từ `tbldmkhachhang`/`tbldmnhacungcap`.
+   - `131`/`331` có `chitiet_doituong = 1` ở cả đơn vị legacy (`9900000009`) lẫn đơn vị seed TT99 (`1111111111-111`), tra từ `tbldmkhachhang`/`tbldmnhacungcap`.
    - Các tài khoản như `1121`, `151`, `2411`, `3411`, `5113` yêu cầu chi tiết khi và chỉ khi đơn vị đã khai báo ít nhất 1 mã chi tiết đang hoạt động (`coalesce(trang_thai, 1) = 1`) trong `tbldmtaikhoan_chitiet`.
    - Các fixture test B2 (`VoucherNumberingDatabaseTests` chèn `331` với `chitiet_doituong = NULL` và không có `tbldmtaikhoan_chitiet`) tương thích ngược 100%.
 
@@ -213,7 +213,7 @@ Tuân thủ tuyệt đối kiến trúc **Controller → Service → Repository 
 ### 4.1. `GET /api/dm/accounts`
 ```json
 {
-  "mst": "5701750144",
+  "mst": "9900000009",
   "items": [
     {
       "sohieutk": "1111",
@@ -253,7 +253,7 @@ Tuân thủ tuyệt đối kiến trúc **Controller → Service → Repository 
 Giữ nguyên mọi field cũ, bổ sung field `email`; `(bank_account, bank)` chọn nguyên tử từ đúng 1 nguồn:
 ```json
 {
-  "mst": "5701750144",
+  "mst": "9900000009",
   "total": 1,
   "rows": [
     {
@@ -276,7 +276,7 @@ Giữ nguyên mọi field cũ, bổ sung field `email`; `(bank_account, bank)` c
 `is_default` luôn là chuỗi `'true'` / `'false'` (ép kiểu `::text` trong SQL):
 ```json
 {
-  "mst": "5701750144",
+  "mst": "9900000009",
   "total": 2,
   "rows": [
     {
@@ -287,7 +287,7 @@ Giữ nguyên mọi field cũ, bổ sung field `email`; `(bank_account, bank)` c
     },
     {
       "partner": "0101234567",
-      "code": "0521003936888",
+      "code": "0000000000888",
       "name": "Ngân hàng TMCP Ngoại Thương Việt Nam",
       "is_default": "false"
     }

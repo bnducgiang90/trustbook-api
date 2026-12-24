@@ -120,7 +120,7 @@ class Ba1712QaR1RegressionTests {
         for (int i = 0; i < 9; i++) sum += w[i] * (partnerMst.charAt(i) - '0');
         int check = 10 - (sum % 11);
         if (check >= 10) {
-            partnerMst = "0100100008"; // fallback valid MST? Let's adjust digit 8 so check is 0..9
+            partnerMst = "9900000009";
         } else {
             partnerMst = partnerMst.substring(0, 9) + check;
         }
