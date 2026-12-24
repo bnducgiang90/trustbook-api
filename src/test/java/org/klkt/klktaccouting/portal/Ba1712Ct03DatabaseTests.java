@@ -289,6 +289,31 @@ class Ba1712Ct03DatabaseTests {
         assertTrue(draft.get("ok").asBoolean(), draft.toString());
     }
 
+    // The reviewer reads warnings from the history, as for stock; the screen takes the newest of these events.
+    @Test void theWarningsReachTheReviewerInTheHistory() throws Exception {
+        var request = voucher("chungtughiso", doc(List.of(entry("1331", "331", 100_000)), invoice(1_000_000, 100_000)));
+        var sent = one("portal_v2.review_submit_v1", request);
+        assertEquals(List.of("invoice_goods_mismatch"), codes(sent.get("warnings")), sent.toString());
+        one("portal_v2.review_decide_v1", decision(request, 1, "return"));
+        one("portal_v2.review_submit_v1", request.deepCopy().put("version", 2));
+        var approved = one("portal_v2.review_decide_v1", decision(request, 3, "approve"));
+        assertEquals(List.of("invoice_goods_mismatch"), codes(approved.get("warnings")), approved.toString());
+        one("portal_v2.review_decide_v1", decision(request, 4, "post"));
+
+        var history = json.readTree(scalar("select history::text from portal_v2.voucher_review where id='"
+                + request.get("id").asText() + "'"));
+        var seen = new ArrayList<String>();
+        for (var event : history) {
+            String action = event.get("action").asText();
+            if (action.equals("return")) continue;
+            seen.add(action);
+            assertEquals(List.of("invoice_goods_mismatch"), codes(event.get("warnings")), action + " " + event);
+            assertEquals("Tiền hàng trên hóa đơn là 1.000.000, hạch toán chưa có dòng tiền hàng.",
+                    event.at("/warnings/0/message").asText());
+        }
+        assertEquals(List.of("submit", "resubmit", "approve", "post"), seen);
+    }
+
     // ---- fixtures
 
     private ObjectNode entry(String debit, String credit, Object amount) {
