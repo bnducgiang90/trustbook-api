@@ -602,3 +602,7 @@ GRANT EXECUTE ON PROCEDURE portal_v2.opening_shared_check_v1(text,refcursor), po
 -- FEAT-BA-1712 FIX-B: opening figures of asset cards. The guard runs with the caller's rights.
 GRANT EXECUTE ON FUNCTION portal_v2.refuse_asset_figures(text), portal_v2.asset_opening_guard() TO :"app_role";
 GRANT EXECUTE ON PROCEDURE portal_v2.asset_opening_state_v1(text,refcursor) TO :"app_role";
+
+-- FEAT-BA-1712 CT03: purchase invoices against the entries, called by voucher_check.
+GRANT EXECUTE ON FUNCTION portal_v2.invoice_money_text(numeric),
+    portal_v2.invoice_entry_check(text,jsonb,text,integer) TO :"app_role";
